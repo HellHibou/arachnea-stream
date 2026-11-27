@@ -4,6 +4,7 @@ import { setLanguage } from '@/i18n'
 import { useStorage } from '@/services/storage'
 import { applyTheme, findThemePreset } from '@/services/theme'
 import { isCurrentProfile, type ProfileContext } from '@/services/profileContext'
+import { isLocalPlaybackParameter } from '@/services/storage/localPlaybackPreferences'
 import type { ProfileSnapshot } from '@/services/profileApi'
 
 let application = 0
@@ -30,6 +31,7 @@ export async function applyProfilePreferences(snapshot: ProfileSnapshot, context
   const values = snapshot.streaming?.values
   if (!values) return
   for (const key of Object.keys(parameters) as Array<keyof typeof parameters>) {
+    if (isLocalPlaybackParameter(key)) continue
     if (Object.prototype.hasOwnProperty.call(values, key) && JSON.stringify(parameters[key].value) !== JSON.stringify(values[key])) {
       parameters[key].value = copyPreferences(values[key]) as never
     }

@@ -539,6 +539,12 @@
   line-height: 1;
 }
 
+/* The layout toggle cannot resize the page while the player is fullscreen. */
+.videojs-media-host:fullscreen :deep(.vjs-cinema-control),
+.videojs-media-host :deep(.arachnea-videojs-theme.vjs-fullscreen .vjs-cinema-control) {
+  display: none;
+}
+
 .videojs-media-host :deep(.arachnea-videojs-theme.vjs-layout-tiny .vjs-download-menu),
 .videojs-media-host :deep(.arachnea-videojs-theme.vjs-layout-x-small .vjs-download-menu),
 .videojs-media-host :deep(.arachnea-videojs-theme.vjs-layout-small .vjs-download-menu) {

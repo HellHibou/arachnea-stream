@@ -3,7 +3,11 @@ import { injectProfiles } from '@/composables/useProfiles'
 import { isUncertainProfileWrite, profileCall, profileWrite, ProfileApiError, sameProfileValues, type ProfileSnapshot } from '@/services/profileApi'
 import { isCurrentProfile, requireProfileContext } from '@/services/profileContext'
 import { copyPreferences } from '@/services/profilePreferences'
-import type { HomePreferences, Parameters } from '@/services/storage'
+import { useStorage, type HomePreferences, type Parameters } from '@/services/storage'
+import {
+  isLocalPlaybackParameter,
+  LOCAL_PLAYBACK_PARAMETER_KEYS,
+} from '@/services/storage/localPlaybackPreferences'
 import { useLocalPlayerPreferences } from './useLocalPlayerPreferences'
 
 /** Creates detached server/device drafts and reconciles uncertain server writes. */
@@ -12,6 +16,7 @@ export function usePreferenceDraft() {
   const context = requireProfileContext()
   const baseline = shallowRef<ProfileSnapshot | null>(null)
   const parameters = {} as Parameters
+  const liveParameters = useStorage().getParameters()
   const localPlayerPreferences = useLocalPlayerPreferences()
   const localBaseline = ref(localPlayerPreferences.cinemaModeByDefault.value)
   const cinemaModeByDefault = ref(localBaseline.value)
@@ -30,6 +35,7 @@ export function usePreferenceDraft() {
     const common = { language: parameters.language.value, theme: parameters.theme.value }
     const streaming = copyPreferences(source.streaming!.values)
     for (const key of Object.keys(parameters) as Array<keyof Parameters>) {
+      if (isLocalPlaybackParameter(key)) continue
       if (Object.prototype.hasOwnProperty.call(streaming, key)) streaming[key] = copyPreferences(parameters[key].value)
     }
     streaming['videoPlayer.subtitleLanguages'] = copyPreferences(streaming['videoPlayer.subtitleLanguagePriority'])
@@ -50,19 +56,30 @@ export function usePreferenceDraft() {
   const dirty = computed(() => {
     if (!baseline.value) return false
     const values = documents()
+    const draftRefs = parameters as unknown as Record<string, Ref<unknown>>
+    const liveRefs = liveParameters as unknown as Record<string, Ref<unknown>>
     return JSON.stringify(values.common) !== JSON.stringify(baseline.value.common.values)
       || JSON.stringify(values.streaming) !== JSON.stringify(baseline.value.streaming!.values)
       || cinemaModeByDefault.value !== localBaseline.value
+      || LOCAL_PLAYBACK_PARAMETER_KEYS.some((key) =>
+        JSON.stringify(draftRefs[key]?.value) !== JSON.stringify(liveRefs[key]?.value))
   })
 
   /** Installs detached refs from an authoritative snapshot. @param source Completed server state. */
   function install(source: ProfileSnapshot): void {
     const values = { ...source.streaming!.values, ...source.common.values }
     for (const [key, value] of Object.entries(values)) {
-      if (key.startsWith('arachnea.')) continue
+      if (key.startsWith('arachnea.') || isLocalPlaybackParameter(key)) continue
       const refs = parameters as unknown as Record<string, Ref<unknown>>
       if (refs[key]) refs[key].value = copyPreferences(value)
       else refs[key] = ref(copyPreferences(value))
+    }
+    const draftRefs = parameters as unknown as Record<string, Ref<unknown>>
+    const liveRefs = liveParameters as unknown as Record<string, Ref<unknown>>
+    for (const key of LOCAL_PLAYBACK_PARAMETER_KEYS) {
+      const liveValue = copyPreferences(liveRefs[key]!.value)
+      if (draftRefs[key]) draftRefs[key].value = liveValue
+      else draftRefs[key] = ref(liveValue)
     }
     homePreferences.showSectionEditingButtons.value = source.streaming!.values['arachnea.home.showSectionEditingButtons'] as boolean
     baseline.value = source
@@ -77,16 +94,26 @@ export function usePreferenceDraft() {
     errorCode.value = null
     const previous = baseline.value
     const keepLocalEdit = reapply && cinemaModeByDefault.value !== localBaseline.value
+    const draftRefs = parameters as unknown as Record<string, Ref<unknown>>
+    const localEdits = reapply && previous
+      ? LOCAL_PLAYBACK_PARAMETER_KEYS.map((key) => [key, copyPreferences(draftRefs[key]?.value)] as const)
+      : null
     const edited = previous && reapply ? documents() : null
     try {
       const next = await profileCall<ProfileSnapshot>('get', {}, false, context)
       if (!current()) return
       if (!next.streaming) throw new ProfileApiError('invalid_data', 'Streaming preferences are not initialized.')
       install(next)
+      if (localEdits) {
+        for (const [key, value] of localEdits) {
+          if (draftRefs[key]) draftRefs[key].value = value
+        }
+      }
       localBaseline.value = localPlayerPreferences.cinemaModeByDefault.value
       if (!keepLocalEdit) cinemaModeByDefault.value = localBaseline.value
       if (edited && previous) {
         for (const key of Object.keys(parameters) as Array<keyof Parameters>) {
+          if (isLocalPlaybackParameter(key)) continue
           const domain = key === 'language' || key === 'theme' ? 'common' : 'streaming'
           const oldValues = previous[domain]!.values as Record<string, unknown>
           const newValues = edited[domain] as Record<string, unknown>
@@ -101,10 +128,16 @@ export function usePreferenceDraft() {
     } finally { loading.value = false }
   }
 
-  /** Commits the device-only layout default after a successful settings save. */
+  /** Commits device-only defaults and player parameters after a successful settings save. */
   function saveLocalPreferences(): void {
     localPlayerPreferences.setCinemaModeByDefault(cinemaModeByDefault.value)
     localBaseline.value = cinemaModeByDefault.value
+    const draftRefs = parameters as unknown as Record<string, Ref<unknown>>
+    const liveRefs = liveParameters as unknown as Record<string, Ref<unknown>>
+    for (const key of LOCAL_PLAYBACK_PARAMETER_KEYS) {
+      if (!draftRefs[key]) continue
+      liveRefs[key]!.value = copyPreferences(draftRefs[key].value)
+    }
   }
 
   /** Saves changed server domains, verifies them, then commits the separate local default. */
@@ -139,8 +172,8 @@ export function usePreferenceDraft() {
       }
       await profiles.acceptSnapshot(confirmed, context)
       if (!current()) return false
-      install(confirmed)
       saveLocalPreferences()
+      install(confirmed)
       blocked.value = false
       return true
     } catch (error) {

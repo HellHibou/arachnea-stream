@@ -29,10 +29,14 @@ import {
   VIDEO_PLAYER_MUTED_KEY,
   VIDEO_PLAYER_VOLUME_KEY,
 } from './keys'
+import {
+  createLocalBooleanRef,
+  createLocalQualityRef,
+  isLocalPlaybackParameter,
+} from './localPlaybackPreferences'
 import { getStoreItem, setStoreItem } from './persistence'
 import {
   sanitizeBoolean,
-  sanitizeQuality,
   sanitizeTextTrackPreference,
   sanitizeTextTrackSettings,
   sanitizeTrackPreference,
@@ -59,8 +63,9 @@ export const useStorage = defineStore('storage', () => {
 
     const parameters: Parameters = {} as Parameters
     PARAMETERS_DEF.forEach((param) => {
-      const value = structuredClone(param.defaultValue)
-      ;(parameters as any)[param.key] = ref(value)
+      ;(parameters as any)[param.key] = isLocalPlaybackParameter(param.key)
+        ? createLocalBooleanRef(param.key, param.defaultValue as boolean)
+        : ref(structuredClone(param.defaultValue))
     })
 
     watch(profileDefaultHomeId, (id) => { parameters.defaultHomeId.value = id })
@@ -165,18 +170,18 @@ export const useStorage = defineStore('storage', () => {
         false,
       ),
     )
-    const videoPlayerQuality = ref<string | null>(null)
+    const videoPlayerQuality = createLocalQualityRef()
     const videoPlayerAudioTrack = ref<VideoJsTrackPreference | null>(null)
     const videoPlayerTextTrack = ref<VideoJsTextTrackPreference>(sanitizeTextTrackPreference(null))
     const videoPlayerTextTrackSettings = ref<VideoJsTextTrackSettings | null>(null)
 
     window.addEventListener('arachnea-profile-context', () => {
       PARAMETERS_DEF.forEach((param) => {
+        if (isLocalPlaybackParameter(param.key)) return
         ;(parameters as any)[param.key].value = structuredClone(param.defaultValue)
       })
       if (themePresets.length) applyTheme(findThemePreset(parameters.theme.value))
       homePreferences.showSectionEditingButtons.value = true
-      videoPlayerQuality.value = null
       videoPlayerTextTrackSettings.value = null
       resetVideoPlayerTrackPreferences()
     })
@@ -302,7 +307,7 @@ export const useStorage = defineStore('storage', () => {
 
     /** Restores confirmed server player choices without triggering writes. @param values Streaming document. */
     function applyVideoPlayerPreferences(values: Record<string, unknown>): void {
-      videoPlayerQuality.value = sanitizeQuality(values['arachnea.videoPlayer.preferences.quality'])
+      // Quality is device-local and is never overridden by a profile snapshot.
       videoPlayerAudioTrack.value = sanitizeTrackPreference(values['arachnea.videoPlayer.preferences.audioTrack'])
       videoPlayerTextTrack.value = sanitizeTextTrackPreference(values['arachnea.videoPlayer.preferences.textTrack'])
       videoPlayerTextTrackSettings.value = sanitizeTextTrackSettings(values['arachnea.videoPlayer.preferences.textTrackSettings'])
@@ -315,7 +320,7 @@ export const useStorage = defineStore('storage', () => {
       playerPreferences.setVideoPlayerPreferences(value)
       const next = getVideoPlayerPreferences()
       const changed: Record<string, unknown> = {}
-      for (const key of ['quality', 'audioTrack', 'textTrack', 'textTrackSettings'] as const) {
+      for (const key of ['audioTrack', 'textTrack', 'textTrackSettings'] as const) {
         if (JSON.stringify(previous[key]) !== JSON.stringify(next[key])) changed[`arachnea.videoPlayer.preferences.${key}`] = next[key]
       }
       if (Object.keys(changed).length) queuePlayerPreferences(changed, context)

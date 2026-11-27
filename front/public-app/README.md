@@ -495,6 +495,12 @@ The Player settings section edits this default through Save/Cancel; it is stored
 only in `localStorage` under `arachnea.videoPlayer.preferences.cinemaModeByDefault`,
 shared by profiles on this browser or desktop webview and never added to server
 preference documents. Manual toolbar toggles affect only the current entry.
+Episode autoplay, chapter autoskip and the selected quality are device-only as
+well: the autoplay menu edits `arachnea.isEpisodeAutoplayEnabled` and
+`arachnea.videoPlayer.autoskip.*` directly, quality is stored under
+`arachnea.videoPlayer.preferences.quality`, and none of them is written to or
+restored from server preference documents. The advertising autoskip switch in
+the settings panel is a device-only draft committed through Save/Cancel.
 In the normal layout, the description also appears below the metadata badges and facts.
 
 Category artwork uses two decorative thumbnail layers behind the foreground image
@@ -706,16 +712,16 @@ Complete groups stack in one column when they fit; additional columns are opened
 only when needed and when at least 520px per column is available. If the groups
 still cannot fit, the dialog scrolls vertically, without splitting groups or
 adding horizontal scrolling. Layout is recalculated when the window or group
-contents change. The Expanded player default is a
-separate device-only draft: saving only that switch makes no server write.
-When other preferences also change, the local default is committed only after
-the server save succeeds; a failed save or Cancel leaves the local default intact.
+contents change. The Expanded player default and the advertising autoskip switch
+are separate device-only drafts: saving only those switches makes no server write.
+When other preferences also change, the local values are committed only after
+the server save succeeds; a failed save or Cancel leaves them intact.
 
 ## Personal storage retirement (step 8)
 
-Delivered: no active IndexedDB or legacy personal `localStorage` access. Parameters start from detached defaults and then the server snapshot; context changes reset them, including language/theme. Volume, mute, the Expanded player default, navigation and account/server-scoped resume remain local; cookie/native vault handling is unchanged. Old data is neither imported nor deleted.
+Delivered: no active IndexedDB or legacy personal `localStorage` access. Parameters start from detached defaults and then the server snapshot; context changes reset them, including language/theme, except the device-local episode autoplay, chapter autoskip and quality values. Volume, mute, quality, autoplay/autoskip, the Expanded player default, navigation and account/server-scoped resume remain local; cookie/native vault handling is unchanged. Old data is neither imported nor deleted.
 
-Quality, manual tracks and subtitle appearance are restored from confirmed streaming settings and saved through revision-checked `save_preferences`. Player changes are serialized; installing a snapshot performs no write. After a lost reply, the client checks confirmed streaming preferences before continuing. Conflicts block player writes until server settings are applied again (reload/selection/refresh), without automatic overwrite. Saving changed track rules also clears persisted manual track choices. Profile-switch flushing is bounded to five seconds; stale callbacks are rejected. No offline storage is introduced; forced closure may lose unconfirmed requests.
+Manual tracks and subtitle appearance are restored from confirmed streaming settings and saved through revision-checked `save_preferences`. Quality, episode autoplay and chapter autoskip stay on the device and are never sent in preference documents or overwritten by a profile snapshot. Player changes are serialized; installing a snapshot performs no write. After a lost reply, the client checks confirmed streaming preferences before continuing. Conflicts block player writes until server settings are applied again (reload/selection/refresh), without automatic overwrite. Saving changed track rules also clears persisted manual track choices. Profile-switch flushing is bounded to five seconds; stale callbacks are rejected. No offline storage is introduced; forced closure may lose unconfirmed requests.
 
 Validation: public type-check, build, CSS lint and targeted checks of real modules with simulated transport. Graphical flows in fresh/previously used browsers, a real provider and Tauri windows/vaults remain to be qualified (see the step 9 record).
 
