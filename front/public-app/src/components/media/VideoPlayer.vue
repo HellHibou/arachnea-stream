@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { useTemplateRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { useVideoPlayer } from '@/composables/video/useVideoPlayer'
 import type { VideoPlayerComponentProps, VideoPlayerComponentEmits } from '@/composables/video/playerTypes'
 import VideoJsMediaRenderer from '@/components/media/VideoJsMediaRenderer.vue'
+import ServerActionsOverlay from '@/components/media/video-js/ServerActionsOverlay.vue'
 import LoadingSpinner from '@/components/icons/LoadingSpinner.vue'
 import { useI18n } from '@/i18n'
 import type { ResolvedVideoMediaSource } from '@/services/players'
@@ -133,6 +134,16 @@ const {
   isIframeConfirmationAccepted,
   handleIframeConfirmationAccept,
 } = useVideoPlayer(props, emit)
+
+/** Keeps the server and cinema actions reachable when no renderer covers the surface. */
+const shouldShowFloatingServerActions = computed(() =>
+  (
+    shouldShowIframeConfirmation.value ||
+    shouldBlockIframe.value ||
+    shouldRenderSurfaceErrorState.value
+  ) &&
+  (props.showCinemaToggle || props.serverPickerOptions.length > 1),
+)
 </script>
 
 <template>
@@ -199,6 +210,17 @@ const {
     >
       {{ t('player.embeddedBlocked') }}
     </div>
+
+    <ServerActionsOverlay
+      v-if="shouldShowFloatingServerActions"
+      :server-picker-options="props.serverPickerOptions"
+      :active-player-id="props.activePlayerId"
+      :show-cinema-toggle="props.showCinemaToggle"
+      :is-cinema-mode="props.isCinemaMode"
+      :always-visible="true"
+      @select-server="handleServerSelect"
+      @update:is-cinema-mode="emit('update:is-cinema-mode', $event)"
+    />
 
     <VideoJsMediaRenderer
       v-if="activeVideoSource"

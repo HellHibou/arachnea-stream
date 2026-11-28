@@ -47,6 +47,9 @@ export interface EntryPlayerServerLanguage {
   code: string
 }
 
+/** Result of the last attempt to open one server in the in-player picker. */
+export type EntryPlayerServerStatus = 'untested' | 'ok' | 'error' | 'warning'
+
 /** One row of the server picker displayed in the player control bar. */
 export interface EntryPlayerServerOption {
   /** Player identifier used to activate this server. */
@@ -57,4 +60,6 @@ export interface EntryPlayerServerOption {
   audio: EntryPlayerServerLanguage
   /** Embedded-subtitle languages of this server, sorted by code. */
   subtitles: EntryPlayerServerLanguage[]
+  /** Last known result of opening this server, or `untested` when never tried. */
+  status: EntryPlayerServerStatus
 }

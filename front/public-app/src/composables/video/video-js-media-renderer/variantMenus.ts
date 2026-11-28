@@ -21,6 +21,7 @@ export function installVariantMenus(player: VideoJsPlayer, variants: VariantCont
       : bar?.querySelector<HTMLElement>('.vjs-audio-button') ?? null
     const wrapper = document.createElement('div')
     wrapper.className = 'vjs-menu-button vjs-menu-button-popup vjs-control vjs-button vjs-variant-menu'
+    wrapper.dataset.menuAlignment = 'left'
     if (dimension === 'quality') wrapper.classList.add('vjs-quality-menu-button')
     const button = document.createElement('button')
     button.type = 'button'
@@ -129,7 +130,7 @@ export function installVariantMenus(player: VideoJsPlayer, variants: VariantCont
       }
       menu.classList.add('vjs-lock-showing')
       button.setAttribute('aria-expanded', 'true')
-      if (dimension !== 'quality') positionControlBarMenu(player.el() as HTMLElement, wrapper)
+      positionControlBarMenu(player.el() as HTMLElement, wrapper)
       list.querySelector<HTMLElement>('.vjs-selected')?.focus()
     }
     button.addEventListener('click', () => menu.classList.contains('vjs-lock-showing') ? close() : open())

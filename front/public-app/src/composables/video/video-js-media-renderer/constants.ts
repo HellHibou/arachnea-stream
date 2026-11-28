@@ -35,3 +35,15 @@ export const PREV_VIDEO_CONTROL_CLASS = 'vjs-prev-video-control'
 
 /** CSS class name for the next video control. */
 export const NEXT_VIDEO_CONTROL_CLASS = 'vjs-next-video-control'
+
+/** CSS class applied to the player when the secondary control group is collapsed. */
+export const OVERFLOW_COMPACT_CLASS = 'arachnea-compact-controls'
+
+/** CSS class name for the overflow menu wrapper control. */
+export const OVERFLOW_MENU_CLASS = 'vjs-overflow-menu'
+
+/** CSS class marking a control temporarily revealed from the overflow menu. */
+export const OVERFLOW_REVEALED_CLASS = 'arachnea-overflow-control-visible'
+
+/** Margin in pixels kept between any control bar menu and the player edges. */
+export const CONTROL_BAR_MENU_EDGE_PADDING_PX = 10

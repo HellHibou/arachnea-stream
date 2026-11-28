@@ -43,7 +43,7 @@
   bottom: calc(15px + 2.5rem + 0.5rem);
   box-sizing: border-box;
   width: max-content;
-  max-width: 50%;
+  max-width: 85%;
   max-height: calc(100% - 78px);
   padding: 0.35rem;
   overflow: auto;
@@ -54,52 +54,4 @@
   box-shadow: var(--shadow-card);
 }
 
-.videojs-media-paused-server__header,
-.videojs-media-paused-server__item {
-  display: grid;
-  grid-template-columns: minmax(6rem, 1fr) 3.75rem minmax(3.25rem, 4rem);
-  align-items: center;
-  gap: 0.25rem 0.6rem;
-}
-
-.videojs-media-paused-server__header {
-  padding: 0.05rem 0.35rem 0.3rem;
-  border-bottom: 1px solid var(--border-color-primary);
-  color: var(--text-secondary);
-  font-size: var(--player-font-size);
-  text-align: left;
-}
-
-.videojs-media-paused-server__header span:last-child {
-  font-family: monospace;
-}
-
-.videojs-media-paused-server__item {
-  width: 100%;
-  padding: 0.3rem 0.35rem;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: var(--player-font-size);
-  text-align: left;
-}
-
-.videojs-media-paused-server__item:hover,
-.videojs-media-paused-server__item:focus-visible {
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
-  color: var(--text-primary);
-  outline: var(--common-focus-ring);
-  outline-offset: 2px;
-}
-
-.videojs-media-paused-server__item[aria-checked="true"] {
-  color: var(--color-primary);
-  font-weight: bolder;
-}
-
-.videojs-media-paused-server__name,
-.videojs-media-paused-server__item > span:last-child {
-  overflow-wrap: anywhere;
-}
+/* Row styling lives in serverPicker.css, shared with the control bar popup. */

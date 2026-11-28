@@ -13,6 +13,7 @@ import type {
   EntryPlayerLanguageOption,
   EntryPlayerServerLanguage,
   EntryPlayerServerOption,
+  EntryPlayerServerStatus,
   EntryPlayerSubtitleOption,
   UseEntryVideoPlayerOptions,
 } from './entryPlayerTypes'
@@ -108,9 +109,13 @@ function formatServerLanguage(key: string): EntryPlayerServerLanguage {
  * Builds sorted rows for the in-player server picker from a set of players.
  *
  * @param players Players available for one entry, episode or live selection.
+ * @param getStatus Reader for the last known result of opening one server.
  * @returns Rows ordered by audio language, embedded-subtitle language and name.
  */
-export function buildServerPickerOptions(players: EntryPlayer[]): EntryPlayerServerOption[] {
+export function buildServerPickerOptions(
+  players: EntryPlayer[],
+  getStatus: (playerId: string) => EntryPlayerServerStatus = () => 'untested',
+): EntryPlayerServerOption[] {
   type ServerRow = EntryPlayerServerOption & {
     audioSortKey: string
     subtitleSortKey: string
@@ -127,6 +132,7 @@ export function buildServerPickerOptions(players: EntryPlayer[]): EntryPlayerSer
       label: player.label,
       audio,
       subtitles,
+      status: getStatus(player.id),
       audioSortKey: audio.code,
       subtitleSortKey: subtitles[0]?.code ?? '—',
     }
@@ -334,9 +340,47 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
 
   /** Iframe classifications are retained only for the current entry. */
   const playerRenderers = shallowRef<ReadonlyMap<string, 'video' | 'iframe'>>(new Map())
+  /** Servers already tried during the current fallback cycle. */
   const failedPlayerIds = new Set<string>()
+  /** Last known opening result of each server, keyed by player id. */
+  const serverStatuses = shallowRef<ReadonlyMap<string, EntryPlayerServerStatus>>(new Map())
+  /** Identifiers of the player list the recorded statuses belong to. */
+  let statusPlayerIds: string[] = []
   let prioritizedPlayerId: string | null = null
   let explicitPlayerId: string | null = null
+
+  /**
+   * Records the result of the last attempt to open one server.
+   *
+   * @param playerId Identifier of the tested server.
+   * @param status Result of the attempt.
+   */
+  function markServerStatus(playerId: string, status: EntryPlayerServerStatus): void {
+    serverStatuses.value = new Map([...serverStatuses.value, [playerId, status]])
+  }
+
+  /**
+   * Returns the display status of one server, using the renderer confirmed by its resolver.
+   * A server with a resolver stays untested until that call answers, so an embed is only
+   * flagged once the response actually identifies an iframe source.
+   *
+   * @param playerId Identifier of the server.
+   * @returns Warning for a confirmed embed, otherwise the recorded status or `untested`.
+   */
+  function getServerStatus(playerId: string): EntryPlayerServerStatus {
+    const renderer = playerRenderers.value.get(playerId)
+    if (renderer === 'iframe') return 'warning'
+
+    const player = activePlayers.value.find((candidate) => candidate.id === playerId)
+    if (!renderer && !player?.resolver && player?.isEmbed) return 'warning'
+
+    return serverStatuses.value.get(playerId) ?? 'untested'
+  }
+
+  /** Forgets every recorded server test result. */
+  function clearServerStatuses(): void {
+    serverStatuses.value = new Map()
+  }
 
   const preferenceParameters = useStorage().getParameters()
   /** Preferences are read once per entry/episode load, not on every settings edit. */
@@ -360,6 +404,16 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
     if (item && (item.players.entries.length > 0 || item.players.link)) return item.players.entries
     return availablePlayers.value
   })
+
+  // Server results describe one player list; filters and explicit choices must not discard them.
+  watch(activePlayers, (players) => {
+    const ids = players.map((player) => player.id)
+    if (ids.length === statusPlayerIds.length && ids.every((id, index) => id === statusPlayerIds[index])) {
+      return
+    }
+    clearServerStatuses()
+    statusPlayerIds = ids
+  }, { immediate: true })
 
   /**
    * Applies the load-time preference ranking to the active player list.
@@ -526,7 +580,7 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
    * @returns Sorted server rows with compact language values.
    */
   const serverPickerOptions = computed<EntryPlayerServerOption[]>(() =>
-    buildServerPickerOptions(rankedPlayers.value),
+    buildServerPickerOptions(rankedPlayers.value, getServerStatus),
   )
 
   /**
@@ -622,7 +676,9 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
    */
   function selectNextPlayer(): boolean {
     const current = selectedPlayer.value
-    if (!current || current.id === explicitPlayerId) return false
+    if (!current) return false
+    markServerStatus(current.id, 'error')
+    if (current.id === explicitPlayerId) return false
     prioritizedPlayerId = null
     failedPlayerIds.add(current.id)
     const next = filteredPlayers.value.find((player) => !failedPlayerIds.has(player.id))
@@ -750,7 +806,7 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
 
   return {
     activePlayerId, serverPickerOptions, selectedPlayer, selectedPlayableTitle,
-    showPlayerControls, activePlayers,
+    showPlayerControls, activePlayers, markServerStatus,
     resetForEntryLoad, applyLoadedEntryDefaults, observeSelectors, observePlayableItem,
     selectNextPlayer, selectServer, acceptResolvedPlayer,
   }

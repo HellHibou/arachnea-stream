@@ -19,6 +19,26 @@ overlay is enabled. This uses the same Video.js playback state as the existing
 chapter controls; the selected subtitle track remains enabled and appears again
 when playback starts or resumes.
 
+Every control bar popup menu shares the same height budget and bottom spacing,
+recomputed when the player is resized or enters fullscreen: a menu grows up to
+10px below the top of the player and scrolls beyond that point. This applies to
+quality, subtitles, chapter, download, server, playback rate and episode autoplay
+menus alike. Both server pickers — the control bar popup and the pre-playback
+action bar — are capped at 85% of the player width.
+
+When the expanded control bar no longer fits, the whole secondary group
+(episode autoplay, chapters, playback speed, audio, subtitles, quality, servers,
+downloads, cinema and picture-in-picture) is replaced by a vertical dots button,
+with the fullscreen control kept visible to its right. Its popup lists the tools that are actually available in the
+expanded toolbar, with their icon and label, so options such as a single audio
+track or a hidden quality menu are not offered. Selecting one runs its action or
+opens its popup menu without showing the corresponding button in the bar. That
+popup grows to fit its labels on a single line, up to the full player width;
+beyond that limit the menu scrolls horizontally instead of wrapping. The layout
+is re-evaluated after the video loads and after each source change, with a 100px
+safety margin so the first toolbar control is never clipped. It switches back
+automatically as soon as the controls fit again.
+
 For entry and episode server selectors, native candidates precede iframe embeds,
 with backend order preserved within each group. Embed links provide an initial hint;
 resolver results refine the ordering. An `embed-link` can resolve to native video and
@@ -60,19 +80,32 @@ load time: editing settings during a session does not reorder the current player
 an explicit server choice still wins.
 
 When at least two servers are available, the player control bar offers a server
-picker. Its popup lists every server of the current entry in three columns — name,
-audio language (🎧) and embedded-subtitle languages (`⌨`) — with each language shown
-as a flag followed by its two-letter code, `🌐 VO` for the original version and `—` when
-the language is unknown or absent. All rows share the same grid tracks, so values stay
-aligned even with several subtitle languages or a dash placeholder. Rows are ordered by
+picker. Its popup lists every server of the current entry in four columns — an unlabelled
+status column, name, audio language (🎧) and embedded-subtitle languages (`⌨`) — with each
+language shown as a flag followed by its two-letter code, `🌐 VO` for the original version
+and `—` when the language is unknown or absent. The status column is empty until a server
+has been tried, then shows ✅ when its media source resolved and ❌ when opening it failed
+(including an explicitly selected server), and ⚠️ once a server is confirmed to render an
+embedded player: for a server with a resolver the column stays empty until that call answers,
+so a hoster resolving to a direct video is never flagged. Each displayed flag carries a localized
+tooltip. Results are kept in memory per server for the
+whole lifetime of the player list: changing the audio language, embedded-subtitle version
+or selected server preserves the flags, and they are dropped only when the list itself is
+replaced (another entry, episode or live item, or deferred players finishing loading). All
+rows share the same grid tracks, so values stay aligned even with several subtitle languages
+or a dash placeholder. Rows are ordered by
 audio language, then subtitle language, then server name. Choosing a row activates that
 server, aligns the active language/subtitle filters with its languages and pins the
 explicit selection for fallback purposes. The switch keeps the current timecode and
 resumes automatically when playback was running. Only the "Source video" action remains
 in the bar below the player. Before the first playback starts (loading or paused with the large play overlay),
 the same list is opened from a floating bottom-right action bar that also carries the
-cinema layout toggle; once the player has started, the bar stays hidden, including
-during seeking. The playback speed
+cinema layout toggle; with only one server the "Servers" action is hidden while the cinema
+layout toggle remains available. Once the player has started, the bar stays hidden, including
+during seeking. When an embedded source is blocked by the secure mode, waits for the
+"Load embedded player" confirmation, or fails with an error message that hides the player,
+the same two actions stay visible over the placeholder so another server or the cinema
+layout can still be chosen. The playback speed
 control sits immediately to the left of the audio track control.
 
 Embedded subtitles (`lang/subtitles` with the `embedded` tag) describe text burned into

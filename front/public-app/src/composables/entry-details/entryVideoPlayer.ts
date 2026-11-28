@@ -7,7 +7,11 @@ import { createEntryPlayerSelection } from './entryPlayerSelection'
 import { createEntryPlayerStream } from './entryPlayerStream'
 import { createEntryPlayerTrailer } from './entryPlayerTrailer'
 
-export type { EntryPlayerServerLanguage, EntryPlayerServerOption } from './entryPlayerTypes'
+export type {
+  EntryPlayerServerLanguage,
+  EntryPlayerServerOption,
+  EntryPlayerServerStatus,
+} from './entryPlayerTypes'
 
 /**
  * Composes selection, primary stream and trailer state for one entry details view.
@@ -166,6 +170,10 @@ export function entryVideoPlayer(options: UseEntryVideoPlayerOptions) {
   })
 
   watch(mediaSource, (nextMediaSource) => {
+    if (nextMediaSource && selectedPlayer.value) {
+      selection.markServerStatus(selectedPlayer.value.id, 'ok')
+    }
+
     if (nextMediaSource && options.selectedPlayableItem.value) {
       activeVideoMode.value = 'media'
       return

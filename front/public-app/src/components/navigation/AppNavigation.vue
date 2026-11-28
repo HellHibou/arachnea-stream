@@ -126,6 +126,7 @@ onScopeDispose(() => {
   overscroll-behavior: contain;
   background: var(--bg-surface);
   border-right: 1px solid var(--border-color-primary);
+  text-shadow: var(--text-shadow-primary);
 }
 
 .app-navigation--mobile {

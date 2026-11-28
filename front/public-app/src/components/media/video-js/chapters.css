@@ -137,9 +137,8 @@
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-chapter-menu .vjs-menu .vjs-menu-content) {
   box-sizing: border-box;
-  min-width: min(24rem, 80vw);
-  max-width: min(48rem, 90vw);
-  max-height: min(18rem, 55vh);
+  width: max-content;
+  min-width: 0;
   overflow-y: auto;
 }
 

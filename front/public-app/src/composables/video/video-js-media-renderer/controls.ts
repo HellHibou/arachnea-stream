@@ -1,4 +1,5 @@
 import {
+  CONTROL_BAR_MENU_EDGE_PADDING_PX,
   CUSTOM_PLAYBACK_RATE_CLASS,
   EPISODE_AUTOPLAY_CONTROL_ACTIVE_CLASS,
   EPISODE_AUTOPLAY_CONTROL_CLASS,
@@ -31,8 +32,14 @@ interface InstallSeekOnClickOptions {
   controls: boolean
 }
 
-/** Padding in pixels from the edges of the control bar for menu positioning. */
-const CONTROL_BAR_MENU_EDGE_PADDING_PX = 8
+/** Horizontal alignment of a control bar popup relative to its button. */
+export type ControlBarMenuAlignment = 'center' | 'left' | 'right'
+
+/** Minimum space kept between an open control bar menu and the top of the player. */
+const MENU_TOP_MARGIN_PX = 10
+
+/** Fallback distance from the player bottom to an open menu content bottom. */
+const DEFAULT_MENU_CONTENT_BOTTOM_INSET_PX = 58
 
 /** State and action of the cinema control in the native player toolbar. */
 interface CinemaControlOptions {
@@ -145,28 +152,13 @@ function getEpisodeAutoplayMenuElement(player: VideoJsPlayer): HTMLElement | nul
 }
 
 /**
- * Determines whether a menu button should have its menu positioned.
- *
- * @param menuButtonElement - Menu button element to check.
- * @returns True when the menu should be positioned.
- */
-function shouldPositionControlBarMenu(menuButtonElement: HTMLElement): boolean {
-  return (
-    !menuButtonElement.classList.contains('vjs-quality-menu-button') &&
-    !menuButtonElement.classList.contains('vjs-quality-menu-wrapper') &&
-    !menuButtonElement.closest('.vjs-quality-menu-wrapper')
-  )
-}
-
-/**
- * Gets all menu buttons in the player that should have their menus positioned.
+ * Gets every control bar popup menu in the player.
  *
  * @param playerElement - Root player element.
  * @returns Array of menu button elements.
  */
 function getPositionableControlBarMenuButtons(playerElement: HTMLElement): HTMLElement[] {
-  const menuButtonElements = playerElement.querySelectorAll<HTMLElement>('.vjs-menu-button-popup')
-  return Array.from(menuButtonElements).filter(shouldPositionControlBarMenu)
+  return Array.from(playerElement.querySelectorAll<HTMLElement>('.vjs-menu-button-popup'))
 }
 
 /**
@@ -174,12 +166,17 @@ function getPositionableControlBarMenuButtons(playerElement: HTMLElement): HTMLE
  *
  * @param playerElement - Root player element.
  * @param menuButtonElement - Menu button element to position.
- * @param alignment - Horizontal alignment of the menu inside the player.
+ * @param alignment - Horizontal alignment inside the player. `left` aligns the
+ * menu with the button's left edge, `center` centers it on the button and
+ * `right` pins it to the player's right edge. Every alignment is then kept
+ * inside the player's padded bounds.
+ * @param edgePadding - Padding kept between the menu and the player edges.
  */
 export function positionControlBarMenu(
   playerElement: HTMLElement,
   menuButtonElement: HTMLElement,
-  alignment: 'center' | 'right' = 'center',
+  alignment: ControlBarMenuAlignment = 'left',
+  edgePadding: number = CONTROL_BAR_MENU_EDGE_PADDING_PX,
 ) {
   const menuElement = menuButtonElement.querySelector<HTMLElement>(':scope > .vjs-menu')
   const menuContentElement = menuElement?.querySelector<HTMLElement>('.vjs-menu-content')
@@ -191,7 +188,7 @@ export function positionControlBarMenu(
   const playerRect = playerElement.getBoundingClientRect()
   const buttonRect = menuButtonElement.getBoundingClientRect()
   const contentRect = menuContentElement.getBoundingClientRect()
-  const maximumMenuWidth = Math.max(playerRect.width - (CONTROL_BAR_MENU_EDGE_PADDING_PX * 2), 0)
+  const maximumMenuWidth = Math.max(playerRect.width - (edgePadding * 2), 0)
   const naturalMenuWidth = Math.ceil(Math.max(contentRect.width, menuContentElement.scrollWidth))
   const menuWidth = Math.min(naturalMenuWidth, maximumMenuWidth)
 
@@ -199,12 +196,16 @@ export function positionControlBarMenu(
     return
   }
 
-  const minimumLeft = playerRect.left + CONTROL_BAR_MENU_EDGE_PADDING_PX
-  const maximumLeft = playerRect.right - CONTROL_BAR_MENU_EDGE_PADDING_PX - menuWidth
+  const minimumLeft = playerRect.left + edgePadding
+  const maximumLeft = playerRect.right - edgePadding - menuWidth
   const centeredLeft = buttonRect.left + ((buttonRect.width - menuWidth) / 2)
-  const menuLeft = alignment === 'right'
-    ? maximumLeft
-    : clampMenuLeftOffset(centeredLeft, minimumLeft, maximumLeft)
+  const preferredLeft =
+    alignment === 'right'
+      ? maximumLeft
+      : alignment === 'left'
+        ? buttonRect.left
+        : centeredLeft
+  const menuLeft = clampMenuLeftOffset(preferredLeft, minimumLeft, maximumLeft)
 
   menuElement.style.left = `${Math.round(menuLeft - buttonRect.left)}px`
   menuElement.style.right = 'auto'
@@ -359,6 +360,7 @@ function createEpisodeAutoplayMenu(player: VideoJsPlayer): {
   const playerElement = player.el()
   const wrapper = document.createElement('div')
   wrapper.className = `vjs-menu-button vjs-menu-button-popup ${EPISODE_AUTOPLAY_MENU_CLASS}`
+  wrapper.dataset.menuAlignment = 'left'
 
   const button = document.createElement('button')
   button.type = 'button'
@@ -408,7 +410,7 @@ function createEpisodeAutoplayMenu(player: VideoJsPlayer): {
     episodeAutoplayMenus.get(wrapper)?.options.onMenuOpen?.()
 
     if (playerElement instanceof HTMLElement) {
-      positionControlBarMenu(playerElement, wrapper)
+      positionControlBarMenu(playerElement, wrapper, 'left')
     }
 
     contentElement.querySelector<HTMLElement>('.vjs-menu-item')?.focus()
@@ -759,7 +761,59 @@ export function syncPrevNextVideoControls(
 }
 
 /**
- * Repositions Video.js popup menus whose width depends on their entries.
+ * Measures how far the bottom edge of a popup menu content sits above the
+ * player bottom edge. The value comes from the installed styles so the height
+ * budget follows any future anchor or bottom-spacing change.
+ *
+ * @param playerElement - Root player element.
+ * @returns Inset in pixels.
+ */
+function getMenuContentBottomInset(playerElement: HTMLElement): number {
+  const menuElement = playerElement.querySelector<HTMLElement>('.vjs-menu-button-popup > .vjs-menu')
+  const contentElement = menuElement?.querySelector<HTMLElement>('.vjs-menu-content')
+
+  if (!menuElement || !contentElement) {
+    return DEFAULT_MENU_CONTENT_BOTTOM_INSET_PX
+  }
+
+  const menuStyles = getComputedStyle(menuElement)
+  const menuBottom = Number.parseFloat(menuStyles.bottom)
+  const menuMarginBottom = Number.parseFloat(menuStyles.marginBottom)
+  const contentBottom = Number.parseFloat(getComputedStyle(contentElement).bottom)
+
+  if (![menuBottom, menuMarginBottom, contentBottom].every(Number.isFinite)) {
+    return DEFAULT_MENU_CONTENT_BOTTOM_INSET_PX
+  }
+
+  return menuBottom + menuMarginBottom + contentBottom
+}
+
+/**
+ * Publishes the maximum height available to every control bar menu so that a
+ * fully grown menu stops `MENU_TOP_MARGIN_PX` below the top of the player.
+ *
+ * @param playerElement - Root player element.
+ */
+function syncControlBarMenuMaxHeight(playerElement: HTMLElement): void {
+  if (!playerElement.querySelector('.vjs-control-bar')) {
+    return
+  }
+
+  const playerHeight = playerElement.getBoundingClientRect().height
+
+  if (playerHeight <= 0) {
+    return
+  }
+
+  const inset = getMenuContentBottomInset(playerElement)
+  const maxHeight = Math.max(playerHeight - inset - MENU_TOP_MARGIN_PX, 0)
+
+  playerElement.style.setProperty('--videojs-menu-max-height', `${Math.round(maxHeight)}px`)
+}
+
+/**
+ * Repositions Video.js popup menus whose width depends on their entries and
+ * keeps their height budget in sync with the player size.
  *
  * @param player Video.js player currently bound to the renderer.
  */
@@ -775,9 +829,17 @@ export function installAdaptiveControlBarMenuPositioning(player: VideoJsPlayer) 
   const updateOpenMenus = () => {
     animationFrameId = null
 
+    syncControlBarMenuMaxHeight(playerElement)
+
     getPositionableControlBarMenuButtons(playerElement).forEach((menuButtonElement) => {
-      const alignment = menuButtonElement.dataset.menuAlignment === 'right' ? 'right' : 'center'
-      positionControlBarMenu(playerElement, menuButtonElement, alignment)
+      const datasetAlignment = menuButtonElement.dataset.menuAlignment
+      const alignment: ControlBarMenuAlignment =
+        datasetAlignment === 'left' || datasetAlignment === 'right' ? datasetAlignment : 'left'
+      const datasetPadding = menuButtonElement.dataset.menuEdgePadding
+      const edgePadding = datasetPadding !== undefined && Number.isFinite(Number(datasetPadding))
+        ? Number(datasetPadding)
+        : undefined
+      positionControlBarMenu(playerElement, menuButtonElement, alignment, edgePadding)
     })
   }
 
@@ -793,6 +855,7 @@ export function installAdaptiveControlBarMenuPositioning(player: VideoJsPlayer) 
     ? new ResizeObserver(scheduleMenuUpdate)
     : null
 
+  syncControlBarMenuMaxHeight(playerElement)
   resizeObserver?.observe(playerElement)
   playerElement.addEventListener('click', scheduleMenuUpdate, true)
   playerElement.addEventListener('keydown', scheduleMenuUpdate, true)

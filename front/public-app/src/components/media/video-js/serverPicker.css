@@ -1,0 +1,97 @@
+/* Row styling shared by the control bar popup, the paused picker and the embedded placeholder. */
+.arachnea-server-picker .arachnea-server-picker__header,
+.arachnea-server-picker .arachnea-server-picker__item {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(6rem, 1fr) 3.75rem minmax(3.25rem, 4rem);
+  align-items: center;
+  gap: 0.35rem 1rem;
+}
+
+.arachnea-server-picker .arachnea-server-picker__header {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--border-color-primary);
+  color: var(--text-secondary);
+  font-size: var(--player-font-size);
+  font-weight: bold;
+  line-height: 1.4em;
+  text-align: left;
+  text-shadow: var(--text-shadow-primary);
+}
+
+.arachnea-server-picker .arachnea-server-picker__header__audio,
+.arachnea-server-picker .arachnea-server-picker__header__subtitles {
+  font-weight: normal;
+}
+
+/* Header icons mirror the player control bar: the audio-track glyph and the subtitles SVG. */
+.arachnea-server-picker .arachnea-server-picker__header__audio::before {
+  display: inline-block;
+  font-family: VideoJS, sans-serif;
+  font-size: 1.1em;
+  line-height: 1.1;
+  vertical-align: middle;
+  content: '\f122';
+}
+
+.arachnea-server-picker .arachnea-server-picker__header__subtitles::before {
+  display: inline-block;
+  width: 1.375em;
+  height: 1.375em;
+  background-image: url("@/assets/icons/subtitles-outline.svg");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  vertical-align: middle;
+  content: '';
+}
+
+.arachnea-server-picker .arachnea-server-picker__item {
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-family:
+    'Twemoji Country Flags',
+    'Avenir Next',
+    'Montserrat',
+    'Segoe UI',
+    sans-serif;
+  font-size: var(--player-font-size);
+  line-height: 1.4em;
+  text-align: left;
+  text-shadow: var(--text-shadow-primary);
+}
+
+.arachnea-server-picker .arachnea-server-picker__item[aria-checked="true"] {
+  background: transparent;
+  border-radius: var(--radius);
+  color: var(--color-primary) !important;
+  font-weight: bolder;
+}
+
+.arachnea-server-picker .arachnea-server-picker__item:hover,
+.arachnea-server-picker .arachnea-server-picker__item:focus-visible {
+  border-radius: var(--radius);
+  background: var(--color-primary) !important;
+  color: var(--text-primary) !important;
+}
+
+.arachnea-server-picker .arachnea-server-picker__item:focus-visible {
+  outline: var(--common-focus-ring);
+  outline-offset: 2px;
+}
+
+.arachnea-server-picker .arachnea-server-picker__name,
+.arachnea-server-picker .arachnea-server-picker__subtitles {
+  overflow-wrap: anywhere;
+}
+
+.arachnea-server-picker .arachnea-server-picker__audio {
+  white-space: nowrap;
+}
+
+.arachnea-server-picker .arachnea-server-picker__status {
+  text-align: center;
+}

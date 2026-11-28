@@ -22,12 +22,8 @@ const MENU_SELECTED_CLASS = 'vjs-selected'
 const CONTENT_CHAPTER_TYPE = 'chapter'
 /** Minimum uncovered duration, in seconds, that becomes a synthetic chapter. */
 const MINIMUM_SYNTHETIC_CHAPTER_SECONDS = 0.5
-/** Minimum width of the chapter menu in pixels. */
-const CHAPTER_MENU_MIN_WIDTH_PX = 384
-/** Maximum width of the chapter menu in pixels. */
-const CHAPTER_MENU_MAX_WIDTH_PX = 768
-/** Horizontal padding kept between the chapter menu and the player edges. */
-const CHAPTER_MENU_EDGE_PADDING_PX = 8
+/** Maximum chapter menu width relative to the player width. */
+const CHAPTER_MENU_MAX_WIDTH_RATIO = 0.5
 
 /**
  * Formats a chapter start time as a zero-padded `hh:mm:ss` timecode.
@@ -174,7 +170,7 @@ export function installChapterMenuButton(
 
   const wrapper = document.createElement('div')
   wrapper.className = `vjs-menu-button vjs-menu-button-popup ${CHAPTER_MENU_CLASS}`
-  wrapper.dataset.menuAlignment = 'right'
+  wrapper.dataset.menuAlignment = 'left'
 
   const button = document.createElement('button')
   button.type = 'button'
@@ -303,22 +299,7 @@ export function installChapterMenuButton(
   }
 
   const syncMenuSize = () => {
-    const availableWidth = Math.max(
-      0,
-      playerElement.clientWidth - (CHAPTER_MENU_EDGE_PADDING_PX * 2),
-    )
-    const availableHeight = Math.max(
-      0,
-      playerElement.clientHeight - controlBarElement.offsetHeight,
-    )
-
-    contentElement.style.minWidth = availableWidth > 0
-      ? `${Math.min(CHAPTER_MENU_MIN_WIDTH_PX, availableWidth)}px`
-      : ''
-    contentElement.style.maxWidth = availableWidth > 0
-      ? `${Math.min(CHAPTER_MENU_MAX_WIDTH_PX, availableWidth)}px`
-      : ''
-    contentElement.style.maxHeight = availableHeight > 0 ? `${availableHeight}px` : ''
+    contentElement.style.maxWidth = `${Math.max(0, playerElement.clientWidth * CHAPTER_MENU_MAX_WIDTH_RATIO)}px`
   }
 
   const syncOpenMenuLayout = () => {
@@ -327,7 +308,7 @@ export function installChapterMenuButton(
     }
 
     syncMenuSize()
-    positionControlBarMenu(playerElement, wrapper, 'right')
+    positionControlBarMenu(playerElement, wrapper, 'left')
   }
 
   const open = () => {
@@ -337,7 +318,7 @@ export function installChapterMenuButton(
     menuElement.classList.add(MENU_OPEN_CLASS)
     button.setAttribute('aria-expanded', 'true')
     document.addEventListener('click', handleOutsideClick)
-    positionControlBarMenu(playerElement, wrapper, 'right')
+    positionControlBarMenu(playerElement, wrapper, 'left')
     contentElement.querySelector<HTMLElement>('.vjs-menu-item')?.focus()
   }
 

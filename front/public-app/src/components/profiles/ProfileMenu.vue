@@ -140,6 +140,7 @@ async function signOut(): Promise<void> {
   border-radius: var(--radius);
   box-shadow: var(--shadow-heavy);
   overflow: hidden;
+  text-shadow: var(--text-shadow-primary);
 }
 
 .profile-menu__current {

@@ -1,32 +1,25 @@
-import type { EntryPlayerServerLanguage, EntryPlayerServerOption } from '@/composables/entry-details/entryVideoPlayer'
+import type { EntryPlayerServerOption } from '@/composables/entry-details/entryVideoPlayer'
 import { t } from '@/i18n'
 import { positionControlBarMenu } from './controls'
+import {
+  formatServerLanguageValue,
+  formatServerStatus,
+  NO_SERVER_LANGUAGE,
+  serverStatusTooltip,
+} from './serverPicker'
 import type { VideoJsPlayer } from './types'
 
-/** Column headers of the server list. */
-const AUDIO_HEADER = '🎧'
-const SUBTITLE_HEADER = '⌨'
-/** Placeholder used when a server declares no language for a column. */
-const NO_LANGUAGE = '—'
-
-/**
- * Formats one compact flag/code language value shown in the server list.
- *
- * @param language Language value prepared by the entry player selection.
- * @returns Flag followed by the two-letter code, or the code alone.
- */
-function formatLanguageValue(language: EntryPlayerServerLanguage): string {
-  return language.flag ? `${language.flag} ${language.code}` : language.code
-}
+/** Maximum server list width relative to the player width. */
+const SERVER_MENU_MAX_WIDTH_RATIO = 0.85
 
 /**
  * Creates a table cell with the given text content.
  *
  * @param className Class identifying the column.
- * @param text Text displayed in the cell.
+ * @param text Text displayed in the cell, or empty for an icon-only header cell.
  * @returns The created cell.
  */
-function createCell(className: string, text: string): HTMLSpanElement {
+function createCell(className: string, text = ''): HTMLSpanElement {
   const cell = document.createElement('span')
   cell.className = className
   cell.textContent = text
@@ -56,7 +49,7 @@ export function installServerMenu(
 
   const wrapper = document.createElement('div')
   wrapper.className = 'vjs-menu-button vjs-menu-button-popup vjs-server-menu'
-  wrapper.dataset.menuAlignment = 'right'
+  wrapper.dataset.menuAlignment = 'left'
   const toggle = document.createElement('button')
   toggle.type = 'button'
   toggle.className = 'vjs-control vjs-button vjs-server-toggle'
@@ -70,7 +63,7 @@ export function installServerMenu(
   const popup = document.createElement('div')
   popup.className = 'vjs-menu'
   const content = document.createElement('div')
-  content.className = 'vjs-menu-content'
+  content.className = 'vjs-menu-content arachnea-server-picker'
   content.setAttribute('role', 'menu')
   popup.append(content)
   wrapper.append(toggle, popup)
@@ -113,12 +106,13 @@ export function installServerMenu(
     content.replaceChildren()
 
     const header = document.createElement('div')
-    header.className = 'vjs-server-menu-header'
+    header.className = 'arachnea-server-picker__header'
     header.setAttribute('aria-hidden', 'true')
     header.append(
-      createCell('vjs-server-menu-header__name', t('player.serverMenu.name')),
-      createCell('vjs-server-menu-header__audio', AUDIO_HEADER),
-      createCell('vjs-server-menu-header__subtitles', SUBTITLE_HEADER),
+      createCell('arachnea-server-picker__header__status'),
+      createCell('arachnea-server-picker__name', t('player.serverMenu.name')),
+      createCell('arachnea-server-picker__header__audio'),
+      createCell('arachnea-server-picker__header__subtitles'),
     )
     content.append(header)
 
@@ -126,21 +120,22 @@ export function installServerMenu(
     options.forEach((option) => {
       const button = document.createElement('button')
       button.type = 'button'
-      button.className = 'vjs-server-item'
+      button.className = 'arachnea-server-picker__item'
       button.setAttribute('role', 'menuitemradio')
       button.tabIndex = -1
-      if (option.id === activeId) {
-        button.classList.add('vjs-selected')
-        button.setAttribute('aria-checked', 'true')
-      } else {
-        button.setAttribute('aria-checked', 'false')
-      }
+      button.setAttribute('aria-checked', String(option.id === activeId))
+      const statusCell = createCell('arachnea-server-picker__status', formatServerStatus(option.status))
+      const statusTooltip = serverStatusTooltip(option.status)
+      if (statusTooltip) statusCell.title = statusTooltip
       button.append(
-        createCell('vjs-server-item__name', option.label),
-        createCell('vjs-server-item__audio', formatLanguageValue(option.audio)),
+        statusCell,
+        createCell('arachnea-server-picker__name', option.label),
+        createCell('arachnea-server-picker__audio', formatServerLanguageValue(option.audio)),
         createCell(
-          'vjs-server-item__subtitles',
-          option.subtitles.length ? option.subtitles.map(formatLanguageValue).join(' · ') : NO_LANGUAGE,
+          'arachnea-server-picker__subtitles',
+          option.subtitles.length
+            ? option.subtitles.map(formatServerLanguageValue).join(' · ')
+            : NO_SERVER_LANGUAGE,
         ),
       )
       button.addEventListener('click', () => {
@@ -150,13 +145,12 @@ export function installServerMenu(
       content.append(button)
     })
 
-    content.style.maxHeight = `${Math.max(0, playerElement.clientHeight - controlBar.clientHeight - 8)}px`
-    content.style.maxWidth = `${Math.max(0, playerElement.clientWidth - 16)}px`
+    content.style.maxWidth = `${Math.max(0, playerElement.clientWidth * SERVER_MENU_MAX_WIDTH_RATIO)}px`
     popup.classList.add('vjs-lock-showing')
     toggle.setAttribute('aria-expanded', 'true')
-    positionControlBarMenu(playerElement, wrapper, 'right')
+    positionControlBarMenu(playerElement, wrapper, 'left')
 
-    const rows = [...content.querySelectorAll<HTMLButtonElement>('.vjs-server-item')]
+    const rows = [...content.querySelectorAll<HTMLButtonElement>('.arachnea-server-picker__item')]
     ;(rows[focusIndex < 0 ? rows.length - 1 : focusIndex] ?? rows[0])?.focus()
     rendering = false
   }
@@ -199,7 +193,7 @@ export function installServerMenu(
       return
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-    const rows = [...content.querySelectorAll<HTMLButtonElement>('.vjs-server-item')]
+    const rows = [...content.querySelectorAll<HTMLButtonElement>('.arachnea-server-picker__item')]
     const current = rows.indexOf(document.activeElement as HTMLButtonElement)
     if (current < 0 && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     event.preventDefault()

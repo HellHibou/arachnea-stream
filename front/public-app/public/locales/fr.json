@@ -389,7 +389,13 @@
     },
     "serverMenu": {
       "label": "Serveurs",
-      "name": "Serveur"
+      "name": "Serveur",
+      "statusOk": "Serveur fonctionnel",
+      "statusError": "Serveur en erreur",
+      "statusWarning": "Lecteur embarqué"
+    },
+    "overflowMenu": {
+      "label": "Plus de contrôles"
     },
     "controls": {
       "audioTrack": "Piste audio",
@@ -401,7 +407,8 @@
       "mute": "Couper le son",
       "unmute": "Réactiver le son",
       "play": "Lecture",
-      "pause": "Pause"
+      "pause": "Pause",
+      "pictureInPicture": "Image dans l'image"
     },
     "subtitles": {
       "off": "Désactivés",

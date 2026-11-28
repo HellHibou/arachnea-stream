@@ -16,6 +16,7 @@ import {
 } from '@/services/players'
 import { useI18n } from '@/i18n'
 import type { EntryDetails as EntryDetailsModel, EntryPlayableItem, EntryPlayer } from '@/types/entry'
+import type { EntryPlayerServerStatus } from '@/composables/entry-details/entryPlayerTypes'
 import type { LiveSelectionTarget, MediaItem, ThumbnailImageFit } from '@/types/media'
 import { MSG_LIVE_TV, MSG_LIVE, MSG_LIVE_PLAYING } from '@/i18n/index.ts';
 import { resolveImageUrl } from '@/composables/media/useFailedImageUrls'
@@ -118,6 +119,38 @@ const isResolvedLiveMediaLoading = shallowRef(false)
 const resolvedLiveMediaErrorMessage = shallowRef<string | null>(null)
 /** Selected player ID for the current live. */
 const activePlayerId = shallowRef<string | null>(null)
+/** Last known opening result of each live server, keyed by player id. */
+const liveServerStatuses = shallowRef<ReadonlyMap<string, EntryPlayerServerStatus>>(new Map())
+/** Renderer confirmed by the resolver of each live server, keyed by player id. */
+const liveServerRenderers = shallowRef<ReadonlyMap<string, 'video' | 'iframe'>>(new Map())
+/** Identifiers of the live player list the recorded statuses belong to. */
+let liveStatusPlayerIds: string[] = []
+
+/**
+ * Records the last opening result of one live server.
+ *
+ * @param playerId Identifier of the tested live server.
+ * @param status Result of the attempt.
+ */
+function setLiveServerStatus(playerId: string, status: EntryPlayerServerStatus): void {
+  liveServerStatuses.value = new Map([...liveServerStatuses.value, [playerId, status]])
+}
+
+/**
+ * Returns the display status of one live server, using the renderer confirmed by its resolver.
+ *
+ * @param playerId Identifier of the live server.
+ * @returns Warning for a confirmed embed, otherwise the recorded status or `untested`.
+ */
+function getLiveServerStatus(playerId: string): EntryPlayerServerStatus {
+  const renderer = liveServerRenderers.value.get(playerId)
+  if (renderer === 'iframe') return 'warning'
+
+  const player = selectedLivePlayers.value.find((candidate) => candidate.id === playerId)
+  if (!renderer && !player?.resolver && player?.isEmbed) return 'warning'
+
+  return liveServerStatuses.value.get(playerId) ?? 'untested'
+}
 
 /** Counter to track the latest live list request ID. */
 let latestListRequestId = 0
@@ -149,6 +182,20 @@ const selectedLivePlayers = computed<EntryPlayer[]>(() => {
 
   return livePlayersByItemId.value[selectedItemId] ?? []
 })
+
+// Server results describe one player list; switching the selected server must not discard them.
+watch(selectedLivePlayers, (players) => {
+  const ids = players.map((player) => player.id)
+  if (
+    ids.length === liveStatusPlayerIds.length &&
+    ids.every((id, index) => id === liveStatusPlayerIds[index])
+  ) {
+    return
+  }
+  liveServerStatuses.value = new Map()
+  liveServerRenderers.value = new Map()
+  liveStatusPlayerIds = ids
+}, { immediate: true })
 
 /**
  * Exposes the selected live item as one playable item compatible with the shared player flow.
@@ -285,7 +332,9 @@ const heroBackgroundLandscapeUrl = computed(() =>
 )
 
 /** Server rows offered by the in-player server picker for live players. */
-const liveServerPickerOptions = computed(() => buildServerPickerOptions(selectedLivePlayers.value))
+const liveServerPickerOptions = computed(() =>
+  buildServerPickerOptions(selectedLivePlayers.value, getLiveServerStatus),
+)
 
 /**
  * Resolves the currently selected live player into one media source consumable by the shared shell.
@@ -321,16 +370,20 @@ async function resolveSelectedLiveMedia(player: EntryPlayer | null) {
     }
 
     if (!nextMediaSource) {
+      setLiveServerStatus(player.id, 'error')
       resolvedLiveMediaErrorMessage.value = t('entry.videoUnavailable')
       return
     }
 
+    liveServerRenderers.value = new Map([...liveServerRenderers.value, [player.id, nextMediaSource.renderer]])
+    setLiveServerStatus(player.id, 'ok')
     resolvedLiveMediaSource.value = nextMediaSource
   } catch (error) {
     if (requestId !== latestMediaResolutionRequestId) {
       return
     }
 
+    setLiveServerStatus(player.id, 'error')
     resolvedLiveMediaErrorMessage.value =
       error instanceof Error ? error.message : t('errors.livePlayer')
   } finally {
@@ -342,6 +395,9 @@ async function resolveSelectedLiveMedia(player: EntryPlayer | null) {
 
 /** Displays the final failure after the renderer exhausts the selected player's variants. */
 function handleLiveMediaSourceError() {
+  if (selectedLivePlayer.value) {
+    setLiveServerStatus(selectedLivePlayer.value.id, 'error')
+  }
   resolvedLiveMediaErrorMessage.value = t('entry.videoUnavailable')
 }
 

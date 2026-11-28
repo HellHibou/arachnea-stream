@@ -389,7 +389,13 @@
     },
     "serverMenu": {
       "label": "Servers",
-      "name": "Server"
+      "name": "Server",
+      "statusOk": "Server working",
+      "statusError": "Server failed",
+      "statusWarning": "Embedded player"
+    },
+    "overflowMenu": {
+      "label": "More controls"
     },
     "controls": {
       "audioTrack": "Audio track",
@@ -401,7 +407,8 @@
       "mute": "Mute",
       "unmute": "Unmute",
       "play": "Play",
-      "pause": "Pause"
+      "pause": "Pause",
+      "pictureInPicture": "Picture-in-picture"
     },
     "subtitles": {
       "off": "Subtitles off",

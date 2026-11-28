@@ -392,6 +392,12 @@
   pointer-events: none;
 }
 
+/* Badges belong to the expanded controls and are hidden in overflow mode. */
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-playback-rate-value),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-variant-quality-value) {
+  display: none !important;
+}
+
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-prev-video-control),
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-next-video-control) {
   order: 2;
@@ -513,7 +519,7 @@
 }
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-fullscreen-control) {
-  order: 56;
+  order: 57;
   flex: 0 0 auto;
   width: var(--videojs-icon-control-width);
   font-size: 1.7em;
@@ -567,6 +573,53 @@
 .videojs-media-host :deep(.vjs-layout-x-small .vjs-fullscreen-control),
 .videojs-media-host :deep(.vjs-layout-small .vjs-fullscreen-control) {
   order: 7;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-overflow-menu) {
+  display: none;
+  order: 56;
+  position: relative;
+  flex: 0 0 auto;
+  height: 100%;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-overflow-menu:not([hidden])) {
+  display: flex;
+  align-items: center;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-overflow-toggle) {
+  display: grid;
+  width: var(--videojs-icon-control-width);
+  height: 100%;
+  place-items: center;
+  font-size: 1.6rem;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-control-bar:has(.vjs-overflow-menu .vjs-lock-showing)) {
+  opacity: 1;
+  pointer-events: auto;
+  transition: none;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-episode-autoplay-menu),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-chapter-menu),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-playback-rate),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-audio-button),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-subs-caps-button),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-quality-menu-wrapper),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-quality-menu-button),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-server-menu),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-download-menu),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-cinema-control),
+.videojs-media-host :deep(.arachnea-videojs-theme.arachnea-compact-controls .vjs-picture-in-picture-control) {
+  display: none !important;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .arachnea-overflow-control-visible > .vjs-menu.vjs-lock-showing) {
+  display: block !important;
+  visibility: visible !important;
+  z-index: 5;
 }
 
 .videojs-media-host :deep(.arachnea-variant-switching .vjs-big-play-button),

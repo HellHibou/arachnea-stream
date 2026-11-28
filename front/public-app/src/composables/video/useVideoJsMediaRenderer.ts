@@ -28,6 +28,7 @@ import {
 } from './video-js-media-renderer/chapters'
 import { installChapterMenuButton } from './video-js-media-renderer/chapterMenu'
 import { installDownloadMenu } from './video-js-media-renderer/downloadMenu'
+import { installOverflowMenu } from './video-js-media-renderer/overflowMenu'
 import { installServerMenu } from './video-js-media-renderer/serverMenu'
 import { installDashPeriodChapters, isDashSource } from './video-js-media-renderer/dash'
 import {
@@ -124,6 +125,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
   const playerStatus = createPlayerStatus()
   let refreshSubtitleTranslationMenu: (() => void) | null = null
   let refreshDownloadMenuLabel: (() => void) | undefined
+  let refreshOverflowMenuLabel: (() => void) | null = null
   let refreshServerMenu: (() => void) | null = null
   let pendingSelectionPlayback: { time: number | null; wasPlaying: boolean } | null = null
   let disposeSubtitleTranslationMenu: (() => void) | null = null
@@ -141,6 +143,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       t('player.controls.mute'), t('player.controls.unmute'),
       t('player.controls.play'), t('player.controls.pause'),
       t('player.downloadMenu.label'), t('player.serverMenu.label'), t('player.serverMenu.name'),
+      t('player.overflowMenu.label'),
     ],
     ([
       off, settings, , , playbackRateLabel,
@@ -164,6 +167,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       })
       refreshSubtitleTranslationMenu?.()
       refreshDownloadMenuLabel?.()
+      refreshOverflowMenuLabel?.()
       refreshServerMenu?.()
     },
     { immediate: true },
@@ -365,6 +369,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
     disposeSubtitleTranslationMenu = null
     refreshSubtitleTranslationMenu = null
     refreshDownloadMenuLabel = undefined
+    refreshOverflowMenuLabel = null
     refreshServerMenu = null
     pendingSelectionPlayback = null
     subtitleTranslation.resetForPlayer()
@@ -575,6 +580,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       installPlaybackRateBadge(player)
       installExclusiveControlBarMenus(player)
       installAdaptiveControlBarMenuPositioning(player)
+      refreshOverflowMenuLabel = installOverflowMenu(player)
 
       /**
        * Handles duration change events on the player.

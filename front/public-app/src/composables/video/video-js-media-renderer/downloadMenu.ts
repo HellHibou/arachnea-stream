@@ -51,8 +51,10 @@ function buildDownloadGroups(
     source.fileName?.replace(/\s*\.(?:mp4|m4v|webm|ogg|ogv|m3u8|mpd)$/i, ''),
     cleanFileName(title ?? source.title, 'video'),
   )
+  
   const mp4s = (source.sources ?? [{ ...source, quality: null, lang: null }])
     .filter((variant) => variant.transport === 'file' && variant.mimeType === 'video/mp4')
+
   const videoItems = mp4s.map(({ src, lang, quality }, index): DownloadItem => {
     const details = [lang && formatLanguageLabel(lang), quality].filter(Boolean).join(' · ')
     const variantLabel = mp4s.length > 1 ? details || String(index + 1) : ''
@@ -66,6 +68,7 @@ function buildDownloadGroups(
       failureKey: 'player.downloadMenu.downloadFailed',
     }
   })
+
   const subtitleItems = subtitles.map(({ lang, label, link, extension, assemble }, index): DownloadItem => {
     const flag = getLanguageFlag(getBaseLanguageCode(normalizeLanguageCode(lang ?? null)))
     const trackLabel = label ?? getSubtitleFileLabel(link) ?? t('player.downloadMenu.subtitle', { index: index + 1 })
@@ -82,22 +85,8 @@ function buildDownloadGroups(
       failureKey: 'player.downloadMenu.downloadFailed',
     }
   })
+
   const metadataItems: DownloadItem[] = []
-  if (source.storyboardVttUrl || (source.storyboard && duration > 0)) {
-    metadataItems.push({
-      icon: 'image-multiple-outline',
-      label: t('player.downloadMenu.storyboard'),
-      statusKey: 'player.downloadMenu.downloadingStoryboard',
-      errorOperationKey: 'errors.notifications.operations.storyboardExport',
-      assembling: true,
-      async run(signal) {
-        const archive = await createStoryboardArchive(source, duration, signal)
-        signal.throwIfAborted()
-        await downloadFile(archive, `${baseName} - storyboard.zip`)
-      },
-      failureKey: 'player.downloadMenu.storyboardFailed',
-    })
-  }
   const chapters = source.chapters
   if (chapters?.length) {
     metadataItems.push({
@@ -118,6 +107,23 @@ function buildDownloadGroups(
       failureKey: 'player.downloadMenu.chapterExportFailed',
     })
   }
+
+  if (source.storyboardVttUrl || (source.storyboard && duration > 0)) {
+    metadataItems.push({
+      icon: 'image-multiple-outline',
+      label: t('player.downloadMenu.storyboard'),
+      statusKey: 'player.downloadMenu.downloadingStoryboard',
+      errorOperationKey: 'errors.notifications.operations.storyboardExport',
+      assembling: true,
+      async run(signal) {
+        const archive = await createStoryboardArchive(source, duration, signal)
+        signal.throwIfAborted()
+        await downloadFile(archive, `${baseName} - storyboard.zip`)
+      },
+      failureKey: 'player.downloadMenu.storyboardFailed',
+    })
+  }
+
   const screenshotItems: DownloadItem[] = protectedPlayback ? [] : [{
     icon: 'camera-outline',
     label: t('player.downloadMenu.screenshot'),
@@ -192,7 +198,7 @@ export function installDownloadMenu(
 
   const wrapper = document.createElement('div')
   wrapper.className = 'vjs-menu-button vjs-menu-button-popup vjs-download-menu'
-  wrapper.dataset.menuAlignment = 'right'
+  wrapper.dataset.menuAlignment = 'left'
   const toggle = document.createElement('button')
   toggle.type = 'button'
   toggle.className = 'vjs-control vjs-button vjs-download-toggle'
@@ -367,11 +373,10 @@ export function installDownloadMenu(
         content.append(button)
       }
     })
-    content.style.maxHeight = `${Math.max(0, playerElement.clientHeight - controlBar.clientHeight - 8)}px`
     content.style.maxWidth = `${Math.max(0, playerElement.clientWidth - 16)}px`
     popup.classList.add('vjs-lock-showing')
     toggle.setAttribute('aria-expanded', 'true')
-    positionControlBarMenu(playerElement, wrapper, 'right')
+    positionControlBarMenu(playerElement, wrapper, 'left')
     const buttons = [...content.querySelectorAll('button')]
     const selected = typeof focus === 'number'
       ? buttons[focus < 0 ? buttons.length - 1 : focus]

@@ -3,10 +3,13 @@
   z-index: 3;
 }
 
+/* Video.js sizes the margin below the popup with `em`, so the larger font of
+   the playback rate control used to lift its menu above the other ones. */
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-menu-button-popup .vjs-menu) {
   right: 0;
   bottom: calc(100% - 0.1rem - 30px);
   left: auto;
+  margin-bottom: 15px;
 }
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-menu .vjs-menu-content) {
@@ -18,6 +21,17 @@
   background: var(--bg-surface-strong);
   box-shadow: var(--shadow-card);
   bottom: 25px;
+}
+
+/* Shared height budget: a grown menu stops 10px below the top of the player. */
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-menu-button-popup .vjs-menu .vjs-menu-content) {
+  max-height: var(--videojs-menu-max-height, 25em);
+}
+
+/* Playback rate labels are short, so the popup follows its longest label. */
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-playback-rate.vjs-menu-button-popup .vjs-menu .vjs-menu-content) {
+  width: max-content;
+  min-width: 0;
 }
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-quality-menu-wrapper.vjs-menu-button-popup .vjs-menu),
@@ -45,6 +59,14 @@
   font-size: var(--player-font-size);
   text-align: left !important;
   white-space: nowrap;
+}
+
+/* The wide right padding is reserved for the quality menu's resolution label. */
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-audio-button.vjs-menu-button-popup .vjs-menu .vjs-menu-content .vjs-menu-item),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-subs-caps-button.vjs-menu-button-popup .vjs-menu .vjs-menu-content .vjs-menu-item),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-playback-rate.vjs-menu-button-popup .vjs-menu .vjs-menu-content .vjs-menu-item),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-episode-autoplay-menu.vjs-menu-button-popup .vjs-menu .vjs-menu-content .vjs-menu-item) {
+  padding-right: 0.65rem;
 }
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-menu-button-popup.vjs-episode-autoplay-menu .vjs-menu .vjs-menu-content .vjs-menu-item) {
@@ -93,7 +115,6 @@
   width: max-content;
   min-width: 100%;
   max-width: 70vw;
-  max-height: min(35em, 60vh);
   right: 0;
   left: auto;
 }
@@ -171,6 +192,13 @@
   font-weight: bolder;
 }
 
+/* Every player menu label keeps its outline, including on hover and keyboard focus. */
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-menu-item),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-item),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-overflow-item) {
+  text-shadow: var(--text-shadow-primary);
+}
+
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-menu-item:not(.vjs-subtitle-offset-item):hover),
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-menu-item:not(.vjs-subtitle-offset-item):focus-visible) {
   color: var(--text-primary) !important;
@@ -223,7 +251,8 @@
 }
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-button:focus-visible),
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-menu-item:not(.vjs-subtitle-offset-item):focus-visible) {
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-menu-item:not(.vjs-subtitle-offset-item):focus-visible),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-item:focus-visible) {
   outline: var(--common-focus-ring);
   outline-offset: 2px;
 }
@@ -283,13 +312,15 @@
   transition: none;
 }
 
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-menu .vjs-menu-content) {
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-menu .vjs-menu-content),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-overflow-menu .vjs-menu-content) {
   box-sizing: border-box;
   width: max-content;
   min-width: 0;
 }
 
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-item) {
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-item),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-overflow-item) {
   display: flex;
   width: 100%;
   padding: 0.45rem 0.65rem;
@@ -298,12 +329,34 @@
   cursor: pointer;
   color: var(--text-secondary);
   font-size: var(--player-font-size);
+  line-height: 1.4em;
   text-align: left;
   overflow-wrap: anywhere;
 }
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-item .mdi) {
   font-size: 1.25em;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-overflow-item > span:first-child) {
+  flex: 0 0 1.25em;
+  font-size: 1.25em;
+  text-align: center;
+}
+
+/* Labels keep one line; the menu grows up to the player width before scrolling. */
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-overflow-item > span:last-child) {
+  white-space: nowrap;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-overflow-icon-subtitles) {
+  display: block;
+  width: 1.25em;
+  height: 1.25em;
+  background-image: url("@/assets/icons/subtitles-outline.svg");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
 }
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-item .vjs-download-icon-chapters) {
@@ -318,8 +371,11 @@
 }
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-item:hover),
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-item:focus-visible) {
-  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-download-item:focus-visible),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-overflow-item:hover),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-overflow-item:focus-visible) {
+  background: var(--color-primary);
+  border-radius: var(--radius);
   color: var(--text-primary);
 }
 
@@ -363,66 +419,7 @@
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-menu .vjs-menu-content) {
   box-sizing: border-box;
-  display: grid;
-  grid-template-columns: minmax(6rem, 1fr) 3.75rem minmax(3.25rem, 4rem);
-  align-items: center;
   overflow: auto;
   width: max-content;
   min-width: 0;
-}
-
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-menu-header),
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item) {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(6rem, 1fr) 3.75rem minmax(3.25rem, 4rem);
-  grid-template-columns: subgrid;
-  align-items: center;
-  gap: 0.35rem 1rem;
-}
-
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-menu-header__subtitles) {
-  font-family: monospace;
-  letter-spacing: 0.02em;
-}
-
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-menu-header) {
-  padding: 0.1rem 0.65rem 0.45rem;
-  border-bottom: 1px solid var(--border-color-primary);
-  color: var(--text-secondary);
-  font-size: var(--player-font-size);
-  text-align: left;
-}
-
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item) {
-  width: 100%;
-  padding: 0.45rem 0.65rem;
-  cursor: pointer;
-  color: var(--text-secondary);
-  font-size: var(--player-font-size);
-  text-align: left;
-}
-
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item:hover),
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item:focus-visible) {
-  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
-  color: var(--text-primary);
-}
-
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item.vjs-selected) {
-  color: var(--color-primary) !important;
-  font-weight: bolder;
-}
-
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item__name) {
-  overflow-wrap: anywhere;
-}
-
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item__audio) {
-  white-space: nowrap;
-}
-
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item__subtitles) {
-  overflow-wrap: anywhere;
-  white-space: normal;
 }
