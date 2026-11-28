@@ -50,6 +50,11 @@ interface Props {
    */
   isPreviewOpen?: boolean
   /**
+   * Indicates whether the card is the locally selected item.
+   * @default false
+   */
+  isSelected?: boolean
+  /**
    * Indicates whether the backend service logo should be displayed on the card poster.
    * @default true
    */
@@ -62,6 +67,7 @@ const props = withDefaults(defineProps<Props>(), {
   layout: 'card',
   hideMissingThumbnail: false,
   isPreviewOpen: false,
+  isSelected: false,
   showServiceLogo: true,
 })
 
@@ -235,6 +241,7 @@ function handlePopupRootChange(element: HTMLElement | null) {
     :show-list-poster="showListPoster"
     :action-label="presentation.actionLabel"
     :image-available="imageAvailable"
+    :is-selected="isSelected"
     :service-title="serviceTitle"
     :service-logo="serviceLogo"
     :show-service-logo="showServiceLogo"
@@ -256,6 +263,7 @@ function handlePopupRootChange(element: HTMLElement | null) {
     :thumbnail-image-fit="thumbnailImageFit"
     :image-available="imageAvailable"
     :is-preview-open="isPreviewOpen"
+    :is-selected="isSelected"
     :service-title="serviceTitle"
     :service-logo="serviceLogo"
     :show-service-logo="showServiceLogo"

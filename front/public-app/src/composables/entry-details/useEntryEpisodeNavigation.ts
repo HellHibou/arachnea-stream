@@ -34,6 +34,9 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
   const { mediaSource, mediaPlayerErrorMessage, activateMediaPlayer, handleTrailerToggle, activeLanguageKey, activePlayerId } = options.player
   const { isBookmarked, latestPlaybackTime } = bookmark
 
+  /** Whether the integrated player is currently playing media. */
+  const isMediaPlaybackActive = shallowRef(false)
+
   /** Whether episode autoplay is pending. */
   const pendingEpisodeAutoplay = shallowRef(false)
 
@@ -129,6 +132,7 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
     beginEpisodeSelectionTransition(autoplay)
     activateMediaPlayer()
     bookmark.resetPlayback()
+    isMediaPlaybackActive.value = false
 
     if (!isBookmarked.value) {
       return
@@ -275,14 +279,16 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
   }
 
   /**
-   * Selects one episode and forces the player back to media mode.
+   * Selects one episode and forces the player back to media mode, resuming playback
+   * when the previous episode was playing.
    *
    * @param item Episode card selected from the episode collection.
    */
   function handlePlayerEpisodeSelect(item: MediaItem) {
+    const shouldAutoplay = isMediaPlaybackActive.value
     cancelPendingEpisodeNavigation()
     const previousEpisodeId = selectedEpisodeId.value
-    beginEpisodeSelectionTransition(false)
+    beginEpisodeSelectionTransition(shouldAutoplay)
     handleEpisodeSelect(item)
 
     if (selectedEpisodeId.value === previousEpisodeId) {
@@ -290,28 +296,31 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
       return
     }
 
-    applyEpisodeSelectionEffects(false)
+    applyEpisodeSelectionEffects(shouldAutoplay)
   }
 
   /**
-   * Moves to the adjacent playable episode and keeps the player in media mode.
+   * Moves to the adjacent playable episode and keeps the player in media mode,
+   * resuming playback when the previous episode was playing.
    *
    * @param offset Relative episode offset applied from the hero controls.
    */
   async function handlePlayerEpisodeStep(offset: -1 | 1) {
+    const shouldAutoplay = isMediaPlaybackActive.value
+
     if (offset < 0) {
       if (!hasPreviousEpisode.value) {
         return
       }
 
       cancelPendingEpisodeNavigation()
-      beginEpisodeSelectionTransition(false)
+      beginEpisodeSelectionTransition(shouldAutoplay)
       handleEpisodeStep(offset)
-      applyEpisodeSelectionEffects(false)
+      applyEpisodeSelectionEffects(shouldAutoplay)
       return
     }
 
-    await selectNextPlayableEpisode(false)
+    await selectNextPlayableEpisode(shouldAutoplay)
   }
 
   /**
@@ -341,6 +350,7 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
    */
   function handlePlayerTrailerToggle() {
     cancelPendingEpisodeNavigation()
+    isMediaPlaybackActive.value = false
     handleTrailerToggle()
   }
 
@@ -375,11 +385,13 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
   }
 
   /**
-   * Clears the pending autoplay flag once the next episode has effectively started.
+   * Tracks active playback and clears the pending autoplay flag once the next episode has started.
    *
    * @param playbackSourceUrl Source URL that emitted the playback start event.
    */
   function handleMediaPlaybackStarted(playbackSourceUrl: string | null) {
+    isMediaPlaybackActive.value = true
+
     if (
       pendingEpisodeAutoplay.value &&
       playbackSourceUrl &&
@@ -394,10 +406,24 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
   }
 
   /**
-   * Marks the bookmark as fully watched when the last playable episode ends,
+   * Tracks pause/end flushes so episode changes only resume an actually playing video.
+   *
+   * @param playbackTime Playback position reported by the renderer.
+   * @param immediate Whether the update was flushed by a pause or end event.
+   */
+  function handleMediaPlaybackProgressUpdate(playbackTime: number | null, immediate = false): void {
+    if (immediate && playbackTime !== null) {
+      isMediaPlaybackActive.value = false
+    }
+  }
+
+  /**
+   * Stops active playback tracking, marks the bookmark as fully watched on the last episode,
    * then starts the next playable episode automatically when the preference is enabled.
    */
   async function handleMediaPlaybackEnded() {
+    isMediaPlaybackActive.value = false
+
     if (isBookmarked.value && !hasNextEpisode.value) {
       saveCurrentBookmark(latestPlaybackTime.value)
     }
@@ -424,6 +450,7 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
   watch([source, entry, webUrl], () => {
     bookmark.resetEntry()
     cancelPendingEpisodeNavigation()
+    isMediaPlaybackActive.value = false
     resetSelectedEpisode()
   }, { immediate: true })
 
@@ -443,6 +470,7 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
     pendingEpisodeAutoplay, shouldKeepMediaSurfaceMounted, hasNextEpisode,
     handleSeasonSelect, handlePlayerEpisodeSelect, handlePlayerEpisodeStep, handlePlayerControlStep,
     handlePlayerTrailerToggle, handleActiveLanguageKeyUpdate, handleActivePlayerIdUpdate,
-    handleEpisodeAutoplayPreferenceUpdate, handleMediaPlaybackStarted, handleMediaPlaybackEnded,
+    handleEpisodeAutoplayPreferenceUpdate, handleMediaPlaybackStarted, handleMediaPlaybackProgressUpdate,
+    handleMediaPlaybackEnded,
   }
 }

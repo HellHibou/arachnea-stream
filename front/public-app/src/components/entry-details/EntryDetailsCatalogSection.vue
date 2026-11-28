@@ -18,6 +18,11 @@ interface Props {
   showEmptyGroupState: boolean
   displayedItems: MediaItem[]
   displayedItemLabel: string
+  /**
+   * Identifier of the item currently selected by the parent controller.
+   * @default null
+   */
+  selectedItemId?: string | null
   showLoadMoreItems: boolean
   isLoadingMoreItems: boolean
   groupSectionLabel?: string
@@ -41,6 +46,7 @@ interface Props {
 
 /** Component props with applied defaults. */
 const props = withDefaults(defineProps<Props>(), {
+  selectedItemId: null,
   showServiceLogo: true,
   thumbnailImageFit: 'cover',
 })
@@ -152,6 +158,51 @@ watch(
     }
   },
 )
+
+/** Template reference to the scrollable episode list. */
+const episodesListRef = useTemplateRef<HTMLElement>('episodesListRef')
+
+/**
+ * Scrolls the selected episode card into view inside the episode list without moving the page.
+ *
+ * @param itemId Identifier of the selected episode card.
+ */
+function scrollSelectedItemIntoView(itemId: string | null): void {
+  const container = episodesListRef.value
+  if (!container || !itemId) {
+    return
+  }
+
+  const card = container.querySelector<HTMLElement>(
+    `[data-media-card-id="${CSS.escape(itemId)}"]`,
+  )
+  if (!card) {
+    return
+  }
+
+  const containerRect = container.getBoundingClientRect()
+  const cardRect = card.getBoundingClientRect()
+  const scrollPadding = 8
+  let nextScrollTop = container.scrollTop
+
+  if (cardRect.top < containerRect.top + scrollPadding) {
+    nextScrollTop += cardRect.top - (containerRect.top + scrollPadding)
+  } else if (cardRect.bottom > containerRect.bottom - scrollPadding) {
+    nextScrollTop += cardRect.bottom - (containerRect.bottom - scrollPadding)
+  }
+
+  if (nextScrollTop !== container.scrollTop) {
+    container.scrollTo({ top: nextScrollTop, behavior: 'smooth' })
+  }
+}
+
+watch(
+  () => props.selectedItemId,
+  (itemId) => {
+    scrollSelectedItemIntoView(itemId)
+  },
+  { flush: 'post' },
+)
 </script>
 
 <template>
@@ -182,6 +233,7 @@ watch(
     </p>
     <section
       v-if="props.showItemSection"
+      ref="episodesListRef"
       class="entry-details__episodes"
       tabindex="0"
       :aria-label="itemSectionLabel"
@@ -222,6 +274,7 @@ watch(
         v-else
         :items="props.displayedItems"
         selection-mode="local"
+        :selected-item-id="props.selectedItemId"
         mode="list"
         thumbnail-orientation="landscape"
         :thumbnail-image-fit="props.thumbnailImageFit"

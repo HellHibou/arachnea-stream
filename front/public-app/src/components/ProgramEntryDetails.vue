@@ -117,10 +117,10 @@ watch([source, entry], () => {
 const selection = entryEpisodeSelection({
   details,
   seasonEpisodes,
-  shouldScrollToTitle: () => !isCinemaMode.value,
 })
 const {
   displayedEpisodes,
+  selectedEpisodeId,
   selectedEpisode,
   hasPreviousEpisode,
   previousNavigableEpisode,
@@ -210,6 +210,16 @@ const {
 /** Restore the selected episode after the entry and media transition reset watchers. */
 const bookmarkSelection = bookmark.bindSelection({ data, selection, presentation, hasNextEpisode })
 const { isRestoringEpisodeBookmark, handleBookmarkToggle, handlePlaybackProgressUpdate } = bookmarkSelection
+
+/** Keeps bookmark persistence and episode-autoplay tracking in sync with playback updates. */
+function handlePlaybackProgress(
+  playbackTime: number | null,
+  duration: number | null,
+  immediate?: boolean,
+) {
+  handlePlaybackProgressUpdate(playbackTime, duration, immediate)
+  navigation.handleMediaPlaybackProgressUpdate(playbackTime, immediate)
+}
 
 /** Fill an empty expanded player after loading and bookmark restoration have settled. */
 watch(
@@ -325,7 +335,7 @@ const {
     @remember-current-language="rememberCurrentLanguage"
     @update:active-player-id="handleActivePlayerIdUpdate"
     @remember-current-player="rememberCurrentPlayer"
-    @update:playback-progress="handlePlaybackProgressUpdate"
+    @update:playback-progress="handlePlaybackProgress"
     @update:is-autoplay-enabled="handleEpisodeAutoplayPreferenceUpdate"
     @playback-started="handleMediaPlaybackStarted"
     @playback-ended="handleMediaPlaybackEnded"
@@ -341,6 +351,7 @@ const {
       :show-empty-group-state="showEmptySeasonState"
       :displayed-items="displayedEpisodeItems"
       :displayed-item-label="displayedEpisodeLabel"
+      :selected-item-id="selectedEpisodeId"
       :show-load-more-items="showLoadMoreSeasonEpisodes"
       :is-loading-more-items="isSeasonLoadingMore"
       :group-section-label="t('entry.season')"

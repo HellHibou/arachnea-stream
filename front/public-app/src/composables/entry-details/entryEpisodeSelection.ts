@@ -1,4 +1,4 @@
-import { computed, nextTick, shallowRef, watch, type Ref } from 'vue'
+import { computed, shallowRef, watch, type Ref } from 'vue'
 
 import type { EntryDetails, EntryEpisode } from '@/types/entry'
 import type { MediaItem } from '@/types/media'
@@ -15,8 +15,6 @@ interface UseEntryEpisodeSelectionOptions {
    * Episodes loaded from the currently selected season.
    */
   seasonEpisodes: Ref<EntryEpisode[]>
-  /** Whether episode selection may scroll the page to its title. Defaults to true. */
-  shouldScrollToTitle?: () => boolean
 }
 
 /**
@@ -131,24 +129,6 @@ export function entryEpisodeSelection(options: UseEntryEpisodeSelectionOptions) 
   }
 
   /**
-   * Scrolls back to the player title after selection when the current layout permits it.
-   */
-  function scrollToTitleSection(): void {
-    void nextTick(() => {
-      if (options.shouldScrollToTitle?.() === false) {
-        return
-      }
-
-      const element = document.getElementById('title-section')
-      if (!element) {
-        return
-      }
-
-      window.scrollTo({ top: element.offsetTop, behavior: 'smooth' })
-    })
-  }
-
-  /**
    * Restores the selected episode from a stored identifier when it is available in the current list.
    *
    * @param episodeId Preferred episode identifier persisted for the current entry.
@@ -182,7 +162,6 @@ export function entryEpisodeSelection(options: UseEntryEpisodeSelectionOptions) 
     }
 
     selectEpisode(episode)
-    scrollToTitleSection()
   }
 
   /**

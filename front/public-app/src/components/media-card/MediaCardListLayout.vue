@@ -49,6 +49,10 @@ interface Props {
    */
   showListPoster: boolean
   /**
+   * Indicates whether the card is the locally selected item.
+   */
+  isSelected: boolean
+  /**
    * Indicates whether the poster image loaded successfully.
    */
   imageAvailable: boolean
@@ -94,7 +98,9 @@ defineEmits<{
       `media-card--${thumbnailOrientation}`,
       { 'media-card--list-no-poster': !showListPoster },
       { 'media-card--select-on-card': selectOnCard },
+      { 'media-card--selected': isSelected },
     ]"
+    :data-media-card-id="item.id"
   >
     <div v-if="showListPoster" class="media-card__list-poster">
       <MediaCardPoster
@@ -161,6 +167,11 @@ defineEmits<{
   gap: 14px;
   align-items: start;
   padding: 12px;
+}
+
+.media-card--selected {
+  outline: var(--common-focus-ring);
+  outline-offset: -3px;
 }
 
 .media-card--list.media-card--landscape {

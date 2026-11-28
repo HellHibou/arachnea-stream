@@ -51,6 +51,10 @@ interface Props {
    */
   isPreviewOpen: boolean
   /**
+   * Indicates whether the card is the locally selected item.
+   */
+  isSelected: boolean
+  /**
    * Display title for the backend service attached to this item.
    */
   serviceTitle: string | null
@@ -157,7 +161,9 @@ function handleCardClick(event: MouseEvent): void {
     :class="[
       `media-card--${thumbnailOrientation}`,
       { 'media-card--preview-open': isPreviewOpen },
+      { 'media-card--selected': isSelected },
     ]"
+    :data-media-card-id="item.id"
     tabindex="0"
     @keydown.enter.prevent="handleSelect"
     @focusin="openPreview"
@@ -238,6 +244,11 @@ function handleCardClick(event: MouseEvent): void {
   box-shadow:
     0 0 0 2px var(--focus-ring-color),
     0 18px 30px var(--shadow-color);
+}
+
+.media-card--selected {
+  outline: var(--common-focus-ring);
+  outline-offset: -3px;
 }
 
 .media-card__link {

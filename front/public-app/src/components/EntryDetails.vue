@@ -700,12 +700,30 @@ const emit = defineEmits<{
      max-height: none;
    }
 
+   /* Float the episode thumbnail so long copy wraps underneath it instead of
+      staying in the narrow column beside it. */
    .entry-details__content--cinema .entry-details__catalog :deep(.media-card--list.media-card--landscape) {
-     grid-template-columns: 96px minmax(0, 1fr);
+     display: block;
    }
 
-   .entry-details__content--cinema .entry-details__catalog :deep(.media-card--list.media-card--list-no-poster) {
-     grid-template-columns: minmax(0, 1fr);
+   .entry-details__content--cinema .entry-details__catalog :deep(.media-card--list.media-card--landscape .media-card__list-poster) {
+     float: left;
+     width: 144px;
+     margin: 0 8px 4px 0;
+   }
+
+   .entry-details__content--cinema .entry-details__catalog :deep(.media-card--list.media-card--landscape .media-card__list-copy),
+   .entry-details__content--cinema .entry-details__catalog :deep(.media-card--list.media-card--landscape .media-card__list-body),
+   .entry-details__content--cinema .entry-details__catalog :deep(.media-card--list.media-card--landscape .media-card-details) {
+     display: block;
+   }
+
+   .entry-details__content--cinema .entry-details__catalog :deep(.media-card--list.media-card--landscape .media-card__list-body > * + *) {
+     margin-top: 4px;
+   }
+
+   .entry-details__content--cinema .entry-details__catalog :deep(.media-card--list.media-card--landscape .media-card-details > * + *) {
+     margin-top: 8px;
    }
  }
 

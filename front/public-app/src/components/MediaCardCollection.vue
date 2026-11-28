@@ -19,6 +19,11 @@ interface Props {
    */
   items: CatalogItem[]
   /**
+   * Identifier of the locally selected item highlighted by the collection.
+   * @default null
+   */
+  selectedItemId?: string | null
+  /**
    * Selects route targets or items handled locally by the parent.
    * @default 'route'
    */
@@ -113,6 +118,7 @@ interface Props {
   /** Component props with applied defaults. */
   const props = withDefaults(defineProps<Props>(), {
     selectionMode: 'route',
+    selectedItemId: null,
     mode: 'grid',
     thumbnailSizeMultiplier: 1,
     hideMissingListThumbnails: false,
@@ -331,6 +337,7 @@ watch(
             :key="item.id"
             :item="item"
             :selection-mode="selectionMode"
+            :is-selected="selectedItemId === item.id"
             :layout="mode === 'list' ? 'list' : 'card'"
             :thumbnail-orientation="cardOrientations.get(item.id) ?? thumbnailOrientation"
             :thumbnail-image-fit="thumbnailImageFit"
