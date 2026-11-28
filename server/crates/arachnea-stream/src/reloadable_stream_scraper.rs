@@ -353,6 +353,7 @@ fn register_routes(
                     input.themes,
                     input.page,
                     source_params_from_entries(input.source_params),
+                    input.sources,
                 )
                 .await
         },

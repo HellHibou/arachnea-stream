@@ -49,6 +49,7 @@ watch(
     :thumbnail-size-multiplier="parameters.thumbnailSizeMultiplier.value"
     :collection-mode="searchCollectionMode"
     :submitted-media-types="routeSearchState.mediaTypes"
+    :submitted-services="routeSearchState.services"
     :submitted-themes="routeSearchState.themes"
     collection-label="Resultat de recherche"
     @select-item="emit('select-item', $event)"

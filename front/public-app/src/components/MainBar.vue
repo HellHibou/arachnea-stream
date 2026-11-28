@@ -39,15 +39,15 @@ interface Props {
    */
   selectedMediaTypes?: string[]
   /**
-   * Available theme filter labels.
+   * Available service filter labels.
    * @default []
    */
-  themeOptions?: SearchFilterOption[]
+  serviceOptions?: SearchFilterOption[]
   /**
-   * Selected theme filter labels.
+   * Selected service filter values; an empty list searches every service.
    * @default []
    */
-  selectedThemes?: string[]
+  selectedServices?: string[]
 }
 
 /** Component props with applied defaults. */
@@ -59,16 +59,16 @@ withDefaults(defineProps<Props>(), {
   isSearchVisible: false,
   mediaTypeOptions: () => [],
   selectedMediaTypes: () => [],
-  themeOptions: () => [],
-  selectedThemes: () => [],
+  serviceOptions: () => [],
+  selectedServices: () => [],
 })
 const emit = defineEmits<{
   /** Emitted when the search query changes. */
   'update:modelValue': [value: string]
   /** Emitted when selected media types change. */
   'update:selectedMediaTypes': [value: string[]]
-  /** Emitted when selected themes change. */
-  'update:selectedThemes': [value: string[]]
+  /** Emitted when selected services change. */
+  'update:selectedServices': [value: string[]]
   /** Emitted when the search form is submitted. */
   submit: []
   /** Emitted when the back button is clicked. */
@@ -112,11 +112,11 @@ defineExpose({ focusSearchInput, focusNavigationButton })
       :is-search-visible="isSearchVisible"
       :media-type-options="mediaTypeOptions"
       :selected-media-types="selectedMediaTypes"
-      :theme-options="themeOptions"
-      :selected-themes="selectedThemes"
+      :service-options="serviceOptions"
+      :selected-services="selectedServices"
       @update:model-value="emit('update:modelValue', $event)"
       @update:selected-media-types="emit('update:selectedMediaTypes', $event)"
-      @update:selected-themes="emit('update:selectedThemes', $event)"
+      @update:selected-services="emit('update:selectedServices', $event)"
       @submit="emit('submit')"
       @back="emit('back')"
       @home="emit('home')"

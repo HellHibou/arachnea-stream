@@ -33,6 +33,10 @@ use arachnea_scrapyfy::{
 static HOME_ERROR_CODES: LazyLock<arachnea_core::error_code::ErrorCodeGenerator> =
     LazyLock::new(arachnea_core::error_code::ErrorCodeGenerator::new);
 
+/// Error code generator for search endpoint failures.
+static SEARCH_ERROR_CODES: LazyLock<arachnea_core::error_code::ErrorCodeGenerator> =
+    LazyLock::new(arachnea_core::error_code::ErrorCodeGenerator::new);
+
 use crate::reloadable_stream_scraper::ReloadableStreamScraper;
 use crate::services::{
     antennereunion_resolver::AntenneReunionResolver,
@@ -118,6 +122,9 @@ pub(crate) struct SearchRequest {
     pub(crate) themes: Vec<String>,
     #[serde(default, alias = "sourceParams")]
     pub(crate) source_params: Vec<ScraperSourceParamsRequestEntry>,
+    /// Service (source) ids to search; an empty list searches every available service.
+    #[serde(default, alias = "services")]
+    pub(crate) sources: Vec<String>,
 }
 
 /// Entry detail request payload.

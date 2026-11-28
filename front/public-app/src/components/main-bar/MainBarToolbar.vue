@@ -49,13 +49,13 @@ interface Props {
    */
   selectedMediaTypes: string[]
   /**
-   * Available theme filter labels.
+   * Available service filter labels.
    */
-  themeOptions: SearchFilterOption[]
+  serviceOptions: SearchFilterOption[]
   /**
-   * Controlled selected theme labels.
+   * Controlled selected service values; an empty list searches every service.
    */
-  selectedThemes: string[]
+  selectedServices: string[]
 }
 
 /** Component props with applied defaults. */
@@ -72,8 +72,8 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
   /** Emitted when selected media types change. */
   'update:selectedMediaTypes': [value: string[]]
-  /** Emitted when selected themes change. */
-  'update:selectedThemes': [value: string[]]
+  /** Emitted when selected services change. */
+  'update:selectedServices': [value: string[]]
   /** Emitted when the search form is submitted. */
   submit: []
   /** Emitted when the back button is clicked. */
@@ -222,13 +222,13 @@ const homeHref = computed(() => {
         :model-value="modelValue"
         :media-type-options="mediaTypeOptions"
         :selected-media-types="selectedMediaTypes"
-        :theme-options="themeOptions"
-        :selected-themes="selectedThemes"
+        :service-options="serviceOptions"
+        :selected-services="selectedServices"
         :button-label="t('search.button')"
         :placeholder="t('search.placeholder')"
         @update:model-value="emit('update:modelValue', $event)"
         @update:selected-media-types="emit('update:selectedMediaTypes', $event)"
-        @update:selected-themes="emit('update:selectedThemes', $event)"
+        @update:selected-services="emit('update:selectedServices', $event)"
         @submit="emit('submit')"
       />
     </div>

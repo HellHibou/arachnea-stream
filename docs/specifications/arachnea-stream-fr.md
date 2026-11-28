@@ -646,6 +646,16 @@ Structure similaire à `get_section` :
 | `have_more` | `boolean` | Indicateur de suite |
 | `entries` | `object[]` | Objets MediaItem |
 
+La requête de la commande accepte `query`, `page`, `mediaTypes`, `themes`,
+`sourceParams` et `services` (également accepté comme `sources`). `services`
+est une liste d'identifiants de sources ; une liste vide ou absente interroge
+toutes les sources activées, ce qui correspond au choix « tous les services »
+du frontend. Les identifiants inconnus, désactivés ou sans requête `search`
+sont signalés comme erreurs d'exécution et exclus ; la commande renvoie un
+résultat vide lorsqu'il ne reste aucun identifiant valide. Pour les pages
+suivantes, la sélection est croisée avec les sources renvoyées par les
+`sourceParams` de la page précédente.
+
 Paramètres d'exécution disponibles :
 
 | Paramètre | Description |
@@ -1296,7 +1306,7 @@ pas supposer qu'elles existent pour les autres opérations :
 | Requête | Entrées d'exécution |
 |---|---|
 | `service_stream_metadata`, `load_home`, `list_lives` | Métadonnées et valeurs par défaut ; aucune URL de contenu nécessaire |
-| `search` | `search_query` (texte brut), `search_query_json` (chaîne JSON littérale avec guillemets), `search_terms` (texte encodé URL), `media_types` et `themes` (séparés par des virgules), `page` (au moins 1), paramètres de continuation propres à la source |
+| `search` | `search_query` (texte brut), `search_query_json` (chaîne JSON littérale avec guillemets), `search_terms` (texte encodé URL), `media_types` et `themes` (séparés par des virgules), `page` (au moins 1), paramètres de continuation propres à la source. La liste `services` de la requête sélectionne les sources mais n'est pas exposée comme paramètre YAML |
 | `get_category` | Descripteurs contenant `name` ou `source` ; les autres clés deviennent des paramètres propres à la source, dont `query_url` s'il est déclaré ; `page` et paramètres de continuation. Les descripteurs répétés d'une même source sont exécutés indépendamment, chacun avec ses propres paramètres |
 | `get_entry` | `query_url` |
 | `get_season` | `query_url`, `page` (au moins 1) |

@@ -58,7 +58,12 @@ interface Props {
     */
    submittedMediaTypes?: string[]
    /**
-    * Selected backend themes used for the search request.
+    * Selected backend services used for the search request; an empty list searches every service.
+    * @default []
+    */
+   submittedServices?: string[]
+   /**
+    * Legacy backend themes forwarded from existing search URLs.
     * @default []
     */
    submittedThemes?: string[]
@@ -73,6 +78,7 @@ const props = withDefaults(defineProps<Props>(), {
    thumbnailSizeMultiplier: 1,
    collectionMode: 'grid',
    submittedMediaTypes: () => [],
+   submittedServices: () => [],
    submittedThemes: () => [],
 })
 const emit = defineEmits<{
@@ -104,6 +110,7 @@ const {
    submittedQuery: toRef(props, 'submittedQuery'),
    searchRequestId: toRef(props, 'searchRequestId'),
    selectedMediaTypes: toRef(props, 'submittedMediaTypes'),
+   selectedServices: toRef(props, 'submittedServices'),
    selectedThemes: toRef(props, 'submittedThemes'),
 })
 

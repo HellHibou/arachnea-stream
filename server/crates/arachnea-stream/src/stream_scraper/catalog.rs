@@ -15,6 +15,7 @@ impl StreamScraper {
     /// * `themes` - Optional theme filters applied to scraped results.
     /// * `page` - 1-based page number requested by the caller.
     /// * `source_params` - Source-specific runtime parameters returned by the previous page.
+    /// * `sources` - Service (source) ids to search; an empty list searches every available service.
     ///
     /// # Returns
     ///
@@ -27,12 +28,63 @@ impl StreamScraper {
         themes: Vec<String>,
         page: usize,
         source_params: ScraperSourceParams,
+        sources: Vec<String>,
     ) -> Result<(
         ScraperAggregationResult<Vec<HashMap<String, ScraperDataNode>>>,
         Option<String>,
     )> {
         let page = page.max(1);
-        let scrapper_list = if page > 1 && !source_params.is_empty() {
+        let mut errors = Vec::new();
+        let selection = if sources.is_empty() {
+            None
+        } else {
+            let mut requested = sources;
+            requested.sort();
+            requested.dedup();
+            let mut valid = Vec::new();
+            for source in requested {
+                if self.scraper_agregator.source_has_query(
+                    STREAM_SERVICE_GROUP_NAME,
+                    &source,
+                    "search",
+                ) {
+                    valid.push(source);
+                } else {
+                    let code = SEARCH_ERROR_CODES.next_code();
+                    let message = format!(
+                        "source `{source}` is unknown, unavailable or does not support search"
+                    );
+                    tracing::error!(target: "arachnea_stream::stream_scraper", error_code = %code, operation = "search", source = %source, error = %message);
+                    errors.push(ScraperExecutionError {
+                        code,
+                        operation: "search".to_string(),
+                        source: Some(source),
+                        origin: ScraperErrorOrigin::Backend,
+                        message,
+                    });
+                }
+            }
+            if valid.is_empty() {
+                return Ok((ScraperAggregationResult::new(Vec::new(), errors), None));
+            }
+            Some(valid)
+        };
+        let scrapper_list = if let Some(valid) = &selection {
+            if page > 1 && !source_params.is_empty() {
+                let mut keys: Vec<String> = source_params
+                    .keys()
+                    .filter(|key| valid.contains(key))
+                    .cloned()
+                    .collect();
+                if keys.is_empty() {
+                    return Ok((ScraperAggregationResult::new(Vec::new(), errors), None));
+                }
+                keys.sort();
+                Some(keys)
+            } else {
+                Some(valid.clone())
+            }
+        } else if page > 1 && !source_params.is_empty() {
             Some(source_params.keys().cloned().collect::<Vec<_>>())
         } else {
             None
@@ -74,7 +126,14 @@ impl StreamScraper {
                 },
             )
             .await;
-        let global_etag = result.take_global_etag();
+        let has_selection_errors = !errors.is_empty();
+        result.errors.extend(errors);
+        let global_etag = if has_selection_errors {
+            result.global_etag = None;
+            None
+        } else {
+            result.take_global_etag()
+        };
         Ok((result, global_etag))
     }
 

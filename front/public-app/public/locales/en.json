@@ -102,8 +102,9 @@
   },
   "filters": {
     "all": "All",
+    "servicesSelected": "{count} services",
     "type": "Filter by type",
-    "theme": "Filter by theme"
+    "service": "Filter by service"
   },
   "mediaTypes": {
     "collection": "Collection",

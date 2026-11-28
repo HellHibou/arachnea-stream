@@ -648,8 +648,8 @@ const emit = defineEmits<{
 
 @media (min-width: 1121px) {
    .entry-details__content--cinema {
-     --cinema-stage-height: max(0px, calc(100dvh - var(--app-toolbar-height, 64px) - 34px));
-     --cinema-episodes-width: 36%;
+     --cinema-stage-height: max(0px, calc(100dvh - var(--app-toolbar-height, 64px) - 80px));
+     --cinema-episodes-width: 30%;
      --cinema-player-width: calc(100% - var(--cinema-episodes-width) - 12px);
      display: flow-root;
      padding-top: calc(var(--cinema-stage-height) + 12px);

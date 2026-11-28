@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { SearchFilterOption } from '@/services/rustify'
 import { useI18n } from '@/i18n'
 
@@ -32,25 +32,25 @@ interface Props {
    */
   selectedMediaTypes?: string[]
   /**
-   * Available theme filter values.
+   * Available service filter values.
    * @default []
    */
-  themeOptions?: SearchFilterOption[]
+  serviceOptions?: SearchFilterOption[]
   /**
-   * Selected theme values.
+   * Selected service values; an empty list searches every service.
    * @default []
    */
-  selectedThemes?: string[]
+  selectedServices?: string[]
 }
 
 /** Component props with applied defaults. */
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   placeholder: 'Chercher...',
   buttonLabel: 'Chercher',
   mediaTypeOptions: () => [],
   selectedMediaTypes: () => [],
-  themeOptions: () => [],
-  selectedThemes: () => [],
+  serviceOptions: () => [],
+  selectedServices: () => [],
 })
 
 const emit = defineEmits<{
@@ -58,8 +58,8 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
   /** Emitted when selected media types change. */
   'update:selectedMediaTypes': [value: string[]]
-  /** Emitted when selected themes change. */
-  'update:selectedThemes': [value: string[]]
+  /** Emitted when selected services change. */
+  'update:selectedServices': [value: string[]]
   /** Emitted when the search form is submitted. */
   submit: []
 }>()
@@ -89,24 +89,43 @@ function onSubmit() {
 }
 
 /**
- * Updates one single-select filter from the selected browser option.
+ * Emits the selected media type from the single-select browser option.
  * @param event Change event fired by the select element.
- * @param targetModel Model update event to emit.
  */
-function onSelectChange(
-  event: Event,
-  targetModel: 'update:selectedMediaTypes' | 'update:selectedThemes',
-) {
-  const target = event.target as HTMLSelectElement
-  const value = target.value
-  const values = value ? [value] : []
+function onMediaTypeChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  emit('update:selectedMediaTypes', value ? [value] : [])
+}
 
-  if (targetModel === 'update:selectedMediaTypes') {
-    emit('update:selectedMediaTypes', values)
-    return
+/** Whether the service selection menu is open. */
+const isServiceMenuOpen = ref(false)
+
+/** Label shown on the service combobox trigger for the current selection. */
+const serviceSelectionLabel = computed(() => {
+  const values = props.selectedServices
+  if (values.length === 0) {
+    return t('filters.all')
   }
+  if (values.length === 1) {
+    return props.serviceOptions.find((option) => option.value === values[0])?.label ?? values[0]!
+  }
+  return t('filters.servicesSelected', { count: values.length })
+})
 
-  emit('update:selectedThemes', values)
+/** Clears the service selection so every service is searched. */
+function selectAllServices() {
+  emit('update:selectedServices', [])
+}
+
+/**
+ * Adds or removes one service from the current selection.
+ * @param value Service id to toggle.
+ */
+function toggleService(value: string) {
+  const values = props.selectedServices.includes(value)
+    ? props.selectedServices.filter((item) => item !== value)
+    : [...props.selectedServices, value]
+  emit('update:selectedServices', values)
 }
 
 /**
@@ -141,7 +160,7 @@ defineExpose({ focus })
         <select
           class="search-bar__select"
           :value="selectedMediaTypes[0] ?? ''"
-          @change="onSelectChange($event, 'update:selectedMediaTypes')"
+          @change="onMediaTypeChange"
         >
           <option v-for="option in mediaTypeOptions" :key="option.value" :value="option.value">
             {{ option.label }}
@@ -149,18 +168,44 @@ defineExpose({ focus })
         </select>
       </label>
 
-      <label class="search-bar__select-field">
-        <span class="search-bar__label">{{ t('filters.theme') }}</span>
-        <select
-          class="search-bar__select"
-          :value="selectedThemes[0] ?? ''"
-          @change="onSelectChange($event, 'update:selectedThemes')"
-        >
-          <option v-for="option in themeOptions" :key="option.value" :value="option.value">
-            {{ option.label }}
-          </option>
-        </select>
-      </label>
+      <div class="search-bar__select-field">
+        <span class="search-bar__label">{{ t('filters.service') }}</span>
+        <v-menu v-model="isServiceMenuOpen" :close-on-content-click="false" :offset="7">
+          <template #activator="{ props: activatorProps }">
+            <button
+              v-bind="activatorProps"
+              class="search-bar__select search-bar__service-trigger"
+              type="button"
+              :aria-label="t('filters.service')"
+            >
+              <span class="search-bar__service-label">{{ serviceSelectionLabel }}</span>
+              <v-icon icon="mdi-chevron-down" size="18" aria-hidden="true" />
+            </button>
+          </template>
+
+          <div class="search-bar__service-menu" role="group" :aria-label="t('filters.service')">
+            <!-- "All" is a plain action, the service rows below carry the checkboxes. -->
+            <button
+              type="button"
+              class="search-bar__service-option search-bar__service-option--all"
+              :class="{ 'is-active': selectedServices.length === 0 }"
+              :aria-pressed="selectedServices.length === 0"
+              @click="selectAllServices"
+            >
+              {{ t('filters.all') }}
+            </button>
+            <label v-for="option in serviceOptions" :key="option.value" class="search-bar__service-option">
+              <input
+                class="search-bar__service-checkbox"
+                type="checkbox"
+                :checked="selectedServices.includes(option.value)"
+                @change="toggleService(option.value)"
+              />
+              <span>{{ option.label }}</span>
+            </label>
+          </div>
+        </v-menu>
+      </div>
     </div>
 
     <button class="search-bar__button" type="submit">
@@ -247,6 +292,82 @@ defineExpose({ focus })
   background: var(--bg-surface);
   color: var(--text-primary);
   font: inherit;
+}
+
+.search-bar__service-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-bar__service-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-bar__service-menu {
+  min-width: 220px;
+  max-width: calc(100vw - 32px);
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border-color-primary);
+  border-radius: var(--radius);
+  background: var(--bg-surface-strong);
+  box-shadow: var(--shadow-heavy);
+  backdrop-filter: var(--backdrop-filter-medium);
+}
+
+.search-bar__service-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-bar__service-option:hover,
+.search-bar__service-option:focus-visible {
+  background: var(--bg-surface);
+  color: var(--color-primary);
+}
+
+.search-bar__service-option:focus-visible {
+  outline: var(--common-focus-ring);
+  outline-offset: -2px;
+}
+
+.search-bar__service-option--all {
+  font-weight: 600;
+}
+
+.search-bar__service-option--all.is-active {
+  color: var(--color-primary);
+}
+
+.search-bar__service-checkbox {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+:deep(.v-overlay__content) {
+  background: transparent;
+  box-shadow: none;
 }
 
 .search-bar__select:focus-visible {

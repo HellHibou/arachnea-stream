@@ -24,7 +24,7 @@ import type {
  * Executes the backend search endpoint and normalizes the response for the UI.
  *
  * @param query Raw search query sent to the Rust backend.
- * @param filters Optional media type and theme filters sent with the search request.
+ * @param filters Optional media type, legacy theme and service filters sent with the search request.
  * @returns Normalized media cards consumable by the frontend components.
  */
 export async function searchMediaItems(
@@ -40,7 +40,7 @@ export async function searchMediaItems(
  * Executes one paged backend search and normalizes entries with pagination metadata.
  *
  * @param query Raw search query sent to the Rust backend.
- * @param filters Optional media type and theme filters sent with the search request.
+ * @param filters Optional media type, legacy theme and service filters sent with the search request.
  * @param page 1-based page requested by the frontend.
  * @param sourceParams Source-specific pagination params returned by the previous page.
  * @returns Normalized media cards and pagination metadata.
@@ -56,6 +56,7 @@ export async function searchMediaItemsPage(
     page,
     mediaTypes: filters.mediaTypes ?? [],
     themes: filters.themes ?? [],
+    services: filters.services ?? [],
     sourceParams,
   })
 

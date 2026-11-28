@@ -625,6 +625,15 @@ Similar structure to `get_section`:
 | `have_more` | `boolean` | Continuation indicator |
 | `entries` | `object[]` | MediaItem objects |
 
+The command request accepts `query`, `page`, `mediaTypes`, `themes`,
+`sourceParams` and `services` (also accepted as `sources`). `services` is a
+list of source ids; an empty or omitted list searches every enabled source,
+which is the frontend's "all services" choice. Requested ids that are unknown,
+disabled or do not implement `search` are reported as execution errors and
+excluded; the command returns an empty result when no id remains. For pages
+after the first, the selection is intersected with the sources returned by
+the previous page's `sourceParams`.
+
 Available execution parameters:
 
 | Parameter | Description |
@@ -1256,7 +1265,7 @@ another operation:
 | Query | Runtime inputs |
 |---|---|
 | `service_stream_metadata`, `load_home`, `list_lives` | Collection metadata and defaults; no content URL is required |
-| `search` | `search_query` (raw text), `search_query_json` (JSON string literal including quotes), `search_terms` (URL-encoded text), `media_types` and `themes` (comma-separated), `page` (at least 1), source-specific continuation parameters |
+| `search` | `search_query` (raw text), `search_query_json` (JSON string literal including quotes), `search_terms` (URL-encoded text), `media_types` and `themes` (comma-separated), `page` (at least 1), source-specific continuation parameters. The request-level `services` list selects sources but is not exposed as a YAML parameter |
 | `get_category` | Source descriptors containing `name` or `source`; remaining descriptor keys become per-source parameters, including `query_url` when declared; `page` and continuation parameters. Repeated descriptors for one source are executed independently, each with its own parameters |
 | `get_entry` | `query_url` |
 | `get_season` | `query_url`, `page` (at least 1) |

@@ -36,7 +36,10 @@ export type JsonRecord = Record<string, unknown>
  */
 export interface SearchMediaItemsFilters {
   mediaTypes?: string[]
+  /** Legacy theme filter kept for existing URLs; no search control exposes it anymore. */
   themes?: string[]
+  /** Service (source) ids to search; an empty list searches every service. */
+  services?: string[]
 }
 
 /**

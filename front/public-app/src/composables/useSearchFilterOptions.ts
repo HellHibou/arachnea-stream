@@ -7,11 +7,11 @@ import { useServiceMetadata } from './useServiceMetadata'
 /**
  * Builds localized search filter options from static media types and service metadata.
  *
- * @returns Object containing all filter options for search: allFilterOption, mediaTypeFilterOptions, themeFilterOptions.
+ * @returns Object containing all filter options for search: allFilterOption, mediaTypeFilterOptions, serviceFilterOptions.
  */
 export function useSearchFilterOptions() {
   const { services } = useServiceMetadata()
-  const { resolvedLanguage, t, translateTheme } = useI18n()
+  const { resolvedLanguage, t } = useI18n()
 
   const allFilterOption = computed<SearchFilterOption>(() => ({
     value: '',
@@ -28,31 +28,19 @@ export function useSearchFilterOptions() {
       .sort((left, right) => left.label.localeCompare(right.label, resolvedLanguage.value)),
   ])
 
-  const themeFilterOptions = computed<SearchFilterOption[]>(() => {
-    const themeValues = new Set<string>()
-
-    services.value.forEach((service) => {
-      service.themes.forEach((theme) => {
-        if (theme.code) {
-          themeValues.add(theme.code)
-        }
-      })
-    })
-
-    return [
-      allFilterOption.value,
-      ...Array.from(themeValues)
-        .map((value) => ({
-          value,
-          label: translateTheme(value),
-        }))
-        .sort((left, right) => left.label.localeCompare(right.label, resolvedLanguage.value)),
-    ]
-  })
+  const serviceFilterOptions = computed<SearchFilterOption[]>(() => [
+    ...services.value
+      .filter((service) => service.supportedQueries.includes('search'))
+      .map((service) => ({
+        value: service.id,
+        label: service.title,
+      }))
+      .sort((left, right) => left.label.localeCompare(right.label, resolvedLanguage.value)),
+  ])
 
   return {
     allFilterOption,
     mediaTypeFilterOptions,
-    themeFilterOptions,
+    serviceFilterOptions,
   }
 }

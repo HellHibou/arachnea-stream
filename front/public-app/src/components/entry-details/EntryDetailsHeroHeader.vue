@@ -123,9 +123,9 @@ function handleBookmarkToggle() {
 
 .entry-details__title {
   margin: 0;
-  font-size: clamp(2rem, 1.7rem + 1.3vw, 3.1rem);
+  font-size: clamp(2rem, 0.8rem + 1vw, 3.1rem);
   font-weight: 900;
-  line-height: 1.02;
+  line-height: 1.0;
   text-shadow: var(--text-shadow-primary);
 }
 

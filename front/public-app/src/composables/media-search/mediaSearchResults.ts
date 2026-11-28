@@ -21,7 +21,11 @@ interface UseMediaSearchResultsOptions {
    */
   selectedMediaTypes: Ref<string[]>
   /**
-   * Reactive reference to the selected backend themes.
+   * Reactive reference to the selected backend services; an empty list searches every service.
+   */
+  selectedServices: Ref<string[]>
+  /**
+   * Reactive reference to the legacy backend themes read from the URL.
    */
   selectedThemes: Ref<string[]>
 }
@@ -87,6 +91,7 @@ export function mediaSearchResults(options: UseMediaSearchResultsOptions) {
     try {
       const nextPage = await searchMediaItemsPage(query, {
         mediaTypes: options.selectedMediaTypes.value,
+        services: options.selectedServices.value,
         themes: options.selectedThemes.value,
       })
 
@@ -134,6 +139,7 @@ export function mediaSearchResults(options: UseMediaSearchResultsOptions) {
         latestQuery.value,
         {
           mediaTypes: options.selectedMediaTypes.value,
+          services: options.selectedServices.value,
           themes: options.selectedThemes.value,
         },
         currentPage.value + 1,

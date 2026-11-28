@@ -47,8 +47,8 @@ const searchQuery = shallowRef('')
 /** Media types currently selected in the search filter. */
 const selectedMediaTypes = shallowRef<string[]>([])
 
-/** Themes currently selected in the search filter. */
-const selectedThemes = shallowRef<string[]>([])
+/** Services currently selected in the search filter; an empty list searches every service. */
+const selectedServices = shallowRef<string[]>([])
 
 /** Whether the settings dialog is currently visible. */
 const isParametersVisible = shallowRef(false)
@@ -59,8 +59,8 @@ const isSearchVisible = shallowRef(false)
 /** Application parameters loaded from persistent storage. */
 const parameters: Parameters = useStorage().getParameters()
 
-/** Filter options for media types and themes from the search configuration. */
-const { mediaTypeFilterOptions, themeFilterOptions } = useSearchFilterOptions()
+/** Filter options for media types and services from the search configuration. */
+const { mediaTypeFilterOptions, serviceFilterOptions } = useSearchFilterOptions()
 
 /** Session-global scraper errors rendered independently of route-level load state. */
 const { notifications, dismiss: dismissErrorNotification } = useErrorNotifications()
@@ -105,7 +105,7 @@ watch(
 
     searchQuery.value = routeSearchState.value.query
     selectedMediaTypes.value = [...routeSearchState.value.mediaTypes]
-    selectedThemes.value = [...routeSearchState.value.themes]
+    selectedServices.value = [...routeSearchState.value.services]
   },
   { immediate: true },
 )
@@ -171,6 +171,7 @@ function navigateTo(target: RouteLocationRaw) {
 
 /**
  * Submits the toolbar search and exposes the query and filters in the URL.
+ * Legacy theme filters from the current URL are preserved for compatibility.
  */
 function handleSearchSubmit() {
   navigateTo({
@@ -178,7 +179,8 @@ function handleSearchSubmit() {
     query: buildSearchRouteQuery({
       query: searchQuery.value,
       mediaTypes: selectedMediaTypes.value,
-      themes: selectedThemes.value,
+      services: selectedServices.value,
+      themes: routeSearchState.value.themes,
     }),
   })
 }
@@ -265,15 +267,15 @@ function handleBackNavigation() {
       :category-channel="categoryChannel"
       :media-type-options="mediaTypeFilterOptions"
       :selected-media-types="selectedMediaTypes"
-      :theme-options="themeFilterOptions"
-      :selected-themes="selectedThemes"
+      :service-options="serviceFilterOptions"
+      :selected-services="selectedServices"
       :show-back-button="showBackButton"
       :show-navigation-button="!navigation.isFullscreen.value"
       :is-navigation-open="navigation.isVisible.value"
       :is-search-visible="isSearchVisible"
       @submit="handleSearchSubmit"
       @update:selected-media-types="selectedMediaTypes = $event"
-      @update:selected-themes="selectedThemes = $event"
+      @update:selected-services="selectedServices = $event"
       @back="handleBackNavigation"
       @home="handleGoHome"
       @toggle-navigation="closeParameters(); isSearchVisible = false; navigation.toggle()"

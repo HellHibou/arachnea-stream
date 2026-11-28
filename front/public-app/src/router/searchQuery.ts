@@ -6,7 +6,9 @@ export interface SearchRouteState {
   query: string
   /** Selected media type filters. */
   mediaTypes: string[]
-  /** Selected theme filters. */
+  /** Selected service (source) filters; an empty list means every service. */
+  services: string[]
+  /** Legacy theme filters read from existing URLs; no search control exposes them anymore. */
   themes: string[]
 }
 
@@ -20,6 +22,7 @@ export function readSearchRouteQuery(query: LocationQuery): SearchRouteState {
   return {
     query: readQueryString(query.q),
     mediaTypes: readQueryStringList(query.type),
+    services: readQueryStringList(query.services),
     themes: readQueryStringList(query.themes),
   }
 }
@@ -40,6 +43,10 @@ export function buildSearchRouteQuery(state: SearchRouteState): LocationQueryRaw
 
   if (state.mediaTypes.length > 0) {
     routeQuery.type = state.mediaTypes
+  }
+
+  if (state.services.length > 0) {
+    routeQuery.services = state.services
   }
 
   if (state.themes.length > 0) {

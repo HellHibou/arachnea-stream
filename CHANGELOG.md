@@ -391,6 +391,7 @@ All notable changes to the server workspace are recorded here.
 - Odysee and M6Play channel categories expose `banners.source-logo` when a channel image is available.
 - Twitch, Odysee and M6Play now return `channel.name` and `channel.logo` on the category response row.
 - Odysee video details now expose a deferred recommendations rail backed by Odysee's related-video API.
+- The `search` command now accepts a `services` (alias `sources`) list of source ids. An empty or missing list keeps querying every enabled source; a non-empty list restricts execution to those sources, reporting unknown or search-incapable ids as execution errors. On pages after the first the selection is intersected with the sources carrying continuation parameters.
 
 - Added 28 flat, four-color profile avatars: man, woman, boy and girl in all seven frontend theme colors, with editable SVG sources and 512 × 512 PNG exports. The embedded catalogue preserves the three original avatar IDs and fallback for existing profiles.
 
@@ -1036,6 +1037,7 @@ All notable changes to the server workspace are recorded here.
 
 #### Changed
 
+- The search bar's theme dropdown was replaced by a service combobox listing services that advertise `search` with a checkbox on each row and an "All" / "Tout" action without a checkbox that clears the selection, reusing the existing `filters.all` localization. Selections are exposed as the `services` URL parameter and sent to the backend with each search and pagination request, while legacy `themes` URLs keep forwarding their theme filter.
 - Increased the download icon size in the Video.js control bar.
 - Hide the screenshot action when the current stream or browser signals protected playback.
 - Hide the download button when no download or capture action is available.
@@ -1341,6 +1343,7 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Documented the `search` service selection contract, its "all services" default and pagination behavior in the English and French `arachnea-stream` specifications.
 - Added the cross-platform Node.js exporter `tools/makepng/makepng.mjs`, replacing the macOS-only avatar `sources/export.swift` script while preserving opaque 512 × 512 PNG output and source-palette quantization (at most four colors).
 
 - Documented makepng installation, usage, and avatar export rules in the root and arachnea-stream `AGENTS.md` files.
