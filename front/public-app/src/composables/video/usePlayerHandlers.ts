@@ -51,22 +51,6 @@ export function usePlayerHandlers(props: VideoPlayerProps, emit: VideoPlayerEmit
   })
 
   /**
-   * Exposes a stable language key to the native select element.
-   *
-   * @returns The active language key or the first available language.
-   */
-  const languageModel = computed(() =>
-    props.activeLanguageKey ?? props.availableLanguages?.[0]?.key ?? '',
-  )
-
-  /**
-   * Exposes a stable player identifier to the native select element.
-   *
-   * @returns The active player ID or the first available player.
-   */
-  const playerModel = computed(() => props.activePlayerId ?? props.filteredPlayers?.[0]?.id ?? '')
-
-  /**
    * Stores the latest Video.js UI state so it can be restored after a source switch.
    *
    * @param value - Latest captured player state, or `null` when unavailable.
@@ -81,37 +65,13 @@ export function usePlayerHandlers(props: VideoPlayerProps, emit: VideoPlayerEmit
   }
 
   /**
-   * Stores the newly selected language in the parent controller.
+   * Marks a server picker change and forwards the selected server to the parent controller.
    *
-   * @param event - Native select change event.
+   * @param playerId Identifier of the server selected in the player control bar.
    */
-  const handleLanguageChange = (event: Event): void => {
-    const target = event.target as HTMLSelectElement
-    const nextLanguageKey = target.value || null
-
-    if (nextLanguageKey !== languageModel.value) {
-      markSelectionPending()
-    }
-
-    emit('update:active-language-key', nextLanguageKey)
-    emit('remember-current-language')
-  }
-
-  /**
-   * Stores the newly selected player in the parent controller.
-   *
-   * @param event - Native select change event.
-   */
-  const handlePlayerChange = (event: Event): void => {
-    const target = event.target as HTMLSelectElement
-    const nextPlayerId = target.value || null
-
-    if (nextPlayerId !== playerModel.value) {
-      markSelectionPending()
-    }
-
-    emit('update:active-player-id', nextPlayerId)
-    emit('remember-current-player')
+  const handleServerSelect = (playerId: string): void => {
+    markSelectionPending()
+    emit('select-server', playerId)
   }
 
   /**
@@ -217,11 +177,8 @@ export function usePlayerHandlers(props: VideoPlayerProps, emit: VideoPlayerEmit
 
   return {
     persistedVideoPlayerState,
-    languageModel,
-    playerModel,
     handlePlayerStateUpdate,
-    handleLanguageChange,
-    handlePlayerChange,
+    handleServerSelect,
     handlePlaybackProgressUpdate,
     handlePlaybackStarted,
     handlePlaybackEnded,

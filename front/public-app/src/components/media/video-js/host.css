@@ -67,6 +67,7 @@ body.vjs-pip-window.videojs-media-host {
 
 .videojs-media-host :deep(.video-js) {
   font-family:
+    'Twemoji Country Flags',
     'Avenir Next',
     'Montserrat',
     'Segoe UI',

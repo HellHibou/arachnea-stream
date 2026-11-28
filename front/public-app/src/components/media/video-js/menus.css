@@ -334,3 +334,95 @@
   border: 0;
   border-top: 1px solid var(--border-color-primary);
 }
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-menu) {
+  order: 51;
+  position: relative;
+  flex: 0 0 auto;
+  height: 100%;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-menu.vjs-disabled),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-toggle.vjs-disabled) {
+  opacity: 1;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-toggle) {
+  display: grid;
+  width: var(--videojs-icon-control-width);
+  height: 100%;
+  place-items: center;
+  font-size: 1.6rem;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-control-bar:has(.vjs-server-menu .vjs-lock-showing)) {
+  opacity: 1;
+  pointer-events: auto;
+  transition: none;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-menu .vjs-menu-content) {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) 3.75rem minmax(3.25rem, 4rem);
+  align-items: center;
+  overflow: auto;
+  width: max-content;
+  min-width: 0;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-menu-header),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item) {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) 3.75rem minmax(3.25rem, 4rem);
+  grid-template-columns: subgrid;
+  align-items: center;
+  gap: 0.35rem 1rem;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-menu-header__subtitles) {
+  font-family: monospace;
+  letter-spacing: 0.02em;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-menu-header) {
+  padding: 0.1rem 0.65rem 0.45rem;
+  border-bottom: 1px solid var(--border-color-primary);
+  color: var(--text-secondary);
+  font-size: var(--player-font-size);
+  text-align: left;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item) {
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: var(--player-font-size);
+  text-align: left;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item:hover),
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item:focus-visible) {
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  color: var(--text-primary);
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item.vjs-selected) {
+  color: var(--color-primary) !important;
+  font-weight: bolder;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item__name) {
+  overflow-wrap: anywhere;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item__audio) {
+  white-space: nowrap;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-server-item__subtitles) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

@@ -148,6 +148,8 @@ function createBannerPlayer(banner: HomeBanner): EntryPlayer | null {
     webLink: null,
     name: null,
     lang: null,
+    langSubtitles: [],
+    langSubtitlesSource: null,
     resolver: banner.player,
   }
 }

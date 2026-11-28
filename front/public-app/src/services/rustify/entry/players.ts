@@ -10,6 +10,7 @@ import {
   readBooleanFlag,
   readPath,
   readRecordList,
+  readStringList,
   resolveAssetUrl,
   resolveEntryUrl,
 } from '../primitives/readers'
@@ -101,11 +102,13 @@ function normalizeEntryPlayer(
     : null)
   const name = firstNonEmptyString([entry.name])
   const lang = firstNonEmptyString([entry.lang])
+  const langSubtitles = readStringList(readPath(entry, 'lang/subtitles'))
+  const langSubtitlesSource = firstNonEmptyString([readPath(entry, 'lang/subtitles/source')])
   const label = buildPlayerLabel(name, lang, index)
   if (!embedLink && !stream?.streams.length && !resolver) return null
   return {
     id: buildMediaId(index, stream?.streams[0]?.url ?? resolver?.targetId ?? embedLink, label, source),
-    label, webLink, name, lang, resolver,
+    label, webLink, name, lang, langSubtitles, langSubtitlesSource, resolver,
     isEmbed: Boolean(embedLink && !stream?.streams.length),
     ...(stream ?? {
       fileName: readPlayerFileName(entry), title: firstNonEmptyString([entry.title]),

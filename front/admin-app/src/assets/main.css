@@ -1,0 +1,4 @@
+/* Vuetify owns the font stack on the application root, so flags must be declared here too. */
+.v-application {
+  font-family: 'Twemoji Country Flags', Roboto, sans-serif;
+}

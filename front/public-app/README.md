@@ -26,14 +26,16 @@ never confirms an iframe by itself. Known native streams come first, unresolved 
 next and confirmed iframes last. A newly discovered iframe waits until remaining native
 and unresolved candidates have been tried, including other `embed-link` candidates,
 except when explicitly selected or retained by name
-after a language change. Each entry/episode starts at the first sorted server in the
-selected language. Changing language first tries the current server's name when present.
+after an audio or subtitle version change. Each entry/episode starts at the first sorted
+server in the selected version. Changing the audio language or the embedded-subtitle
+version first tries the current server's name when present.
 Resolution failures or exhaustion of a server's video variants advance through remaining
 servers in sorted order after the preferred initial attempt. Each failed server
-is skipped until the episode, language or explicit server selection changes. Only server
-exhaustion displays the final error; server fallback never changes the selected language.
-Explicitly selecting a server disables server fallback for that selection: resolution or
-final video errors are displayed immediately. Changing the episode, entry or language
+is skipped until the episode, audio language, embedded-subtitle version or explicit
+server selection changes. Only server exhaustion displays the final error; server
+fallback never changes the selected version. Explicitly selecting a server disables
+server fallback for that selection: resolution or final video errors are displayed
+immediately. Changing the episode, entry, audio language or embedded-subtitle version
 restores automatic server fallback, including when the same server name is retained.
 Episode defaults and the reset of an explicit server selection are applied before stream
 resolution, so each new episode starts with its first sorted candidate.
@@ -41,6 +43,42 @@ Deferred episode lists and stale resolver responses cannot restore another episo
 players. Iframe fallback can only react to browser-reported errors; failures inside a
 cross-origin embedded player may be invisible to the application. Iframe security and
 confirmation policies still apply.
+
+Players are grouped by `players[].lang`, a catalog language code or `original`
+(labelled "Original version" with the neutral 🌐 globe flag, like the flags shown for
+catalog languages); `original` is never treated as equivalent to a spoken language such
+as `ja`. Embedded-subtitle languages come from `players[].lang/subtitles`; a player with
+none is shown with a dash in the server picker instead of a "None" option.
+
+On entry or episode load, players are ranked before the native/iframe ordering:
+audio follows the ordered `videoPlayer.trackProfiles` audio preferences, then embedded
+subtitles follow `videoPlayer.subtitleLanguagePriority`. Audio is the primary criterion;
+a player whose embedded subtitles do not match is kept at its audio rank rather than
+discarded, and the picker shows the actual burned-in language. When no player matches
+the preferred audio, the backend order is preserved. The ranking snapshot is taken at
+load time: editing settings during a session does not reorder the current players, and
+an explicit server choice still wins.
+
+When at least two servers are available, the player control bar offers a server
+picker. Its popup lists every server of the current entry in three columns — name,
+audio language (🎧) and embedded-subtitle languages (`⌨`) — with each language shown
+as a flag followed by its two-letter code, `🌐 VO` for the original version and `—` when
+the language is unknown or absent. All rows share the same grid tracks, so values stay
+aligned even with several subtitle languages or a dash placeholder. Rows are ordered by
+audio language, then subtitle language, then server name. Choosing a row activates that
+server, aligns the active language/subtitle filters with its languages and pins the
+explicit selection for fallback purposes. The switch keeps the current timecode and
+resumes automatically when playback was running. Only the "Source video" action remains
+in the bar below the player. Before the first playback starts (loading or paused with the large play overlay),
+the same list is opened from a floating bottom-right action bar that also carries the
+cinema layout toggle; once the player has started, the bar stays hidden, including
+during seeking. The playback speed
+control sits immediately to the left of the audio track control.
+
+Embedded subtitles (`lang/subtitles` with the `embedded` tag) describe text burned into
+the image, which have no activatable track and must never appear in the native subtitle
+track menu or be translated. The existing `subtitles[]` contract remains reserved for
+downloadable WebVTT tracks.
 
 Episodes restored from bookmarks select the episode video rather than the trailer.
 When the stored episode is not on the first page of its bookmarked season, the entry

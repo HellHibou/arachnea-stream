@@ -1,0 +1,15 @@
+/* The floating action bar is only available before the first playback starts. */
+.videojs-media-host[data-vjs-initial-loading="true"]:has(
+  > .video-js:not(.vjs-has-started)
+) .videojs-media-paused-server,
+.videojs-media-host:has(
+  > .video-js.vjs-paused:not(.vjs-has-started, .vjs-error)
+) .videojs-media-paused-server,
+.videojs-media-host:has(
+  > .video-js.vjs-waiting:not(.vjs-has-started)
+) .videojs-media-paused-server,
+.videojs-media-host:has(
+  > .video-js.vjs-seeking:not(.vjs-has-started)
+) .videojs-media-paused-server {
+  display: block;
+}

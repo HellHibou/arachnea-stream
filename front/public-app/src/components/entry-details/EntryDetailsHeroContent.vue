@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { EntryPlayer } from '@/types/entry'
-import type { EntryPlayerLanguageOption } from '@/composables/entry-details/entryVideoPlayer'
+import type { EntryPlayerServerOption } from '@/composables/entry-details/entryVideoPlayer'
 import type { ResolvedPlayerMediaSource } from '@/services/players'
 import type { MediaItem } from '@/types/media'
 
@@ -39,11 +38,8 @@ interface Props {
   isMediaPlayerLoading: boolean
   mediaPlayerErrorMessage: string | null
   showPlayerControls: boolean
-  showLanguageSelector: boolean
-  showPlayerSelector: boolean
-  availableLanguages: EntryPlayerLanguageOption[]
-  activeLanguageKey: string | null
-  filteredPlayers: EntryPlayer[]
+  /** Server rows offered by the in-player picker. */
+  serverPickerOptions: EntryPlayerServerOption[]
   activePlayerId: string | null
   mediaPosterUrl: string | null
   trailerPosterUrl: string | null
@@ -91,14 +87,8 @@ const emit = defineEmits<{
   'step-playable': [offset: -1 | 1]
   /** Emitted when navigating to adjacent playable entries from the player control bar. */
   'step-playable-autoplay': [offset: -1 | 1]
-  /** Emitted when the active language key changes. */
-  'update:active-language-key': [value: string | null]
-  /** Emitted to remember the current language selection. */
-  'remember-current-language': []
-  /** Emitted when the active player ID changes. */
-  'update:active-player-id': [value: string | null]
-  /** Emitted to remember the current player selection. */
-  'remember-current-player': []
+  /** Emitted when a server is chosen from the in-player picker. */
+  'select-server': [playerId: string]
   /** Emitted when the bookmark toggle is clicked. */
   'toggle-bookmark': []
   /** Emitted when playback progress updates. */
@@ -184,11 +174,7 @@ function handleAutoplayStep(offset: -1 | 1) {
         :is-media-player-loading="isMediaPlayerLoading"
         :media-player-error-message="mediaPlayerErrorMessage"
         :show-player-controls="showPlayerControls"
-        :show-language-selector="showLanguageSelector"
-        :show-player-selector="showPlayerSelector"
-        :available-languages="availableLanguages"
-        :active-language-key="activeLanguageKey"
-        :filtered-players="filteredPlayers"
+        :server-picker-options="serverPickerOptions"
         :active-player-id="activePlayerId"
         :poster="trailerPosterUrl"
         :media-poster-url="mediaPosterUrl"
@@ -207,10 +193,7 @@ function handleAutoplayStep(offset: -1 | 1) {
         :previous-video-item="previousPlayableItem"
         :next-video-item="nextPlayableItem"
         :service-title="serviceTitle"
-        @update:active-language-key="emit('update:active-language-key', $event)"
-        @remember-current-language="emit('remember-current-language')"
-        @update:active-player-id="emit('update:active-player-id', $event)"
-        @remember-current-player="emit('remember-current-player')"
+        @select-server="emit('select-server', $event)"
         @update:playback-progress="(value: number | null, duration: number | null, immediate?: boolean) => emit('update:playback-progress', value, duration, immediate)"
         @update:is-episode-autoplay-enabled="emit('update:is-autoplay-enabled', $event)"
         @playback-started="emit('playback-started', $event)"

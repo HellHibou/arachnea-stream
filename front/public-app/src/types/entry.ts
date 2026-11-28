@@ -183,8 +183,12 @@ export interface EntryPlayer extends EntryResolvedPlayerStream {
   webLink: string | null
   /** The name of the player. */
   name: string | null
-  /** The language code for this player's content. */
+  /** The audio language code for this player (`original` for the original version). */
   lang: string | null
+  /** Languages available as subtitles burned into this player's video, if any. */
+  langSubtitles: string[]
+  /** Provenance tag for the embedded subtitles (`embedded` when burned into the video). */
+  langSubtitlesSource: string | null
   /** The resolver configuration for this player. */
   resolver: EntryPlayerResolver | null
 

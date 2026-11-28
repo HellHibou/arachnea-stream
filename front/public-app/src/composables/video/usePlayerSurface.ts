@@ -48,8 +48,7 @@ export function usePlayerSurface(props: VideoPlayerProps, attrs: ReturnType<type
     props.showMediaPlayer ||
     props.mediaOpenUrl !== null ||
     props.showPlayerControls ||
-    props.availableLanguages.length > 0 ||
-    props.filteredPlayers.length > 0,
+    Boolean(props.serverPickerOptions?.length),
   )
 
   /**
@@ -175,9 +174,10 @@ export function usePlayerSurface(props: VideoPlayerProps, attrs: ReturnType<type
   const activeDownloadPlayerLabel = computed<string | null>((previous) => {
     if (activeSurfaceMode.value !== 'media') return null
     if (!props.mediaSource || props.isMediaPlayerLoading) return previous ?? null
-    if (props.filteredPlayers.length < 2) return null
-    const selected = props.filteredPlayers.find((player) => player.id === props.activePlayerId)
-    return selected?.label ?? props.filteredPlayers[0]?.label ?? null
+    const options = props.serverPickerOptions ?? []
+    if (options.length < 2) return null
+    const selected = options.find((option) => option.id === props.activePlayerId)
+    return selected?.label ?? options[0]?.label ?? null
   })
 
   /**

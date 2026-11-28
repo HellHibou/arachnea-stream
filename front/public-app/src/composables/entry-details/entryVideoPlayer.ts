@@ -7,7 +7,7 @@ import { createEntryPlayerSelection } from './entryPlayerSelection'
 import { createEntryPlayerStream } from './entryPlayerStream'
 import { createEntryPlayerTrailer } from './entryPlayerTrailer'
 
-export type { EntryPlayerLanguageOption } from './entryPlayerTypes'
+export type { EntryPlayerServerLanguage, EntryPlayerServerOption } from './entryPlayerTypes'
 
 /**
  * Composes selection, primary stream and trailer state for one entry details view.
@@ -21,9 +21,8 @@ export function entryVideoPlayer(options: UseEntryVideoPlayerOptions) {
     activateMedia: () => { activeVideoMode.value = 'media' },
   })
   const {
-    activeLanguageKey, activePlayerId, availableLanguages, filteredPlayers, selectedPlayer,
-    selectedPlayableTitle, showLanguageSelector, showPlayerSelector, showPlayerControls, activePlayers,
-    rememberCurrentLanguage, rememberCurrentPlayer,
+    activePlayerId, serverPickerOptions, selectedPlayer, selectedPlayableTitle,
+    showPlayerControls, activePlayers, selectServer,
   } = selection
   const streams = createEntryPlayerStream({
     details: options.details, selectedPlayableItem: options.selectedPlayableItem, selectedPlayer,
@@ -156,16 +155,6 @@ export function entryVideoPlayer(options: UseEntryVideoPlayerOptions) {
   selection.observeSelectors()
   trailers.observe()
   streams.observe()
-  watch(activeLanguageKey, (nextLanguageKey, previousLanguageKey) => {
-    if (
-      previousLanguageKey !== undefined &&
-      nextLanguageKey !== previousLanguageKey &&
-      hasMediaCandidate.value
-    ) {
-      activeVideoMode.value = 'media'
-    }
-  })
-
   watch(activePlayerId, (nextPlayerId, previousPlayerId) => {
     if (
       previousPlayerId !== undefined &&
@@ -188,9 +177,7 @@ export function entryVideoPlayer(options: UseEntryVideoPlayerOptions) {
   })
 
   return {
-    activeLanguageKey,
-    availableLanguages,
-    filteredPlayers,
+    serverPickerOptions,
     activePlayerId,
     mediaSource,
     mediaOpenUrl,
@@ -204,13 +191,10 @@ export function entryVideoPlayer(options: UseEntryVideoPlayerOptions) {
     showMediaPlayer,
     showTrailerAction,
     trailerActionLabel,
-    showLanguageSelector,
-    showPlayerSelector,
     showPlayerControls,
     activateMediaPlayer,
     handleTrailerToggle,
-    rememberCurrentLanguage,
-    rememberCurrentPlayer,
+    selectServer,
     handleMediaSourceError,
   }
 }

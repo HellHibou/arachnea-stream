@@ -1,6 +1,7 @@
 import videojs from 'video.js'
 import type { ShallowRef } from 'vue'
 
+import type { EntryPlayerServerOption } from '@/composables/entry-details/entryVideoPlayer'
 import type { ResolvedVideoMediaSource } from '@/services/players'
 import type { MediaItem, VideoJsPlayerState } from '@/types/media'
 
@@ -146,6 +147,10 @@ export interface VideoJsMediaRendererProps {
    nextVideoItem?: MediaItem | null
    /** Display title for the backend service. */
    serviceTitle?: string | null
+   /** Server rows offered by the in-player server picker. @default [] */
+   serverPickerOptions?: EntryPlayerServerOption[]
+   /** Identifier of the currently active server. @default null */
+   activePlayerId?: string | null
 }
 
 /**
@@ -163,6 +168,7 @@ export interface VideoJsMediaRendererEmits {
   (evt: 'video-metadata-loaded', value: VideoJsMediaDimensions): void
   (evt: 'navigate-video', direction: -1 | 1): void
   (evt: 'source-error'): void
+  (evt: 'select-server', playerId: string): void
 }
 
 /**

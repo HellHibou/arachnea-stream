@@ -230,6 +230,8 @@ export function useHomeCatalog(options: UseHomeCatalogOptions) {
       webLink: null,
       name: null,
       lang: null,
+      langSubtitles: [],
+      langSubtitlesSource: null,
       resolver: banner.player,
     }
   }

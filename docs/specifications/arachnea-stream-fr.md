@@ -860,7 +860,9 @@ décrire les options de lecture.
 | Champ YAML | Type | Description |
 |---|---|---|
 | `name` | `string` | Nom du lecteur |
-| `lang` | `string` | Langue de la piste |
+| `lang` | `string` | Langue audio : code du catalogue de langues partagé (`fr`, `fr-CA`, `en`, `ja`, `ko`, `zh`, `ar`, …) ou `original` pour la version originale |
+| `lang/subtitles` | `string[]` | Langues des sous-titres incrustés dans la vidéo de cette version, en codes de langue ; `null` ou absent si la version n’en a pas |
+| `lang/subtitles/source` | `string` | Tag de provenance de `lang/subtitles` ; `embedded` signifie que les sous-titres font partie de l’image et ne peuvent être ni désactivés ni traduits |
 | `streams` | `object[]` | Flux directs ; métadonnées communes au niveau du lecteur ; voir ci-dessous |
 | `resolver` | `string` | Identifiant global du résolveur (format plat, ex: `stream-resolver`) |
 | `target` | `string` | Cible pour le résolveur (URL ou identifiant) |
@@ -868,6 +870,25 @@ décrire les options de lecture.
 | `resolver > target_id` | `string` | Identifiant cible pour le résolveur (format objet legacy) |
 | `resolver > stream > kind` | `string` | Type de flux (legacy, ex: `example-license-proxy`) |
 | `subtitles` | `object[]` | Pistes externes WebVTT communes aux flux |
+
+`lang` porte une langue audio et non un code de version propre à la source :
+les codes `vostfr`, `vf` ou `va` sont convertis dans le YAML de chaque source.
+`original` est une langue à part, jamais équivalente à la langue parlée de la
+version originale (par exemple `ja`). Lorsque l’audio n’est pas français, les
+versions portent généralement des sous-titres français incrustés dans la vidéo ;
+ils sont déclarés dans `lang/subtitles` avec le tag `embedded`. Une version dont
+l’audio est français (y compris `fr-CA`) ne déclare aucun sous-titre incrusté.
+Les variantes régionales utilisent des codes BCP-47 comme `fr-CA` ; un code
+inconnu est retourné tel quel. Les codes de version qui ne diffèrent que par une
+variante, comme `vf1` et `vf2`, sont tous deux convertis en `fr` et ne se
+distinguent plus que par le nom du lecteur.
+
+Les sous-titres incrustés ne sont pas des pistes : ils ne doivent jamais être
+ajoutés à `subtitles[]`, réservé aux pistes WebVTT téléchargeables avec un
+`link`. Un sous-titre incrusté n’a aucune piste activable et ne peut donc être
+ni désactivé ni traduit ; le front propose un sélecteur de version distinct.
+Au niveau de l’entrée, `lang/audio` et `lang/subtitles` restent des libellés
+d’affichage, et non des codes de lecteur, indépendants de ces champs du lecteur.
 
 Un player fournit un tableau `streams` directement lisible ou un descripteur
 `{ resolver, target }` à résoudre côté backend. Les hébergeurs distincts restent des

@@ -1,6 +1,8 @@
 import './assets/main.css'
 import '@mdi/font/css/materialdesignicons.css'
 import 'vuetify/styles'
+import { polyfillCountryFlagEmojis } from 'country-flag-emoji-polyfill'
+import flagFontUrl from 'country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2?url'
 
 import { createApp } from 'vue'
 import AccountSessionGate from './components/accounts/AccountSessionGate.vue'
@@ -18,6 +20,8 @@ import { APP_TITLE } from './constants'
 import { initializeI18n } from './i18n'
 import { applyTheme, findThemePreset, defaultThemeKey, loadThemes } from '@/services/theme'
 
+// Serve the flag font from the bundle instead of the package CDN so it works offline.
+polyfillCountryFlagEmojis(undefined, flagFontUrl)
 
 /** The Vuetify instance with configured icon sets and aliases. */
 const vuetify = createVuetify({

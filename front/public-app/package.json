@@ -16,6 +16,7 @@
     "@mdi/font": "^7.4.47",
     "@videojs/themes": "^1.0.1",
     "codem-isoboxer": "0.3.9",
+    "country-flag-emoji-polyfill": "^0.1.10",
     "imsc": "1.1.5",
     "m3u8-parser": "7.2.0",
     "pinia": "^2.0.34",

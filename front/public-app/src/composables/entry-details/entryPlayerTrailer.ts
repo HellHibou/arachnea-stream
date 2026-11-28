@@ -95,6 +95,8 @@ export function createEntryPlayerTrailer(options: EntryPlayerTrailerOptions) {
           webLink: null,
           name: null,
           lang: null,
+          langSubtitles: [],
+          langSubtitlesSource: null,
           resolver,
         }
 

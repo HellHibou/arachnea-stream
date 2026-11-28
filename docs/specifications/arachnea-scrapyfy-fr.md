@@ -1167,7 +1167,7 @@ Réécrit les valeurs via une table de correspondance.
   default: "autre"
 ```
 
-Les valeurs mappées à `null` sont supprimées de la liste de sortie.
+Les valeurs mappées à `null` dans `argument` sont supprimées de la liste de sortie. Écrire `default: null` ne supprime **pas** les valeurs sans correspondance : un `null` YAML est désérialisé comme une absence de valeur par défaut, et ces valeurs sont conservées telles quelles. Pour écarter les valeurs absentes de la table, filtrez-les avec une action précédente telle que `regex_find_all`.
 
 ### `regex_find_all`
 Applique une regex et remplace la liste par les groupes capturés.

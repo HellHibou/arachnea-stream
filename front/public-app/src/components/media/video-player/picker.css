@@ -22,35 +22,6 @@
   min-width: 0;
 }
 
-.entry-details__player-picker-label {
-  color: var(--text-secondary);
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.entry-details__player-select {
-  width: auto;
-  min-width: 180px;
-  min-height: var(--control-height);
-  padding: 0 14px;
-  border: 1px solid var(--border-color-primary);
-  border-radius: var(--radius);
-  background: var(--bg-surface-soft);
-  color: var(--text-primary);
-  font-size: 0.95rem;
-  font-weight: 600;
-  box-shadow: var(--inset-light);
-  backdrop-filter: var(--backdrop-filter-medium);
-}
-
-.entry-details__player-select:focus-visible {
-  outline: var(--common-focus-ring);
-  outline-offset: 2px;
-}
-
 .entry-details__player-btn {
   display: inline-flex;
   align-items: center;
@@ -78,10 +49,6 @@
   .entry-details__player-picker-group {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .entry-details__player-select {
-    width: 100%;
   }
 
   .entry-details__player-btn {

@@ -1,29 +1,174 @@
 import { computed, shallowRef, watch } from 'vue'
 import { t } from '@/i18n'
+import {
+  formatLanguageLabel,
+  getBaseLanguageCode,
+  getLanguage,
+  getLanguageFlag,
+  normalizeLanguageCode,
+} from '@/services/languages'
+import { useStorage } from '@/services/storage'
 import type { EntryPlayer } from '@/types/entry'
-import type { EntryPlayerLanguageOption, UseEntryVideoPlayerOptions } from './entryPlayerTypes'
+import type {
+  EntryPlayerLanguageOption,
+  EntryPlayerServerLanguage,
+  EntryPlayerServerOption,
+  EntryPlayerSubtitleOption,
+  UseEntryVideoPlayerOptions,
+} from './entryPlayerTypes'
 
 /** Sentinel value used for players without a language code. */
 const unknownLanguageKey = '__unknown__'
+/** Sentinel value used by the subtitle selector for players without embedded subtitles. */
+const noSubtitlesKey = '__none__'
+/** Neutral globe flag used for the original version, which has no country flag. */
+const originalVersionFlag = '🌐'
 
-/**
- * Returns a stable grouping key for one player language.
- *
- * @param player Player rendered by the current built-in player context.
- * @returns Stable language key used by the language selector.
- */
-function getPlayerLanguageKey(player: EntryPlayer): string {
-  return player.lang?.trim().toLocaleLowerCase() || unknownLanguageKey
+/** Preference snapshot used to rank players until the next entry or episode load. */
+interface PlayerPreferenceRanking {
+  /** Audio codes in profile order, most preferred first. */
+  audio: string[]
+  /** Subtitle codes in priority order, most preferred first. */
+  subtitles: string[]
 }
 
 /**
- * Formats one player language for display in the language selector.
+ * Normalizes a backend language value into a stable comparison key.
+ *
+ * @param value Raw language code returned by the backend.
+ * @returns Lowercase code, or `null` when the value is blank or malformed.
+ */
+function normalizeLanguageKey(value: string | null | undefined): string | null {
+  const normalized = normalizeLanguageCode(value)
+  if (normalized) {
+    return normalized
+  }
+
+  return value?.trim().toLocaleLowerCase() || null
+}
+
+/**
+ * Returns a stable grouping key for one player audio language.
  *
  * @param player Player rendered by the current built-in player context.
- * @returns Human-readable language label.
+ * @returns Stable language key used by the audio selector.
  */
-function formatPlayerLanguageLabel(player: EntryPlayer): string {
-  return player.lang?.trim().toLocaleUpperCase() || t('player.undefined')
+function getPlayerLanguageKey(player: EntryPlayer): string {
+  return normalizeLanguageKey(player.lang) || unknownLanguageKey
+}
+
+/**
+ * Formats one language code for display using the shared language catalog.
+ *
+ * @param code Language code, or `original` for the original version.
+ * @returns Localized or human-readable language label.
+ */
+function formatLanguageCodeLabel(code: string | null): string {
+  if (!code) {
+    return t('player.undefined')
+  }
+
+  const normalized = normalizeLanguageKey(code) ?? code.trim().toLocaleLowerCase()
+  if (normalized === 'original') {
+    return `${originalVersionFlag} ${t('settings.playerTracks.original')}`
+  }
+
+  const language = getLanguage(normalized) ?? getLanguage(getBaseLanguageCode(normalized))
+  if (!language) {
+    return normalized.toLocaleUpperCase()
+  }
+  if (normalized === language.code) {
+    return formatLanguageLabel(language.code)
+  }
+
+  const subtags = normalized.split('-').slice(1).join('-')
+  return subtags ? `${formatLanguageLabel(language.code)} (${subtags})` : formatLanguageLabel(language.code)
+}
+
+/**
+ * Formats one selection key as the compact flag/code value of the in-player server picker.
+ *
+ * @param key Normalized audio or embedded-subtitle key of one server.
+ * @returns Flag emoji and uppercase two-letter code, or an em dash when unknown.
+ */
+function formatServerLanguage(key: string): EntryPlayerServerLanguage {
+  if (key === 'original') {
+    return { flag: originalVersionFlag, code: 'VO' }
+  }
+
+  const base = getBaseLanguageCode(normalizeLanguageCode(key))
+  if (!base) {
+    return { flag: null, code: '—' }
+  }
+
+  return { flag: getLanguageFlag(base), code: base.toLocaleUpperCase() }
+}
+
+/**
+ * Builds sorted rows for the in-player server picker from a set of players.
+ *
+ * @param players Players available for one entry, episode or live selection.
+ * @returns Rows ordered by audio language, embedded-subtitle language and name.
+ */
+export function buildServerPickerOptions(players: EntryPlayer[]): EntryPlayerServerOption[] {
+  type ServerRow = EntryPlayerServerOption & {
+    audioSortKey: string
+    subtitleSortKey: string
+  }
+
+  const rows: ServerRow[] = players.map((player) => {
+    const audio = formatServerLanguage(getPlayerLanguageKey(player))
+    const subtitles = getPlayerSubtitleKeys(player)
+      .map((key) => formatServerLanguage(key))
+      .sort((left, right) => left.code.localeCompare(right.code))
+
+    return {
+      id: player.id,
+      label: player.label,
+      audio,
+      subtitles,
+      audioSortKey: audio.code,
+      subtitleSortKey: subtitles[0]?.code ?? '—',
+    }
+  })
+
+  rows.sort((left, right) =>
+    left.audioSortKey.localeCompare(right.audioSortKey) ||
+    left.subtitleSortKey.localeCompare(right.subtitleSortKey) ||
+    left.label.localeCompare(right.label),
+  )
+
+  return rows.map(({ audioSortKey, subtitleSortKey, ...option }) => option)
+}
+
+/**
+ * Lists the embedded subtitle keys exposed by one player.
+ *
+ * @param player Player rendered by the current built-in player context.
+ * @returns Deduplicated normalized subtitle keys.
+ */
+function getPlayerSubtitleKeys(player: EntryPlayer): string[] {
+  const keys = new Set<string>()
+  player.langSubtitles.forEach((language) => {
+    const key = normalizeLanguageKey(language)
+    if (key) {
+      keys.add(key)
+    }
+  })
+
+  return [...keys]
+}
+
+/**
+ * Checks whether a player matches one subtitle selector option.
+ *
+ * @param player Player rendered by the current built-in player context.
+ * @param key Subtitle key, or the `none` sentinel for players without embedded subtitles.
+ * @returns True when the player matches the selected subtitle option.
+ */
+function playerHasSubtitleKey(player: EntryPlayer, key: string | null): boolean {
+  const playerKeys = getPlayerSubtitleKeys(player)
+  return key === noSubtitlesKey ? playerKeys.length === 0 : playerKeys.includes(key ?? '')
 }
 
 /**
@@ -44,10 +189,10 @@ function sortEntryPlayers(players: EntryPlayer[], playerRenderers: ReadonlyMap<s
 }
 
 /**
- * Builds the language selector options from the current player list.
+ * Builds the audio selector options from the current player list.
  *
  * @param players Players rendered by the current built-in player context.
- * @returns Deduplicated language options preserving backend order.
+ * @returns Deduplicated audio options preserving the current player order.
  */
 function buildEntryPlayerLanguageOptions(
   players: EntryPlayer[],
@@ -65,11 +210,92 @@ function buildEntryPlayerLanguageOptions(
     seen.add(key)
     options.push({
       key,
-      label: formatPlayerLanguageLabel(player),
+      label: formatLanguageCodeLabel(player.lang),
     })
   })
 
   return options
+}
+
+/**
+ * Builds the embedded-subtitle options available for one audio group.
+ *
+ * @param players Players already filtered by audio language.
+ * @returns Subtitle options, with a `none` option when a version has no embedded subtitles.
+ */
+function buildEntryPlayerSubtitleOptions(players: EntryPlayer[]): EntryPlayerSubtitleOption[] {
+  const options: EntryPlayerSubtitleOption[] = []
+  const seen = new Set<string>()
+  let hasVersionWithoutSubtitles = false
+
+  players.forEach((player) => {
+    const codes = player.langSubtitles.filter((language) => Boolean(language.trim()))
+    if (codes.length === 0) {
+      hasVersionWithoutSubtitles = true
+      return
+    }
+
+    codes.forEach((code) => {
+      const key = normalizeLanguageKey(code)
+      if (!key || seen.has(key)) {
+        return
+      }
+      seen.add(key)
+      options.push({ key, label: formatLanguageCodeLabel(code) })
+    })
+  })
+
+  if (hasVersionWithoutSubtitles) {
+    options.push({ key: noSubtitlesKey, label: t('player.subtitles.none') })
+  }
+
+  return options
+}
+
+/**
+ * Ranks players by the audio profiles and subtitle priority captured at load time.
+ * Audio is the primary criterion; `original` never matches a concrete language.
+ * A player whose embedded subtitles do not match is kept at its audio rank.
+ *
+ * @param players Players exposed by the current entry or episode.
+ * @param ranking Preference snapshot captured on load.
+ * @returns Players ordered by preference, then by their original backend order.
+ */
+function rankPlayersByPreferences(
+  players: EntryPlayer[],
+  ranking: PlayerPreferenceRanking,
+): EntryPlayer[] {
+  const audioPriority = ranking.audio
+    .map((audio) => normalizeLanguageKey(audio))
+    .filter((key): key is string => Boolean(key))
+  if (audioPriority.length === 0) {
+    return players
+  }
+
+  const hasPreferredAudio = players.some((player) => audioPriority.includes(getPlayerLanguageKey(player)))
+  if (!hasPreferredAudio) {
+    return players
+  }
+
+  const subtitlePriority = ranking.subtitles
+    .map((subtitle) => normalizeLanguageKey(subtitle))
+    .filter((key): key is string => Boolean(key))
+
+  /** @param player Player whose audio rank is requested. */
+  const audioRank = (player: EntryPlayer): number => {
+    const index = audioPriority.indexOf(getPlayerLanguageKey(player))
+    return index === -1 ? audioPriority.length : index
+  }
+  /** @param player Player whose best subtitle rank is requested. */
+  const subtitleRank = (player: EntryPlayer): number => {
+    const playerKeys = getPlayerSubtitleKeys(player)
+    const index = subtitlePriority.findIndex((key) => playerKeys.includes(key))
+    return index === -1 ? subtitlePriority.length : index
+  }
+
+  return [...players].sort((left, right) =>
+    audioRank(left) - audioRank(right) || subtitleRank(left) - subtitleRank(right),
+  )
 }
 
 interface EntryPlayerSelectionOptions extends Pick<UseEntryVideoPlayerOptions, 'details' | 'selectedPlayableItem'> {
@@ -82,27 +308,39 @@ interface EntryPlayerSelectionOptions extends Pick<UseEntryVideoPlayerOptions, '
  * @returns Selector state and explicit reset/observer operations.
  */
 export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions) {
-  /** The currently selected language key in the language selector. */
+  /** The currently selected audio language key in the language selector. */
   const selectedLanguageKey = shallowRef<string | null>(null)
+
+  /** The currently selected embedded-subtitle key. */
+  const selectedSubtitleKey = shallowRef<string | null>(null)
 
   /** The currently selected player identifier. */
   const selectedPlayerId = shallowRef<string | null>(null)
 
+  /** Server explicitly requested from the in-player picker, honored by selector reconciliation. */
+  const requestedServerId = shallowRef<string | null>(null)
+
+  /** Requested server kept active until the language/subtitle reconciliation settles. */
+  const requestedServerPlayer = shallowRef<EntryPlayer | null>(null)
+
   /** The language key selected for the current playable item. */
   const selectedPlayableLanguageKey = shallowRef<string | null>(null)
+
+  /** The subtitle key selected for the current playable item. */
+  const selectedPlayableSubtitleKey = shallowRef<string | null>(null)
 
   /** The player identifier selected for the current playable item. */
   const selectedPlayablePlayerId = shallowRef<string | null>(null)
 
-  /** The preferred language key persisted across playable item changes. */
-  const preferredLanguageKey = shallowRef<string | null>(null)
-
   /** Iframe classifications are retained only for the current entry. */
   const playerRenderers = shallowRef<ReadonlyMap<string, 'video' | 'iframe'>>(new Map())
   const failedPlayerIds = new Set<string>()
-  let languagePlayerName: string | null = null
   let prioritizedPlayerId: string | null = null
   let explicitPlayerId: string | null = null
+
+  const preferenceParameters = useStorage().getParameters()
+  /** Preferences are read once per entry/episode load, not on every settings edit. */
+  const preferenceRanking = shallowRef<PlayerPreferenceRanking>({ audio: [], subtitles: [] })
 
   /**
    * Exposes the embedded players returned by the backend entry payload.
@@ -124,10 +362,19 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
   })
 
   /**
-   * Exposes the language identifier currently selected in the UI.
+   * Applies the load-time preference ranking to the active player list.
+   *
+   * @returns Players ordered by audio and embedded-subtitle preferences.
+   */
+  const rankedPlayers = computed<EntryPlayer[]>(() =>
+    rankPlayersByPreferences(activePlayers.value, preferenceRanking.value),
+  )
+
+  /**
+   * Exposes the audio language identifier currently selected in the UI.
    * Automatically switches between playable item and entry language selection.
    *
-   * @returns The active language key.
+   * @returns The active audio language key.
    */
   const activeLanguageKey = computed<string | null>({
     get() {
@@ -136,15 +383,33 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
         : selectedLanguageKey.value
     },
     set(value) {
-      if (value !== activeLanguageKey.value) {
-        languagePlayerName = selectedPlayer.value?.name?.trim().toLowerCase() ?? null
-      }
       if (options.selectedPlayableItem.value?.players.entries.length) {
         selectedPlayableLanguageKey.value = value
         return
       }
 
       selectedLanguageKey.value = value
+    },
+  })
+
+  /**
+   * Exposes the embedded-subtitle identifier currently selected in the UI.
+   *
+   * @returns The active subtitle key.
+   */
+  const activeSubtitleKey = computed<string | null>({
+    get() {
+      return options.selectedPlayableItem.value?.players.entries.length
+        ? selectedPlayableSubtitleKey.value
+        : selectedSubtitleKey.value
+    },
+    set(value) {
+      if (options.selectedPlayableItem.value?.players.entries.length) {
+        selectedPlayableSubtitleKey.value = value
+        return
+      }
+
+      selectedSubtitleKey.value = value
     },
   })
 
@@ -171,15 +436,14 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
   })
 
   /**
-   * Exposes the distinct language filters available for the current player list.
+   * Exposes the distinct audio language filters available for the current player list.
    *
-   * @returns Array of language options for the language selector.
+   * @returns Array of audio options for the language selector.
    */
-  const availableLanguages = computed(() => buildEntryPlayerLanguageOptions(activePlayers.value))
+  const availableLanguages = computed(() => buildEntryPlayerLanguageOptions(rankedPlayers.value))
 
   /**
-   * Exposes the effective language key driving the filtered player list.
-   * Falls back to the first available language if the active one is not available.
+   * Exposes the effective audio key driving the filtered player list.
    *
    * @returns The resolved language key or null.
    */
@@ -199,21 +463,71 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
   })
 
   /**
-   * Exposes the players available for the selected language.
+   * Exposes the players belonging to the selected audio group.
    *
-   * @returns Array of players filtered by the selected language.
+   * @returns Array of players matching the selected audio language.
    */
-  const filteredPlayers = computed<EntryPlayer[]>(() => {
+  const audioFilteredPlayers = computed<EntryPlayer[]>(() => {
     if (availableLanguages.value.length < 2) {
-      return sortEntryPlayers(activePlayers.value, playerRenderers.value)
+      return rankedPlayers.value
     }
 
-    const currentLanguageKey = resolvedLanguageKey.value
+    return rankedPlayers.value.filter((player) => getPlayerLanguageKey(player) === resolvedLanguageKey.value)
+  })
+
+  /**
+   * Exposes the embedded-subtitle options of the selected audio group.
+   *
+   * @returns Array of subtitle options, empty when no version declares embedded subtitles.
+   */
+  const availableSubtitles = computed(() => buildEntryPlayerSubtitleOptions(audioFilteredPlayers.value))
+
+  /**
+   * Exposes the effective subtitle key driving the filtered player list.
+   *
+   * @returns The resolved subtitle key or null.
+   */
+  const resolvedSubtitleKey = computed<string | null>(() => {
+    if (availableSubtitles.value.length === 0) {
+      return null
+    }
+
+    if (
+      activeSubtitleKey.value &&
+      availableSubtitles.value.some((subtitle) => subtitle.key === activeSubtitleKey.value)
+    ) {
+      return activeSubtitleKey.value
+    }
+
+    return availableSubtitles.value[0]?.key ?? null
+  })
+
+  /**
+   * Exposes the players matching both the selected audio language and subtitle version.
+   *
+   * @returns Array of players filtered by the two selector values.
+   */
+  const filteredPlayers = computed<EntryPlayer[]>(() => {
+    const players = audioFilteredPlayers.value
+    if (availableSubtitles.value.length === 0) {
+      return sortEntryPlayers(players, playerRenderers.value)
+    }
+
     return sortEntryPlayers(
-      activePlayers.value.filter((player) => getPlayerLanguageKey(player) === currentLanguageKey),
+      players.filter((player) => playerHasSubtitleKey(player, resolvedSubtitleKey.value)),
       playerRenderers.value,
     )
   })
+
+  /**
+   * Exposes every server of the current entry for the in-player picker.
+   * Rows are ordered by audio language, embedded-subtitle language and server name.
+   *
+   * @returns Sorted server rows with compact language values.
+   */
+  const serverPickerOptions = computed<EntryPlayerServerOption[]>(() =>
+    buildServerPickerOptions(rankedPlayers.value),
+  )
 
   /**
    * Resolves the embedded player currently selected in the UI.
@@ -221,6 +535,11 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
    * @returns The selected player, or the first filtered player, or null.
    */
   const selectedPlayer = computed<EntryPlayer | null>(() => {
+    const requested = requestedServerPlayer.value
+    if (requested) {
+      return requested
+    }
+
     const players = filteredPlayers.value
 
     if (!players.length) {
@@ -240,48 +559,61 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
   )
 
   /**
-   * Indicates whether the embedded language selector should be shown.
+   * Indicates whether the in-player server picker is available.
    *
-   * @returns True when multiple languages are available.
+   * @returns True when the current entry offers more than one server.
    */
-  const showLanguageSelector = computed(() => availableLanguages.value.length > 1)
+  const showPlayerControls = computed(() => serverPickerOptions.value.length > 1)
 
   /**
-   * Indicates whether the embedded player selector should be shown.
-   *
-   * @returns True when multiple players are available for the selected language.
+   * Captures the current player preferences so settings edits do not reorder active players.
    */
-  const showPlayerSelector = computed(() => filteredPlayers.value.length > 1)
+  function capturePlayerPreferenceRanking(): void {
+    preferenceRanking.value = {
+      audio: preferenceParameters['videoPlayer.trackProfiles'].value
+        .map((profile) => profile.audio)
+        .filter((audio): audio is string => typeof audio === 'string'),
+      subtitles: [...preferenceParameters['videoPlayer.subtitleLanguagePriority'].value],
+    }
+  }
 
   /**
-   * Indicates whether at least one selector should be rendered below the player.
-   *
-   * @returns True when language or player selector should be shown.
-   */
-  const showPlayerControls = computed(() =>
-    showLanguageSelector.value || showPlayerSelector.value,
-  )
-
-  /**
-   * Clears the selected-item-specific language and player state.
+   * Clears the selected-item-specific language, subtitle and player state.
    */
   function clearSelectedPlayablePlayerState(): void {
     selectedPlayableLanguageKey.value = null
+    selectedPlayableSubtitleKey.value = null
     selectedPlayablePlayerId.value = null
   }
 
   /**
-   * Stores the currently selected language as the preferred language for the next playable video.
+   * Activates one server from the in-player picker, aligning both filters with its languages.
+   *
+   * @param playerId Identifier of the server to activate.
    */
-  function rememberCurrentLanguage(): void {
-    preferredLanguageKey.value = resolvedLanguageKey.value
-  }
+  function selectServer(playerId: string): void {
+    const player = rankedPlayers.value.find((candidate) => candidate.id === playerId)
+    if (!player) return
 
-  /** Pins an explicit server selection so its errors do not trigger server fallback. */
-  function rememberCurrentPlayer(): void {
-    failedPlayerIds.clear()
-    prioritizedPlayerId = selectedPlayer.value?.id ?? null
-    explicitPlayerId = prioritizedPlayerId
+    const nextLanguageKey = getPlayerLanguageKey(player)
+    const subtitles = getPlayerSubtitleKeys(player)
+    const nextSubtitleKey = subtitles[0] ?? noSubtitlesKey
+    const filtersChanged = nextLanguageKey !== activeLanguageKey.value ||
+      nextSubtitleKey !== activeSubtitleKey.value
+
+    requestedServerId.value = playerId
+    requestedServerPlayer.value = player
+    activeLanguageKey.value = nextLanguageKey
+    activeSubtitleKey.value = nextSubtitleKey
+    activePlayerId.value = playerId
+
+    if (!filtersChanged) {
+      requestedServerId.value = null
+      requestedServerPlayer.value = null
+      failedPlayerIds.clear()
+      prioritizedPlayerId = playerId
+      explicitPlayerId = playerId
+    }
   }
 
   /**
@@ -316,14 +648,16 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
 
   /** Clears entry and item language choices before loading another entry. */
   function resetForEntryLoad() {
-    preferredLanguageKey.value = null
-    languagePlayerName = null
+    capturePlayerPreferenceRanking()
     prioritizedPlayerId = null
     explicitPlayerId = null
     failedPlayerIds.clear()
     playerRenderers.value = new Map()
     selectedLanguageKey.value = null
+    selectedSubtitleKey.value = null
     selectedPlayerId.value = null
+    requestedServerId.value = null
+    requestedServerPlayer.value = null
     clearSelectedPlayablePlayerState()
   }
 
@@ -332,7 +666,7 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
     resetForEntryLoad()
   }
 
-  /** Reconciles language and player choices after episode defaults are initialized. */
+  /** Reconciles audio, subtitle and player choices after episode defaults are initialized. */
   function observeSelectors() {
     watch(availableLanguages, (languages) => {
       if (languages.length === 0) {
@@ -344,28 +678,38 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
         return
       }
 
-      if (
-        preferredLanguageKey.value &&
-        languages.some((language) => language.key === preferredLanguageKey.value)
-      ) {
-        activeLanguageKey.value = preferredLanguageKey.value
+      activeLanguageKey.value = languages[0]?.key ?? null
+    }, { immediate: true })
+    watch(availableSubtitles, (subtitles) => {
+      if (subtitles.length === 0) {
+        activeSubtitleKey.value = null
         return
       }
 
-      activeLanguageKey.value = languages[0]?.key ?? null
+      if (subtitles.some((subtitle) => subtitle.key === activeSubtitleKey.value)) {
+        return
+      }
+
+      activeSubtitleKey.value = subtitles[0]?.key ?? null
     }, { immediate: true })
     watch(
-      [activePlayers, resolvedLanguageKey],
+      [rankedPlayers, resolvedLanguageKey, resolvedSubtitleKey],
       () => {
         failedPlayerIds.clear()
-        explicitPlayerId = null
         const players = filteredPlayers.value
-        const preferred = languagePlayerName
-          ? players.find((player) => player.name?.trim().toLowerCase() === languagePlayerName)
-          : null
-        languagePlayerName = null
-        prioritizedPlayerId = preferred?.id ?? null
-        activePlayerId.value = preferred?.id ?? players[0]?.id ?? null
+        const requested = requestedServerId.value
+        requestedServerId.value = null
+        if (requested && players.some((player) => player.id === requested)) {
+          prioritizedPlayerId = requested
+          explicitPlayerId = requested
+          activePlayerId.value = requested
+          requestedServerPlayer.value = null
+          return
+        }
+        requestedServerPlayer.value = null
+        explicitPlayerId = null
+        prioritizedPlayerId = null
+        activePlayerId.value = players[0]?.id ?? null
       },
       { immediate: true },
     )
@@ -377,18 +721,25 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
       () => options.selectedPlayableItem.value?.id ?? null,
       (nextPlayableItemId, previousPlayableItemId) => {
         clearSelectedPlayablePlayerState()
-        languagePlayerName = null
+        requestedServerId.value = null
+        requestedServerPlayer.value = null
         prioritizedPlayerId = null
         explicitPlayerId = null
         failedPlayerIds.clear()
+        capturePlayerPreferenceRanking()
         if (!nextPlayableItemId || nextPlayableItemId === previousPlayableItemId) return
-        const players = options.selectedPlayableItem.value?.players.entries ?? []
+        const players = rankedPlayers.value
         const languages = buildEntryPlayerLanguageOptions(players)
-        selectedPlayableLanguageKey.value = languages.some((language) => language.key === preferredLanguageKey.value)
-          ? preferredLanguageKey.value
-          : languages[0]?.key ?? null
+        selectedPlayableLanguageKey.value = languages[0]?.key ?? null
+        const audioPlayers = languages.length < 2
+          ? players
+          : players.filter((player) => getPlayerLanguageKey(player) === selectedPlayableLanguageKey.value)
+        const subtitles = buildEntryPlayerSubtitleOptions(audioPlayers)
+        selectedPlayableSubtitleKey.value = subtitles[0]?.key ?? null
         selectedPlayablePlayerId.value = sortEntryPlayers(
-          players.filter((player) => getPlayerLanguageKey(player) === selectedPlayableLanguageKey.value),
+          subtitles.length === 0
+            ? audioPlayers
+            : audioPlayers.filter((player) => playerHasSubtitleKey(player, selectedPlayableSubtitleKey.value)),
           playerRenderers.value,
         )[0]?.id ?? null
         options.activateMedia()
@@ -398,9 +749,9 @@ export function createEntryPlayerSelection(options: EntryPlayerSelectionOptions)
   }
 
   return {
-    activeLanguageKey, activePlayerId, availableLanguages, filteredPlayers, selectedPlayer,
-    selectedPlayableTitle, showLanguageSelector, showPlayerSelector, showPlayerControls, activePlayers,
-    rememberCurrentLanguage, rememberCurrentPlayer, resetForEntryLoad, applyLoadedEntryDefaults,
-    observeSelectors, observePlayableItem, selectNextPlayer, acceptResolvedPlayer,
+    activePlayerId, serverPickerOptions, selectedPlayer, selectedPlayableTitle,
+    showPlayerControls, activePlayers,
+    resetForEntryLoad, applyLoadedEntryDefaults, observeSelectors, observePlayableItem,
+    selectNextPlayer, selectServer, acceptResolvedPlayer,
   }
 }

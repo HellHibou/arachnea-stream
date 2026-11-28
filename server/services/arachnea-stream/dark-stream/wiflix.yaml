@@ -11,7 +11,7 @@ http:
 
 parameters:
   - name: base_url
-    value: https://flemmix.uno
+    value: https://flemmix.co
     description: "Base URL — update on domain change"
     label: Base URL
     editor:
@@ -351,6 +351,9 @@ shared:
     # them (`entries_wiflix_episode` stores it as a dynamic variable). Film
     # pages and flat player lists never set that variable, so the final filter
     # drops the unresolved placeholder instead of exposing it.
+    # Version codes are normalized to the shared language catalog: VOSTFR is
+    # original audio with French subtitles burned into the video, VF is French
+    # audio with no embedded subtitles. Unknown codes are left untouched.
     - name: lang
       type: string
       actions:
@@ -360,6 +363,29 @@ shared:
         - type: regex_find_all
           pattern: '^(vostfr|vf)$'
           format: "{1}"
+        - type: map
+          argument:
+            vostfr: original
+            vf: fr
+          default: '{}'
+    - name: lang/subtitles
+      type: string[]
+      actions:
+        - type: format_text
+          argument: "{@wiflix_episode_lang}"
+        - type: replace_variables
+        - type: regex_find_all
+          pattern: '^vostfr$'
+          format: fr
+    - name: lang/subtitles/source
+      type: string
+      actions:
+        - type: format_text
+          argument: "{@wiflix_episode_lang}"
+        - type: replace_variables
+        - type: regex_find_all
+          pattern: '^vostfr$'
+          format: embedded
     - name: embed-link
       type: string
       select: first

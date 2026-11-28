@@ -347,7 +347,6 @@
     "nextVideo": "Vidéo suivante",
     "language": "Langue",
     "watch": "Regarder",
-    "player": "Lecteur",
     "sourceEntry": "Fiche source",
     "sourceEntryNamed": "Fiche {source}",
     "channelEntry": "Ouvrir la chaîne {channel}",
@@ -388,12 +387,16 @@
       "downloadingSubtitles": "Téléchargement des sous-titres…",
       "downloadFailed": "Impossible de télécharger ce fichier."
     },
+    "serverMenu": {
+      "label": "Serveurs",
+      "name": "Serveur"
+    },
     "controls": {
       "audioTrack": "Piste audio",
       "subtitles": "Sous-titres",
       "fullscreen": "Plein écran",
       "exitFullscreen": "Quitter le plein écran",
-      "cinema": "Lecteur étendue",
+      "cinema": "Lecteur élargie",
       "exitCinema": "Lecteur compacte",
       "mute": "Couper le son",
       "unmute": "Réactiver le son",
@@ -402,6 +405,7 @@
     },
     "subtitles": {
       "off": "Désactivés",
+      "none": "Aucun",
       "settings": "Paramètres",
       "offset": "Décalage (s)",
       "offsetHint": "Positif : retarder les sous-titres. Négatif : les avancer."

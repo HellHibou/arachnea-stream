@@ -337,7 +337,7 @@
 }
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-playback-rate.vjs-menu-button-popup) {
-  order: 47;
+  order: 44;
   position: relative;
   flex: 0 0 auto;
   display: flex;

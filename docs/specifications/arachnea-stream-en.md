@@ -835,7 +835,9 @@ playback options.
 | YAML field | Type | Description |
 |---|---|---|
 | `name` | `string` | Player name |
-| `lang` | `string` | Audio language |
+| `lang` | `string` | Audio language: a code from the shared language catalog (`fr`, `fr-CA`, `en`, `ja`, `ko`, `zh`, `ar`, …) or `original` for the original version |
+| `lang/subtitles` | `string[]` | Languages of the subtitles burned into this version's video, as language codes; `null` or absent when the version has none |
+| `lang/subtitles/source` | `string` | Provenance tag for `lang/subtitles`; `embedded` means the subtitles are part of the video image and cannot be toggled or translated |
 | `streams` | `object[]` | Direct video alternatives; shared metadata stays on the player; see below |
 | `resolver` | `string` | Globally unique resolver identifier (flat form, e.g. `stream-resolver`) |
 | `target` | `string` | Resolver target (URL or identifier, flat form) |
@@ -843,6 +845,24 @@ playback options.
 | `resolver > target_id` | `string` | Resolver target identifier (legacy object form) |
 | `resolver > stream > kind` | `string` | Stream type (legacy, e.g. `example-license-proxy`) |
 | `subtitles` | `object[]` | Shared external WebVTT subtitle tracks |
+
+`lang` carries an audio language rather than a source-specific version code:
+source codes such as `vostfr`, `vf` or `va` are converted in each scraper YAML.
+`original` is a language of its own and is never treated as equivalent to the
+spoken language of the original version (for example `ja`). When the audio is
+not French, versions commonly carry French subtitles burned into the video;
+those are declared through `lang/subtitles` with the `embedded` tag. A version
+with French audio (including `fr-CA`) declares no embedded subtitles. Regional
+variants use BCP-47 codes such as `fr-CA`; unknown codes are returned unchanged.
+Source version codes that differ only by variant, such as `vf1` and `vf2`, both
+map to `fr` and remain distinguishable only by the player name.
+
+Embedded subtitles are not tracks: they must never be added to `subtitles[]`,
+which stays reserved for downloadable WebVTT tracks with a `link`. An embedded
+subtitle has no activatable track and therefore cannot be disabled or
+translated; the frontend exposes a separate version selector instead. At entry
+level, `lang/audio` and `lang/subtitles` remain display labels, not player
+codes, and are independent of these player fields.
 
 A player supplies either `streams` for direct video or a `{ resolver, target }`
 descriptor resolved by the backend. Distinct providers remain separate players;

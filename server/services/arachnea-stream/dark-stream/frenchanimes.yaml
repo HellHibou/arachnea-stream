@@ -638,6 +638,14 @@ queries:
           - type: regex_find_all
             pattern: 'Version:\s*</div>\s*<div class="mov-desc">\s*<span[^>]*>([^<]+)'
             format: "{1}"
+          # One page is either VOSTFR or FRENCH, never both. Keep the raw code in
+          # a request-scoped variable so every extracted player can derive its
+          # audio and embedded-subtitle languages from it.
+          - type: extract_variables
+            pattern: '(VOSTFR|FRENCH|VF)'
+            name: '@frenchanimes_entry_lang'
+            value: '{1}'
+            on_duplicate: replace
       - name: duration
         type: string
         actions:
@@ -666,6 +674,39 @@ queries:
             actions:
               - type: format_text
                 argument: "Episode {}"
+          - name: players > lang
+            type: string[]
+            actions:
+              - type: format_text
+                argument: '{@frenchanimes_entry_lang}'
+              - type: replace_variables
+              - type: regex_find_all
+                pattern: '^(VOSTFR|FRENCH|VF)$'
+                format: '{1}'
+              - type: map
+                argument:
+                  VOSTFR: original
+                  FRENCH: fr
+                  VF: fr
+                default: '{}'
+          - name: players > lang/subtitles
+            type: string[]
+            actions:
+              - type: format_text
+                argument: '{@frenchanimes_entry_lang}'
+              - type: replace_variables
+              - type: regex_find_all
+                pattern: '^VOSTFR$'
+                format: fr
+          - name: players > lang/subtitles/source
+            type: string
+            actions:
+              - type: format_text
+                argument: '{@frenchanimes_entry_lang}'
+              - type: replace_variables
+              - type: regex_find_all
+                pattern: '^VOSTFR$'
+                format: embedded
           - name: players > resolver > kind
             type: string
             capture_group: 1

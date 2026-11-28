@@ -28,6 +28,7 @@ import {
 } from './video-js-media-renderer/chapters'
 import { installChapterMenuButton } from './video-js-media-renderer/chapterMenu'
 import { installDownloadMenu } from './video-js-media-renderer/downloadMenu'
+import { installServerMenu } from './video-js-media-renderer/serverMenu'
 import { installDashPeriodChapters, isDashSource } from './video-js-media-renderer/dash'
 import {
   isDurationAvailable, isLiveStream, syncDurationAvailabilityState, updateLiveProgressBar,
@@ -123,6 +124,8 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
   const playerStatus = createPlayerStatus()
   let refreshSubtitleTranslationMenu: (() => void) | null = null
   let refreshDownloadMenuLabel: (() => void) | undefined
+  let refreshServerMenu: (() => void) | null = null
+  let pendingSelectionPlayback: { time: number | null; wasPlaying: boolean } | null = null
   let disposeSubtitleTranslationMenu: (() => void) | null = null
   let evaluateSubtitleTranslation: ((player: VideoJsPlayer) => void) | null = null
   let ignoreNextPlayerStateEvent = false
@@ -137,7 +140,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       t('player.controls.fullscreen'), t('player.controls.exitFullscreen'),
       t('player.controls.mute'), t('player.controls.unmute'),
       t('player.controls.play'), t('player.controls.pause'),
-      t('player.downloadMenu.label'),
+      t('player.downloadMenu.label'), t('player.serverMenu.label'), t('player.serverMenu.name'),
     ],
     ([
       off, settings, , , playbackRateLabel,
@@ -161,6 +164,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       })
       refreshSubtitleTranslationMenu?.()
       refreshDownloadMenuLabel?.()
+      refreshServerMenu?.()
     },
     { immediate: true },
   )
@@ -335,6 +339,22 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       },
     })
   }
+  /**
+   * Captures the current timecode and playing state before a user-driven source change.
+   */
+  function captureSelectionPlayback(): void {
+    const player = activePlayer.value
+    if (!player) return
+
+    const currentTime = player.currentTime()
+    pendingSelectionPlayback = {
+      time: typeof currentTime === 'number' && Number.isFinite(currentTime) && currentTime > 0
+        ? currentTime
+        : null,
+      wasPlaying: typeof player.paused === 'function' && !player.paused(),
+    }
+  }
+
   /** Saves state, invalidates pending transitions and disposes the current player. */
   function destroyCurrentPlayer() {
     const player = activePlayer.value
@@ -345,6 +365,8 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
     disposeSubtitleTranslationMenu = null
     refreshSubtitleTranslationMenu = null
     refreshDownloadMenuLabel = undefined
+    refreshServerMenu = null
+    pendingSelectionPlayback = null
     subtitleTranslation.resetForPlayer()
     sources.reset()
     player?.dispose()
@@ -426,6 +448,15 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
             else playerStatus.clear('download')
           },
         )?.refreshLabel
+        refreshServerMenu = installServerMenu(
+          player,
+          () => props.serverPickerOptions ?? [],
+          () => props.activePlayerId ?? null,
+          (playerId) => {
+            captureSelectionPlayback()
+            emit('select-server', playerId)
+          },
+        )?.refresh ?? null
       }
       if (props.controls && typeof player.hotkeys === 'function') {
         player.hotkeys({
@@ -663,18 +694,59 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       emit('update:player-state', playerState)
 
       const currentTime = player.currentTime()
-      const preservePlayback = props.preservePlaybackOnSourceSwitch
-      const pendingTime = preservePlayback &&
-        typeof currentTime === 'number' && Number.isFinite(currentTime) && currentTime > 0
-        ? currentTime
+      const selectionPlayback = pendingSelectionPlayback
+      const preservePlayback = props.preservePlaybackOnSourceSwitch || Boolean(selectionPlayback)
+      const pendingTime = preservePlayback
+        ? selectionPlayback?.time ?? (typeof currentTime === 'number' && Number.isFinite(currentTime) && currentTime > 0
+          ? currentTime
+          : null)
         : null
       const pendingAutoplay = preservePlayback &&
-        (resumeAfterVariantFailure || (typeof player.paused === 'function' && !player.paused()))
+        (resumeAfterVariantFailure || Boolean(selectionPlayback?.wasPlaying) ||
+          (typeof player.paused === 'function' && !player.paused()))
       resumeAfterVariantFailure = false
 
       void sources.applySource(player, nextSource, {
         playerState, switchTime: pendingTime, switchAutoplay: pendingAutoplay,
+      }).finally(() => {
+        if (activePlayer.value === player && pendingSelectionPlayback === selectionPlayback) {
+          pendingSelectionPlayback = null
+        }
       })
+
+      if (selectionPlayback) {
+        const restoreSelectionPlayback = () => {
+          if (activePlayer.value !== player) return
+          const time = player.currentTime()
+          if (
+            selectionPlayback.time !== null &&
+            (typeof time !== 'number' || time < selectionPlayback.time - 0.5)
+          ) {
+            try {
+              player.currentTime(selectionPlayback.time)
+            } catch {
+              // The media element may reject a seek before its metadata is ready.
+            }
+          }
+          if (selectionPlayback.wasPlaying && typeof player.paused === 'function' && player.paused()) {
+            const playRequest = player.play()
+            if (playRequest) void playRequest.catch(() => {})
+          }
+          if (typeof player.paused === 'function' && !player.paused()) {
+            detachServerPlaybackRestore()
+          }
+        }
+        const detachServerPlaybackRestore = () => {
+          player.off('loadedmetadata', restoreSelectionPlayback)
+          player.off('canplay', restoreSelectionPlayback)
+          player.off('playing', restoreSelectionPlayback)
+          player.off('dispose', detachServerPlaybackRestore)
+        }
+        player.on('loadedmetadata', restoreSelectionPlayback)
+        player.on('canplay', restoreSelectionPlayback)
+        player.on('playing', restoreSelectionPlayback)
+        player.on('dispose', detachServerPlaybackRestore)
+      }
     },
   )
 
@@ -697,6 +769,12 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
     variantMenus?.refresh()
     if (activePlayer.value) emitCurrentPlayerState(activePlayer.value)
   }, { flush: 'post' })
+
+  watch(
+    () => [props.serverPickerOptions, props.activePlayerId] as const,
+    () => refreshServerMenu?.(),
+    { flush: 'post' },
+  )
 
   watch(
     [
@@ -817,6 +895,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
 
   return {
     setPlaybackPaused,
+    captureSelectionPlayback,
     isPosterOverlayVisible: ui.isPosterOverlayVisible,
     shouldRenderPosterOverlay: ui.shouldRenderPosterOverlay,
     isVideoInitialLoading: ui.isVideoInitialLoading,

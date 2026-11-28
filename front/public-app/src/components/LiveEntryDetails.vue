@@ -19,6 +19,7 @@ import type { EntryDetails as EntryDetailsModel, EntryPlayableItem, EntryPlayer 
 import type { LiveSelectionTarget, MediaItem, ThumbnailImageFit } from '@/types/media'
 import { MSG_LIVE_TV, MSG_LIVE, MSG_LIVE_PLAYING } from '@/i18n/index.ts';
 import { resolveImageUrl } from '@/composables/media/useFailedImageUrls'
+import { buildServerPickerOptions } from '@/composables/entry-details/entryPlayerSelection'
 
 /**
   * Props accepted by the live details page.
@@ -283,10 +284,8 @@ const heroBackgroundLandscapeUrl = computed(() =>
   selectedLiveItem.value?.imageLandscapeUrl ?? selectedLiveItem.value?.imageUrl ?? null,
 )
 
-/**
- * Whether a player selector should be shown.
- */
-const showPlayerSelector = computed(() => selectedLivePlayers.value.length > 1)
+/** Server rows offered by the in-player server picker for live players. */
+const liveServerPickerOptions = computed(() => buildServerPickerOptions(selectedLivePlayers.value))
 
 /**
  * Resolves the currently selected live player into one media source consumable by the shared shell.
@@ -553,12 +552,8 @@ void loadLiveItems()
     :media-open-url="resolvedLiveMediaOpenUrl"
     :is-media-player-loading="combinedMediaPlayerLoading"
     :media-player-error-message="combinedMediaPlayerErrorMessage"
-    :show-player-controls="showPlayerSelector"
-    :show-language-selector="false"
-    :show-player-selector="showPlayerSelector"
-    :available-languages="[]"
-    :active-language-key="null"
-    :filtered-players="selectedLivePlayers"
+    :show-player-controls="liveServerPickerOptions.length > 1"
+    :server-picker-options="liveServerPickerOptions"
     :active-player-id="activePlayerId"
     :media-poster-url="mediaPosterUrl"
     :trailer-poster-url="null"
@@ -584,7 +579,7 @@ void loadLiveItems()
      :casting-text="null"
      :director-text="null"
      :score="null"
-    @update:active-player-id="handleActivePlayerIdUpdate"
+    @select-server="handleActivePlayerIdUpdate"
   >
     <EntryDetailsCatalogSection
       :group-items="[]"

@@ -14,7 +14,7 @@ interface EntryEpisodeNavigationOptions {
   webUrl: Ref<string | null>
   data: Pick<ReturnType<typeof entryDetailsData>, 'details' | 'selectedSeasonId' | 'loadSeasonEpisodeIntoVisibleState' | 'handleSeasonSelect'>
   selection: Pick<ReturnType<typeof entryEpisodeSelection>, 'selectedEpisodeId' | 'hasPreviousEpisode' | 'hasNextEpisode' | 'selectEpisodeById' | 'handleEpisodeSelect' | 'handleEpisodeStep' | 'resetSelectedEpisode'>
-  player: Pick<ReturnType<typeof entryVideoPlayer>, 'mediaSource' | 'mediaPlayerErrorMessage' | 'activateMediaPlayer' | 'handleTrailerToggle' | 'activeLanguageKey' | 'activePlayerId'>
+  player: Pick<ReturnType<typeof entryVideoPlayer>, 'mediaSource' | 'mediaPlayerErrorMessage' | 'activateMediaPlayer' | 'handleTrailerToggle' | 'selectServer'>
   bookmark: Pick<EntryBookmarkController, 'isBookmarked' | 'latestPlaybackTime' | 'resetPlayback' | 'resetEntry' | 'saveSeasonSelection'>
   parameters: Parameters
   saveCurrentBookmark: (playbackTime?: number | null) => void
@@ -31,7 +31,7 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
     handleSeasonSelect: handleDataSeasonSelect } = options.data
   const { selectedEpisodeId, hasPreviousEpisode, hasNextEpisode: hasNextEpisodeInSeason, selectEpisodeById,
     handleEpisodeSelect, handleEpisodeStep, resetSelectedEpisode } = options.selection
-  const { mediaSource, mediaPlayerErrorMessage, activateMediaPlayer, handleTrailerToggle, activeLanguageKey, activePlayerId } = options.player
+  const { mediaSource, mediaPlayerErrorMessage, activateMediaPlayer, handleTrailerToggle, selectServer } = options.player
   const { isBookmarked, latestPlaybackTime } = bookmark
 
   /** Whether the integrated player is currently playing media. */
@@ -355,23 +355,13 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
   }
 
   /**
-   * Stores the selected language and cancels any pending automatic episode transition.
+   * Activates a server requested from the player control bar and cancels pending transitions.
    *
-   * @param value Language key selected in the integrated player.
+   * @param playerId Identifier of the server selected in the in-player picker.
    */
-  function handleActiveLanguageKeyUpdate(value: string | null) {
+  function handleServerSelection(playerId: string) {
     cancelPendingEpisodeNavigation()
-    activeLanguageKey.value = value
-  }
-
-  /**
-   * Stores the selected player and cancels any pending automatic episode transition.
-   *
-   * @param value Player identifier selected in the integrated player.
-   */
-  function handleActivePlayerIdUpdate(value: string | null) {
-    cancelPendingEpisodeNavigation()
-    activePlayerId.value = value
+    selectServer(playerId)
   }
 
   /**
@@ -469,7 +459,7 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
   return {
     pendingEpisodeAutoplay, shouldKeepMediaSurfaceMounted, hasNextEpisode,
     handleSeasonSelect, handlePlayerEpisodeSelect, handlePlayerEpisodeStep, handlePlayerControlStep,
-    handlePlayerTrailerToggle, handleActiveLanguageKeyUpdate, handleActivePlayerIdUpdate,
+    handlePlayerTrailerToggle, handleServerSelection,
     handleEpisodeAutoplayPreferenceUpdate, handleMediaPlaybackStarted, handleMediaPlaybackProgressUpdate,
     handleMediaPlaybackEnded,
   }

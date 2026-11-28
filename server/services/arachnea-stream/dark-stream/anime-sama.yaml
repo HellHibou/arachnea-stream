@@ -1112,6 +1112,9 @@ queries:
         selector: 'div.ct-langues > a.ct-langue'
         select: all
         entries:
+          # Version codes are normalized to the shared language catalog. VO is
+          # kept distinct from any actual Japanese audio, and every non-French
+          # audio carries French subtitles burned into the video.
           - name: lang
             type: string[]
             actions:
@@ -1122,8 +1125,37 @@ queries:
                 format: '{1}'
               - type: map
                 argument:
-                  fr: vf
+                  fr: fr
+                  vostfr: original
+                  vf: fr
+                  vf1: fr
+                  vf2: fr
+                  vqc: fr-CA
+                  va: en
+                  vj: ja
+                  var: ar
+                  vkr: ko
+                  vcn: zh
                 default: '{}'
+          # Only versions whose audio is not French carry burned-in French
+          # subtitles. Filter the language codes first so French versions emit
+          # no value at all: `map` with an absent default would keep the raw code.
+          - name: lang/subtitles
+            type: string[]
+            actions:
+              - type: get_attribut
+                argument: href
+              - type: regex_find_all
+                pattern: '/(vostfr|var|vkr|vcn|vj|va)/?$'
+                format: fr
+          - name: lang/subtitles/source
+            type: string
+            actions:
+              - type: get_attribut
+                argument: href
+              - type: regex_find_all
+                pattern: '/(vostfr|var|vkr|vcn|vj|va)/?$'
+                format: embedded
           - name: link
             type: string
             actions: *actions_get_href_resolve
@@ -1147,6 +1179,10 @@ queries:
         copy_item_fields:
           - source: lang
             target: lang
+          - source: lang/subtitles
+            target: lang/subtitles
+          - source: lang/subtitles/source
+            target: lang/subtitles/source
       - type: fetch_regex_items_from_items
         source: player-ids
         request_field: id
@@ -1174,6 +1210,10 @@ queries:
         copy_item_fields:
           - source: lang
             target: lang
+          - source: lang/subtitles
+            target: lang/subtitles
+          - source: lang/subtitles/source
+            target: lang/subtitles/source
       - type: remove_fields
         fields:
           - raw-html

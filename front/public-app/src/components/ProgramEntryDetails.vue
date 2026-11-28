@@ -134,9 +134,7 @@ const player = entryVideoPlayer({
   useTrailerAsBackground: toRef(props, 'useTrailerAsBackground'),
 })
 const {
-  activeLanguageKey,
-  availableLanguages,
-  filteredPlayers,
+  serverPickerOptions,
   activePlayerId,
   mediaSource,
   mediaOpenUrl,
@@ -148,11 +146,7 @@ const {
   showMediaPlayer,
   showTrailerAction,
   trailerActionLabel,
-  showLanguageSelector,
-  showPlayerSelector,
   showPlayerControls,
-  rememberCurrentLanguage,
-  rememberCurrentPlayer,
   handleMediaSourceError,
 } = player
 
@@ -203,7 +197,7 @@ const navigation = useEntryEpisodeNavigation({
 const {
   pendingEpisodeAutoplay, shouldKeepMediaSurfaceMounted, hasNextEpisode,
   handleSeasonSelect, handlePlayerEpisodeSelect, handlePlayerEpisodeStep, handlePlayerControlStep,
-  handlePlayerTrailerToggle, handleActiveLanguageKeyUpdate, handleActivePlayerIdUpdate,
+  handlePlayerTrailerToggle, handleServerSelection,
   handleEpisodeAutoplayPreferenceUpdate, handleMediaPlaybackStarted, handleMediaPlaybackEnded,
 } = navigation
 
@@ -298,11 +292,7 @@ const {
     :is-media-player-loading="isMediaPlayerLoading"
     :media-player-error-message="mediaPlayerErrorMessage"
     :show-player-controls="showPlayerControls"
-    :show-language-selector="showLanguageSelector"
-    :show-player-selector="showPlayerSelector"
-    :available-languages="availableLanguages"
-    :active-language-key="activeLanguageKey"
-    :filtered-players="filteredPlayers"
+    :server-picker-options="serverPickerOptions"
     :active-player-id="activePlayerId"
     :media-poster-url="mediaPosterUrl"
     :trailer-poster-url="trailerPosterUrl"
@@ -331,10 +321,7 @@ const {
     @step-playable="handlePlayerEpisodeStep"
     @step-playable-autoplay="handlePlayerControlStep"
     @toggle-bookmark="handleBookmarkToggle"
-    @update:active-language-key="handleActiveLanguageKeyUpdate"
-    @remember-current-language="rememberCurrentLanguage"
-    @update:active-player-id="handleActivePlayerIdUpdate"
-    @remember-current-player="rememberCurrentPlayer"
+    @select-server="handleServerSelection"
     @update:playback-progress="handlePlaybackProgress"
     @update:is-autoplay-enabled="handleEpisodeAutoplayPreferenceUpdate"
     @playback-started="handleMediaPlaybackStarted"

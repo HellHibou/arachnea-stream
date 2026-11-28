@@ -10,8 +10,8 @@ import { useServiceMetadata } from '@/composables/useServiceMetadata'
 import { APP_TITLE } from '@/constants'
 import { useI18n } from '@/i18n'
 
-import type { EntryChannel, EntryPlayer } from '@/types/entry'
-import type { EntryPlayerLanguageOption } from '@/composables/entry-details/entryVideoPlayer'
+import type { EntryChannel } from '@/types/entry'
+import type { EntryPlayerServerOption } from '@/composables/entry-details/entryVideoPlayer'
 import type { ResolvedPlayerMediaSource } from '@/services/players'
 import type { MediaItem, ThumbnailImageFit } from '@/types/media'
 
@@ -101,16 +101,8 @@ import type { MediaItem, ThumbnailImageFit } from '@/types/media'
     mediaPlayerErrorMessage: string | null
     /** Whether to show player controls. */
     showPlayerControls: boolean
-    /** Whether to show the language selector. */
-    showLanguageSelector: boolean
-    /** Whether to show the player selector. */
-    showPlayerSelector: boolean
-    /** Available language options for the player. */
-    availableLanguages: EntryPlayerLanguageOption[]
-    /** Currently active language key. */
-    activeLanguageKey: string | null
-    /** Filtered list of available players. */
-    filteredPlayers: EntryPlayer[]
+    /** Server rows offered by the in-player picker. @default [] */
+    serverPickerOptions?: EntryPlayerServerOption[]
     /** Currently active player ID. */
     activePlayerId: string | null
     /** URL of the media poster image. */
@@ -180,6 +172,7 @@ const props = withDefaults(defineProps<Props>(), {
    nextPlayableItem: null,
    showBookmarkAction: true,
    isBookmarked: false,
+   serverPickerOptions: () => [],
    showAutoplayToggle: false,
    isAutoplayEnabled: false,
    isFullWidthContent: false,
@@ -265,14 +258,8 @@ const emit = defineEmits<{
   'toggle-bookmark': []
   /** Emitted when the trailer toggle is clicked. */
   'toggle-trailer': []
-  /** Emitted when the active language key changes. */
-  'update:active-language-key': [value: string | null]
-  /** Emitted to remember the current language selection. */
-  'remember-current-language': []
-  /** Emitted when the active player ID changes. */
-  'update:active-player-id': [value: string | null]
-  /** Emitted to remember the current player selection. */
-  'remember-current-player': []
+  /** Emitted when a server is chosen from the in-player picker. */
+  'select-server': [playerId: string]
   /** Emitted when playback progress updates. */
   'update:playback-progress': [value: number | null, duration: number | null, immediate?: boolean]
   /** Emitted when autoplay enabled state changes. */
@@ -370,11 +357,7 @@ const emit = defineEmits<{
               :is-media-player-loading="props.isMediaPlayerLoading"
               :media-player-error-message="props.mediaPlayerErrorMessage"
               :show-player-controls="props.showPlayerControls"
-              :show-language-selector="props.showLanguageSelector"
-              :show-player-selector="props.showPlayerSelector"
-              :available-languages="props.availableLanguages"
-              :active-language-key="props.activeLanguageKey"
-              :filtered-players="props.filteredPlayers"
+              :server-picker-options="props.serverPickerOptions"
               :active-player-id="props.activePlayerId"
               :media-poster-url="props.mediaPosterUrl"
               :trailer-poster-url="props.trailerPosterUrl"
@@ -389,10 +372,7 @@ const emit = defineEmits<{
               @step-playable="emit('step-playable', $event)"
               @step-playable-autoplay="emit('step-playable-autoplay', $event)"
               @toggle-bookmark="emit('toggle-bookmark')"
-              @update:active-language-key="emit('update:active-language-key', $event)"
-              @remember-current-language="emit('remember-current-language')"
-              @update:active-player-id="emit('update:active-player-id', $event)"
-              @remember-current-player="emit('remember-current-player')"
+              @select-server="emit('select-server', $event)"
               @update:playback-progress="(value: number | null, duration: number | null, immediate?: boolean) => emit('update:playback-progress', value, duration, immediate)"
               @update:is-autoplay-enabled="emit('update:is-autoplay-enabled', $event)"
               @playback-started="emit('playback-started', $event)"

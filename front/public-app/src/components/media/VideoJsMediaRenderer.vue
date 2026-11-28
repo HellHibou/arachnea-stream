@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAttrs, useTemplateRef, computed } from 'vue'
+import { useAttrs, useTemplateRef, computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import {
   useVideoJsMediaRenderer,
@@ -8,6 +8,7 @@ import {
 } from '@/composables/video/useVideoJsMediaRenderer'
 import { markImageUrlFailed, resolveImageUrl } from '@/composables/media/useFailedImageUrls'
 import { useI18n } from '@/i18n'
+import type { EntryPlayerServerLanguage } from '@/composables/entry-details/entryVideoPlayer'
 
 import MediaCardDetailsContent from '@/components/media-card/MediaCardDetailsContent.vue'
 
@@ -51,6 +52,8 @@ const props = withDefaults(defineProps<VideoJsMediaRendererProps & {
   serviceTitle: null,
   showCinemaToggle: false,
   isCinemaMode: false,
+  serverPickerOptions: () => [],
+  activePlayerId: null,
 })
 
 const emit = defineEmits<VideoJsMediaRendererEmits>()
@@ -90,6 +93,8 @@ const {
   /** Cancels the request and removes the translated track. */
   resetSubtitleTranslation,
   setPlaybackPaused,
+  /** Captures timecode and playback intent before a user-driven source change. */
+  captureSelectionPlayback,
   /** Dismisses the current translation failure without changing tracks. */
   dismissSubtitleTranslationFailure,
 } = useVideoJsMediaRenderer({
@@ -101,6 +106,7 @@ const {
 
 defineExpose({
   setPlaybackPaused,
+  captureSelectionPlayback,
   requestSubtitleTranslation,
   cancelSubtitleTranslation,
   resetSubtitleTranslation,
@@ -110,6 +116,49 @@ defineExpose({
   subtitleTranslationLanguage,
   isSubtitleTranslationLoading,
 })
+
+/** No language available for one paused server picker column. */
+const NO_SERVER_LANGUAGE = '—'
+/** Template reference of the paused server picker container. */
+const pausedServerMenu = useTemplateRef<HTMLElement>('pausedServerMenu')
+/** Whether the paused server list is expanded. */
+const isPausedServerMenuOpen = ref(false)
+/** Listeners owned by the paused server picker. */
+const pausedServerListeners = new AbortController()
+
+/** Whether the floating server picker should exist for the current entry. */
+const shouldShowPausedServerPicker = computed(() =>
+  (props.serverPickerOptions?.length ?? 0) > 1,
+)
+
+watch(shouldShowPausedServerPicker, (visible) => {
+  if (!visible) isPausedServerMenuOpen.value = false
+})
+
+document.addEventListener('pointerdown', (event) => {
+  if (!pausedServerMenu.value?.contains(event.target as Node)) {
+    isPausedServerMenuOpen.value = false
+  }
+}, { signal: pausedServerListeners.signal })
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') isPausedServerMenuOpen.value = false
+}, { signal: pausedServerListeners.signal })
+onBeforeUnmount(() => pausedServerListeners.abort())
+
+/**
+ * Formats one compact flag/code language value of the paused server picker.
+ * @param language Language metadata prepared by the selection controller.
+ * @returns Flag with its two-letter code, or the code alone.
+ */
+function formatServerLanguageValue(language: EntryPlayerServerLanguage): string {
+  return language.flag ? `${language.flag} ${language.code}` : language.code
+}
+
+/** @param playerId Identifier of the server selected from the paused overlay. */
+function selectPausedServer(playerId: string) {
+  isPausedServerMenuOpen.value = false
+  emit('select-server', playerId)
+}
 
 /** Whether the big play button should be suppressed. */
 const isBigPlayButtonSuppressed = computed(() =>
@@ -283,6 +332,68 @@ const previewedNavigationImageUrl = computed(() => {
         />
       </div>
     </div>
+
+    <div
+      v-if="shouldShowPausedServerPicker"
+      ref="pausedServerMenu"
+      class="videojs-media-paused-server"
+    >
+      <div class="videojs-media-paused-server__actions">
+        <button
+          type="button"
+          class="videojs-media-paused-server__toggle"
+          :title="t('player.serverMenu.label')"
+          :aria-label="t('player.serverMenu.label')"
+          :aria-expanded="isPausedServerMenuOpen"
+          @click="isPausedServerMenuOpen = !isPausedServerMenuOpen"
+        >
+          <span class="mdi mdi-server" aria-hidden="true" />
+        </button>
+
+        <button
+          v-if="props.showCinemaToggle"
+          type="button"
+          class="videojs-media-paused-server__toggle"
+          :title="t(props.isCinemaMode ? 'player.controls.exitCinema' : 'player.controls.cinema')"
+          :aria-label="t(props.isCinemaMode ? 'player.controls.exitCinema' : 'player.controls.cinema')"
+          :aria-pressed="props.isCinemaMode"
+          @click="emit('update:is-cinema-mode', !props.isCinemaMode)"
+        >
+          <span
+            class="mdi"
+            :class="props.isCinemaMode ? 'mdi-arrow-collapse-horizontal' : 'mdi-arrow-expand-horizontal'"
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+
+      <div
+        v-if="isPausedServerMenuOpen"
+        class="videojs-media-paused-server__menu"
+        role="menu"
+        :aria-label="t('player.serverMenu.label')"
+      >
+        <div class="videojs-media-paused-server__header" aria-hidden="true">
+          <span>{{ t('player.serverMenu.name') }}</span>
+          <span>🎧</span>
+          <span>⌨</span>
+        </div>
+
+        <button
+          v-for="option in props.serverPickerOptions"
+          :key="option.id"
+          type="button"
+          class="videojs-media-paused-server__item"
+          role="menuitemradio"
+          :aria-checked="option.id === props.activePlayerId"
+          @click="selectPausedServer(option.id)"
+        >
+          <span class="videojs-media-paused-server__name">{{ option.label }}</span>
+          <span>{{ formatServerLanguageValue(option.audio) }}</span>
+          <span>{{ option.subtitles.length ? option.subtitles.map(formatServerLanguageValue).join(' · ') : NO_SERVER_LANGUAGE }}</span>
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -291,3 +402,5 @@ const previewedNavigationImageUrl = computed(() => {
 <style scoped src="./video-js/menus.css"></style>
 <style scoped src="./video-js/chapters.css"></style>
 <style scoped src="./video-js/navigation-preview.css"></style>
+<style scoped src="./video-js/pausedServer.css"></style>
+<style src="./video-js/pausedServerVisibility.css"></style>

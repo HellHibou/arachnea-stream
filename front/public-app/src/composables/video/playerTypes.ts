@@ -1,7 +1,6 @@
 import type { MediaItem } from '@/types/media'
 import type { VideoJsMediaDimensions } from '@/composables/video/useVideoJsMediaRenderer'
-import type { EntryPlayer } from '@/types/entry'
-import type { EntryPlayerLanguageOption } from '@/composables/entry-details/entryVideoPlayer'
+import type { EntryPlayerServerOption } from '@/composables/entry-details/entryVideoPlayer'
 import type { ResolvedPlayerMediaSource } from '@/services/players'
 
 /** Referrer policy options for iframe elements. */
@@ -152,35 +151,15 @@ export interface VideoPlayerProps {
    */
   mediaPlayerErrorMessage?: string | null
   /**
-   * Indicates whether selectors should be shown below the entry details media surface.
+   * Indicates whether the server picker controls should be shown below the entry details media surface.
    * @default false
    */
   showPlayerControls?: boolean
   /**
-   * Indicates whether the language selector should be rendered.
-   * @default false
-   */
-  showLanguageSelector?: boolean
-  /**
-   * Indicates whether the player selector should be rendered.
-   * @default false
-   */
-  showPlayerSelector?: boolean
-  /**
-   * Language options rendered by the entry details player selector.
+   * Server rows offered by the in-player server picker.
    * @default []
    */
-  availableLanguages: EntryPlayerLanguageOption[]
-  /**
-   * Active language key selected in the entry details player.
-   * @default null
-   */
-  activeLanguageKey?: string | null
-  /**
-   * Player options rendered by the entry details player selector.
-   * @default []
-   */
-  filteredPlayers: EntryPlayer[]
+  serverPickerOptions?: EntryPlayerServerOption[]
   /**
    * Active player identifier selected in the entry details player.
    * @default null
@@ -241,14 +220,8 @@ export interface VideoPlayerProps {
  * Emits accepted by the video player composable.
  */
 export interface VideoPlayerEmits {
-  /** Emitted when the active language key changes. */
-  (evt: 'update:active-language-key', value: string | null): void
-  /** Emitted when the current language should be remembered for future use. */
-  (evt: 'remember-current-language'): void
-  /** Emitted when the active player identifier changes. */
-  (evt: 'update:active-player-id', value: string | null): void
-  /** Emitted when the current player should be remembered for future use. */
-  (evt: 'remember-current-player'): void
+  /** Emitted when a server is selected from the in-player picker. */
+  (evt: 'select-server', playerId: string): void
   /** Emitted when playback progress updates. */
   (evt: 'update:playback-progress', value: number | null, duration: number | null, immediate?: boolean): void
   /** Emitted when the episode autoplay enabled state changes. */
@@ -262,7 +235,7 @@ export interface VideoPlayerEmits {
 }
 
 /** Public component props before array defaults are applied by VideoPlayer.vue. */
-export interface VideoPlayerComponentProps extends Omit<VideoPlayerProps, 'availableLanguages' | 'filteredPlayers'> {
+export interface VideoPlayerComponentProps extends Omit<VideoPlayerProps, 'serverPickerOptions'> {
   /** Shows the entry page cinema layout toggle. @default false */
   showCinemaToggle?: boolean
   /** Whether the entry page currently uses the cinema layout. @default false */
@@ -272,15 +245,10 @@ export interface VideoPlayerComponentProps extends Omit<VideoPlayerProps, 'avail
   /** Optional volume override for the native renderer, from 0 to 1. */
   volume?: number
   /**
-   * Language options rendered by the entry details player selector.
+   * Server rows offered by the in-player server picker.
    * @default []
    */
-  availableLanguages?: EntryPlayerLanguageOption[]
-  /**
-   * Player options rendered by the entry details player selector.
-   * @default []
-   */
-  filteredPlayers?: EntryPlayer[]
+  serverPickerOptions?: EntryPlayerServerOption[]
   /** Media item displayed when hovering the previous-video control. */
   previousVideoItem?: MediaItem | null
   /** Media item displayed when hovering the next-video control. */
@@ -293,14 +261,8 @@ export interface VideoPlayerComponentProps extends Omit<VideoPlayerProps, 'avail
 export interface VideoPlayerComponentEmits {
   /** Emitted when the entry page cinema layout is toggled. */
   'update:is-cinema-mode': [value: boolean]
-  /** Emitted when the active language key changes. */
-  'update:active-language-key': [value: string | null]
-  /** Emitted to remember the current language selection. */
-  'remember-current-language': []
-  /** Emitted when the active player ID changes. */
-  'update:active-player-id': [value: string | null]
-  /** Emitted to remember the current player selection. */
-  'remember-current-player': []
+  /** Emitted when a server is selected from the in-player picker. */
+  'select-server': [playerId: string]
   /** Emitted when playback progress updates. */
   'update:playback-progress': [value: number | null, duration: number | null, immediate?: boolean]
   /** Emitted when episode autoplay enabled state changes. */

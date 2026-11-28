@@ -347,7 +347,6 @@
     "nextVideo": "Next video",
     "language": "Language",
     "watch": "Watch",
-    "player": "Player",
     "sourceEntry": "Source entry",
     "sourceEntryNamed": "{source} entry",
     "channelEntry": "Open {channel} channel",
@@ -388,6 +387,10 @@
       "downloadingSubtitles": "Downloading subtitles…",
       "downloadFailed": "Could not download this file."
     },
+    "serverMenu": {
+      "label": "Servers",
+      "name": "Server"
+    },
     "controls": {
       "audioTrack": "Audio track",
       "subtitles": "Subtitles",
@@ -402,6 +405,7 @@
     },
     "subtitles": {
       "off": "Subtitles off",
+      "none": "None",
       "settings": "Subtitles settings",
       "offset": "Delay (s)",
       "offsetHint": "Positive: display subtitles later. Negative: display them earlier."

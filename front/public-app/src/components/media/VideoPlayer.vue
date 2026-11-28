@@ -38,11 +38,7 @@ const props = withDefaults(defineProps<VideoPlayerComponentProps>(), {
   isMediaPlayerLoading: false,
   mediaPlayerErrorMessage: null,
   showPlayerControls: false,
-  showLanguageSelector: false,
-  showPlayerSelector: false,
-  availableLanguages: () => [],
-  activeLanguageKey: null,
-  filteredPlayers: () => [],
+  serverPickerOptions: () => [],
   activePlayerId: null,
   initialPlaybackTime: null,
   mediaAutoplay: false,
@@ -66,6 +62,17 @@ const videoRenderer = useTemplateRef<InstanceType<typeof VideoJsMediaRenderer>>(
 /** @param paused Whether to pause or resume the native video renderer. */
 function setPlaybackPaused(paused: boolean) {
   videoRenderer.value?.setPlaybackPaused(paused)
+}
+
+/** Captures playback state before a selector-driven source replacement. */
+function captureSelectionPlayback() {
+  videoRenderer.value?.captureSelectionPlayback()
+}
+
+/** @param playerId Identifier of the server selected in the control bar. */
+function handleServerSelect(playerId: string) {
+  captureSelectionPlayback()
+  applyServerSelect(playerId)
 }
 
 defineExpose({ setPlaybackPaused })
@@ -109,11 +116,8 @@ const {
   activeVideoShowBigPlayButton,
   activeVideoClass,
   shouldShowDetailsPlayerPicker,
-  languageModel,
-  playerModel,
   handlePlayerStateUpdate,
-  handleLanguageChange,
-  handlePlayerChange,
+  handleServerSelect: applyServerSelect,
   handleActiveVideoPlaybackProgressUpdate,
   handleActiveVideoPlaybackStarted,
   handleActiveVideoPlaybackEnded,
@@ -233,8 +237,11 @@ const {
        :service-title="props.serviceTitle"
       :show-cinema-toggle="props.showCinemaToggle"
       :is-cinema-mode="props.isCinemaMode"
+      :server-picker-options="props.serverPickerOptions"
+      :active-player-id="props.activePlayerId"
       v-bind="standaloneRendererAttrs"
       @update:is-cinema-mode="emit('update:is-cinema-mode', $event)"
+      @select-server="handleServerSelect"
       @update:playback-progress="handleActiveVideoPlaybackProgressUpdate"
       @update:player-state="handlePlayerStateUpdate"
       @update:is-episode-autoplay-enabled="handleActiveVideoEpisodeAutoplayEnabledUpdate"
@@ -247,54 +254,6 @@ const {
 
     <div v-if="shouldShowDetailsPlayerPicker" class="entry-details__player-picker">
       <div class="entry-details__player-picker-row">
-        <div
-          v-if="props.showLanguageSelector"
-          class="entry-details__player-picker-group"
-        >
-          <label class="entry-details__player-picker-label" for="entry-player-language-select">
-            {{ t('entry.language') }}
-          </label>
-
-          <select
-            id="entry-player-language-select"
-            :value="languageModel"
-            class="entry-details__player-select"
-            @change="handleLanguageChange"
-          >
-            <option
-              v-for="language in props.availableLanguages"
-              :key="language.key"
-              :value="language.key"
-            >
-              {{ language.label }}
-            </option>
-          </select>
-        </div>
-
-        <div
-          v-if="props.showPlayerSelector"
-          class="entry-details__player-picker-group"
-        >
-          <label class="entry-details__player-picker-label" for="entry-player-select">
-            {{ t('entry.player') }}
-          </label>
-
-          <select
-            id="entry-player-select"
-            :value="playerModel"
-            class="entry-details__player-select"
-            @change="handlePlayerChange"
-          >
-            <option
-              v-for="player in props.filteredPlayers"
-              :key="player.id"
-              :value="player.id"
-            >
-              {{ player.label }}
-            </option>
-          </select>
-        </div>
-
         <div v-if="props.mediaOpenUrl && !shouldHideSourceVideoAction" class="entry-details__player-picker-group">
           <a
             :href="props.mediaOpenUrl"

@@ -538,10 +538,12 @@ All notable changes to the server workspace are recorded here.
 - Coflix (`dark-stream/coflix.yaml`): home categories and `get_category` scraped the retired JSON `wp-json/apiflix/v1/options` endpoints and returned no cards. They now scrape the HTML catalogue pages (`/movies/`, `/series/`, `/animes/`), parse the entry cards from the page markup, derive `media-type` from the category URL, and paginate through `derive_pagination`, restoring category browsing.
 - Migrated all affected video YAML and Rust resolvers to the single `stream.sources[]` contract without source IDs or legacy video payload adapters. Each variant owns its format, optional quality/language and DRM/HTTP context; storyboard, chapters and subtitles are shared. AnimeUltime and LN24 group fixed qualities in one player, and Odysee groups HLS/MP4. Existing resolver fixtures and source-check contracts follow the new shape.
 - M6 Play now allows 20 seconds instead of 5 for the optional login-page and JavaScript-bundle API-key lookup before using the bundled fallback key. The longer budget gives cold localized French-proxy discovery time to complete for the two `www.6play.fr` requests instead of forcing an early fallback; discovered keys still live 15 minutes, fallback keys one minute, and all other proxy search deadlines and replay rules are unchanged.
+- `players[].lang` now carries a shared language catalog code or `original` instead of source-specific version codes. Anime-Sama, Frenchanimes and Wiflix convert `vostfr` to `original`, French variants to `fr` (with `fr-CA` kept for `vqc`), and `va`/`vj`/`var`/`vkr`/`vcn` to `en`/`ja`/`ar`/`ko`/`zh`. Every non-French audio version also declares `lang/subtitles: [fr]` with `lang/subtitles/source: embedded` for subtitles burned into the video; French audio versions declare none. Unknown codes stay unchanged. No Rust action, resolver or facade change was needed, and `subtitles[]` remains reserved for downloadable WebVTT tracks. Deploy with the matching public frontend.
 
 
 #### Fixed
 
+- Anime-Sama French versions no longer advertise `vf` as an embedded-subtitle language. `map` with `default: null` cannot drop unmatched values because `serde_yaml` deserializes a YAML null as an absent `Option<YamlValue>`; the subtitle fields now filter version codes with `regex_find_all` before emitting `fr` / `embedded`, so French and unknown versions declare no embedded subtitles. Frenchanimes and Wiflix use the same filtering for consistency; audio codes are unaffected.
 - Restored macOS compilation for native session storage in Keychain.
 - M6 Play replay and live manifest proxy URLs now derive geographic routing hints from media area metadata when the caller supplies no countries. Replay manifest redirect resolution uses these hints too, restoring area-11 routing for direct `get_stream` calls and catalogue players without country hints while preserving explicit caller choices.
 - M6 Play replay chapters now include an outro from the clip's `tc_ending_credits` to `duration`, including when no chapter array is present. A zero `tc_ending_credits` returns an outro with both start and end set to zero.
@@ -725,6 +727,20 @@ All notable changes to the server workspace are recorded here.
 - Odysee video entry players now offer an HLS master playlist before the existing MP4 fallback, enabling the player quality selector to list available transcoded resolutions instead of exposing only the original file.
 - Odysee video entry players now expose chapters from description timestamps, with the next timestamp as each end and the video duration as the final end.
 - Odysee chapter titles no longer keep the dash that some descriptions put between the timestamp and the title: `0:00 - Intro` now yields the title `Intro` instead of `- Intro`, including when no space follows the dash or when an en/em dash is used. Lines without a separator keep their title unchanged.
+
+### <u>front-public</u>
+
+#### Added
+
+- The video player control bar now offers a server picker listing every server of the current entry in a three-column popup: server name, compact audio language (`🎧` header) and embedded-subtitle languages (`⌨` header), each shown as a flag with its two-letter code (`🌐 VO` for the original version, `—` when unknown or absent). Rows share the same grid columns so the values stay aligned even with multiple subtitles or a dash placeholder, and are ordered by audio language, then subtitle language, then server name. Selecting a row activates that server, aligns the audio/subtitle filters with its languages and keeps the current timecode and playing state across the source switch. The audio-language, subtitle and player selects below the player were removed along with their props, events, handlers, styles and unused translation key; only the "Source video" action remains there. Before the first playback starts (loading or paused with the large play overlay), the same picker is reachable from a floating bottom-right action bar (cinema layout toggle and server picker) that stays hidden once the player has started, including during seeking; the playback speed control now sits immediately left of the audio track control.
+
+#### Changed
+
+- The built-in player audio selector now groups servers by `players[].lang` as a localized catalog language or "Original version" instead of displaying raw codes such as `VOSTFR`, `VF` or `VA`; `vf1`/`vf2` share the `fr` group and `vqc` is distinguished by `fr-CA`. A new subtitle selector lists the embedded-subtitle languages of the selected audio group, with a "None" / "Aucun" option when a version without burned-in subtitles exists; both selectors remember their choice across episodes of one entry and reset on another entry. On entry or episode load, players are ranked by `videoPlayer.trackProfiles` audio preferences first and `videoPlayer.subtitleLanguagePriority` second, with `original` kept distinct from a spoken language, non-matching subtitles retained, backend order preserved when no audio preference matches, and a snapshot taken so later settings edits do not reorder active players. Explicit choices and remembered selections stay priority. The original version keeps its "Version originale" / "Original version" wording and now shows the neutral 🌐 globe flag, matching the flag shown for catalog languages. Embedded subtitles remain separate from Video.js track preferences and never appear in the native subtitle track menu.
+
+#### Fixed
+
+- Language flags in the interface language selector and the player audio/subtitle menus now render as flags on Windows Chromium browsers instead of regional-indicator letter codes such as `FR` or `US`. `country-flag-emoji-polyfill` injects the Twemoji Country Flags font only when the browser lacks native flag support, and the font is imported as a local Vite asset instead of being fetched from the package CDN, so it works offline and below any entrypoint root.
 
 ### <u>arachnea-scrapyfy</u>
 
@@ -972,6 +988,7 @@ All notable changes to the server workspace are recorded here.
 - Placed the proxy API-key creation button to the right of its name field on the same row.
 - The admin fallback interface language, native/English labels, flags and language metadata now resolve through the shared `front/shared/languages.json` catalog instead of literal `en`/`fr` code maps; the header selector displays the shared `<flag> <English name> - <native name>` format, and the unused bundled French dictionary entry was removed.
 - Metadata filters can now declare `value_format: "language"` in `front/admin-app/public/config.json` (validated by the config loader). The Stream `languages` filter uses it so its options and service-row tags display the shared `<flag> <English name> - <native name>` label; other filters keep their raw values, so country codes such as `fr` or `de` are not mistaken for languages. Language values in tags are joined with `, ` to keep the embedded ` - ` readable.
+- The interface language selector now displays flags instead of regional-indicator letter codes on Windows Chromium browsers. The `country-flag-emoji-polyfill` font is bundled as a local Vite asset and added to Vuetify's application font stack, with no CDN dependency.
 
 
 ### <u>front-public</u>
