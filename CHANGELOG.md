@@ -752,6 +752,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- Updated Vite to 6.4.6 and refreshed `shell-quote`, `source-map-js` and `fast-uri` to patched releases. Overrode the prebuilt Video.js theme's `postcss-inline-svg` dependency to version 6, removing vulnerable PostCSS 7 and `nth-check` 1 dependencies.
+
 - The server picker header row is now bold and uses the same `0.45rem 0.65rem` padding and `1.4em` line height as the server rows below it, instead of its former tighter top padding and default line box. The emoji columns keep a normal weight; only the text column is bold.
 - The Server and Download popup rows were noticeably shorter than the audio language menu rows. Their font size, font family and padding already matched, but being buttons they missed the `line-height: 1.4em` that Video.js applies to `<li>` menu items, leaving a 16px line box instead of 22.4px. Both now set that line height explicitly, so all three menus share the same row height.
 - The Download and Server popup rows now follow the audio language menu's styling: hover and keyboard focus use the solid primary background with rounded corners instead of a faint translucent one, keyboard focus shows the same focus ring, and the selected server row keeps the same transparent, rounded treatment so hover still wins over selection.
@@ -979,6 +981,8 @@ All notable changes to the server workspace are recorded here.
 - Added configurable per-service-group metadata filters and text search, plus an Options dialog for YAML-declared editable parameters. The dialog validates inputs, shows bilingual TF1 country labels, restores YAML defaults in a cancellable draft, and requests runtime reload after saving. Service logos now reflect saved constants and parameters.
 
 #### Fixed
+
+- Updated Vite to 6.4.6 to address development-server file access and bundled editor-launch security vulnerabilities.
 
 - Reload result messages and success confirmations for settings, administrator passwords, profile limits and service credentials can now be dismissed with a localized close button. Subsequent operations can display their results again.
 
@@ -1558,6 +1562,8 @@ All notable changes to the server workspace are recorded here.
 
 
 #### Fixed
+
+- Synchronized the makepng npm lockfile with the declared `sharp` 0.35.5 dependency and its patched native libraries, addressing the libvips, libheif and librsvg security advisories.
 
 - Corrected the LibreTranslate detection YAML to send the representative sample as a string `q`, as required by the provider API.
 

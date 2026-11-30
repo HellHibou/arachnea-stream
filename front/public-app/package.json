@@ -43,12 +43,15 @@
     "stylelint-config-standard": "^40.0.0",
     "stylelint-config-standard-vue": "^1.0.0",
     "typescript": "~5.9.3",
-    "vite": "^6.3.5",
+    "vite": "^6.4.6",
     "vue-tsc": "^3.2.5"
   },
   "overrides": {
     "videojs-contrib-dash": {
       "video.js": "$video.js"
+    },
+    "@videojs/themes": {
+      "postcss-inline-svg": "^6.0.0"
     }
   },
   "engines": {

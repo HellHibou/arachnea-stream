@@ -2,6 +2,11 @@
 
 The public application uses Vue 3, TypeScript, Vite and Video.js.
 
+The `@videojs/themes` dependency is used only for its prebuilt City CSS. Its
+`postcss-inline-svg` dependency is overridden to version 6 to avoid the obsolete
+PostCSS 7 and `nth-check` 1 dependency chain. Keep this override until the theme
+package updates or removes that dependency; theme sources are not rebuilt here.
+
 Video players consume the structured `streams[]` backend contract without
 legacy payload adapters. Shared metadata is read from the same parent as
 `streams`; the former `stream` wrapper is unsupported. A source has no ID and
