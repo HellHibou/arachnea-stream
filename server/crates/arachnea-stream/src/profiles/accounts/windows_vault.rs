@@ -1,10 +1,21 @@
 //! Windows Credential Manager storage, with secrets kept out of command lines.
 
 use anyhow::Result;
+use std::{mem::MaybeUninit, ptr::NonNull};
 use windows_sys::Win32::{
     Foundation::{GetLastError, ERROR_NOT_FOUND},
     Security::Credentials::*,
 };
+
+/// Owns a non-null CredReadW allocation until its credential data has been copied.
+struct Credential(NonNull<CREDENTIALW>);
+
+impl Drop for Credential {
+    fn drop(&mut self) {
+        // SAFETY: This guard owns the CredReadW allocation and frees it exactly once.
+        unsafe { CredFree(self.0.as_ptr().cast()) };
+    }
+}
 
 /// Encodes a credential target as a NUL-terminated UTF-16 string.
 fn wide(value: &str) -> Vec<u16> {
@@ -21,19 +32,27 @@ fn wide(value: &str) -> Vec<u16> {
 /// Returns an error if the entry cannot be read, has an invalid buffer, or is not UTF-8.
 pub(super) fn read(service: &str, account: &str) -> Result<String> {
     let target = wide(&format!("{service}/{account}"));
-    let mut credential = std::ptr::null_mut();
+    let mut credential = MaybeUninit::<*mut CREDENTIALW>::uninit();
     // SAFETY: The target is NUL terminated and credential is a writable output pointer.
     anyhow::ensure!(
-        unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) } != 0,
+        unsafe {
+            CredReadW(
+                target.as_ptr(),
+                CRED_TYPE_GENERIC,
+                0,
+                credential.as_mut_ptr(),
+            )
+        } != 0,
         "Credential Manager read failed"
     );
-    if credential.is_null() {
-        return Err(anyhow::anyhow!(
-            "Credential Manager returned a null credential"
-        ));
-    }
-    // SAFETY: CredReadW succeeded and the non-null credential is valid until CredFree.
-    let entry = unsafe { &*credential };
+    // SAFETY: CredReadW initializes the output pointer on success, checked above.
+    let credential = unsafe { credential.assume_init() };
+    let credential = Credential(
+        NonNull::new(credential)
+            .ok_or_else(|| anyhow::anyhow!("Credential Manager returned a null credential"))?,
+    );
+    // SAFETY: The successful read returned a non-null allocation owned by the live guard.
+    let entry = unsafe { credential.0.as_ref() };
     let bytes = if entry.CredentialBlobSize == 0 {
         Ok(Vec::new())
     } else if entry.CredentialBlob.is_null() {
@@ -47,8 +66,7 @@ pub(super) fn read(service: &str, account: &str) -> Result<String> {
         };
         Ok(blob.to_vec())
     };
-    // SAFETY: The allocation came from CredReadW and is no longer borrowed.
-    unsafe { CredFree(credential.cast()) };
+    drop(credential);
     Ok(String::from_utf8(bytes?)?)
 }
 
