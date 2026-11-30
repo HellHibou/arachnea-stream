@@ -741,6 +741,10 @@ All notable changes to the server workspace are recorded here.
 
 #### Changed
 
+- The server picker's compact code for the original version is now localized instead of always reading `VO`: French keeps `VO` (Version originale) while English shows `OV` (Original version), through the new `settings.playerTracks.originalAbbreviation` translation key.
+
+- Media card poster audio badges now show the language flag (for example `🇫🇷` for `fr`) instead of the raw language code. The `original` version uses the localized `settings.playerTracks.originalAbbreviation` (`VO`/`OV`) rather than its raw sentinel, and unknown codes are kept as the fallback and exposed as the badge tooltip. The language fact in the card preview popup (and the other surfaces sharing that details block) now uses the standard `<flag> <English name> - <native name>` format instead of the raw code, with the localized long `settings.playerTracks.original` label for the `original` version. Entry and live detail audio/subtitle metadata now use the same `formatLanguageDisplayLabel` helper, so those facts follow the same standard format and localized long `original` label.
+
 - All labels in the player menus (control bar popups, download/overflow menus and the server picker) now use `--text-shadow-primary` for legibility, selected or not, including on hover and keyboard focus; the server picker column header text, the app navigation sidebar and the profile menu text get the same shadow.
 - Every control bar popup menu, including the new overflow menu, now uses one shared 10px edge margin instead of the previous 8px (or 0px for the overflow menu). A single `CONTROL_BAR_MENU_EDGE_PADDING_PX` constant drives initial positioning and adaptive repositioning on resize and fullscreen changes.
 

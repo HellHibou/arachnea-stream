@@ -155,9 +155,9 @@ shared:
           format: "{1}"
         - type: map
           argument:
-            French: vf
-            VF: vf
-            VOSTFR: vostfr
+            French: fr
+            VF: fr
+            VOSTFR: original
 
   # Card used by the sidebar rails: the row anchor itself carries the URL.
   side_card: &side_card
@@ -813,9 +813,9 @@ queries:
               - type: get_text
               - type: map
                 argument:
-                  TrueFrench: vf
-                  French: vf
-                  VOSTFR: vostfr
+                  TrueFrench: fr
+                  French: fr
+                  VOSTFR: original
           - name: quality
             type: string
             select: first
@@ -905,10 +905,10 @@ queries:
           - type: get_text
           - type: map
             argument:
-              French: vf
-              TrueFrench: vf
-              VF: vf
-              VOSTFR: vostfr
+              French: fr
+              TrueFrench: fr
+              VF: fr
+              VOSTFR: original
       # Series pages have no Qualité row, while films do, so a fixed position
       # would read the duration as the quality on series. Both fields are read
       # from their own row label instead. `normalize_duration` converts the

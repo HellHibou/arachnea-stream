@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import type { CatalogItem } from '@/types/media'
 import { useI18n } from '@/i18n'
 import { formatPriceAccess } from '@/services/priceAccess'
+import { formatLanguageDisplayLabel } from '@/services/rustify/primitives/formatting'
 
 /**
  * Props accepted by the shared media card details content block.
@@ -75,7 +76,9 @@ const formattedRating = computed(() => {
 })
 
 /** Language label rendered as a labeled fact instead of the compact meta line. */
-const languageFact = computed(() => props.item.audioLabel)
+const languageFact = computed(() =>
+  props.item.audioLabel ? formatLanguageDisplayLabel(props.item.audioLabel) : null,
+)
 
 /** Media type label rendered as a labeled fact instead of the compact meta line. */
 const mediaTypeFact = computed(() => props.item.mediaTypeLabel)

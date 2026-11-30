@@ -94,7 +94,7 @@ function formatLanguageCodeLabel(code: string | null): string {
  */
 function formatServerLanguage(key: string): EntryPlayerServerLanguage {
   if (key === 'original') {
-    return { flag: originalVersionFlag, code: 'VO' }
+    return { flag: originalVersionFlag, code: t('settings.playerTracks.originalAbbreviation') }
   }
 
   const base = getBaseLanguageCode(normalizeLanguageCode(key))

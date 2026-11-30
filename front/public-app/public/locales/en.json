@@ -272,7 +272,8 @@
       "subtitles": "Subtitles",
       "subtitlesDisabled": "Disabled",
       "subtitlesAuto": "Automatic",
-      "original": "Original version"
+      "original": "Original version",
+      "originalAbbreviation": "OV"
     },
     "draft": {
       "loading": "Loading current preferences…",

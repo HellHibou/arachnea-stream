@@ -272,7 +272,8 @@
       "subtitles": "Sous-titres",
       "subtitlesDisabled": "Désactivés",
       "subtitlesAuto": "Automatiques",
-      "original": "Version originale"
+      "original": "Version originale",
+      "originalAbbreviation": "VO"
     },
     "draft": {
       "loading": "Chargement des préférences actuelles…",

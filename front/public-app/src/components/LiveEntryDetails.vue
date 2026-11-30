@@ -9,6 +9,7 @@ import {
   listLiveMediaItems,
   getStream,
 } from '@/services/rustify'
+import { formatLanguageDisplayLabel } from '@/services/rustify/primitives/formatting'
 import {
   resolveBackendStreamMediaSource,
   resolveIframeMediaSource,
@@ -251,7 +252,7 @@ const details = computed<EntryDetailsModel | null>(() => {
     expireLabel: liveItem.expireLabel,
     durationLabel: liveItem.durationLabel,
     seasonCountLabel: null,
-    audioLanguageLabel: liveItem.audioLabel,
+    audioLanguageLabel: liveItem.audioLabel ? formatLanguageDisplayLabel(liveItem.audioLabel) : null,
     subtitleLanguageLabel: null,
     contentAdvisorLabel: null,
     themeLabels: liveItem.themeLabels,

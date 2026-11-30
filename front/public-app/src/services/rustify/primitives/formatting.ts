@@ -1,4 +1,5 @@
 import { t, tm } from '@/i18n'
+import { formatLanguageLabel } from '@/services/languages'
 
 import type { JsonRecord } from '../types'
 import {
@@ -49,6 +50,23 @@ export function buildMetaLine(entry: JsonRecord, includeMediaType = true): strin
 }
 
 /**
+ * Formats one backend language code for detail display.
+ *
+ * Known catalog codes use the standard `<flag> <English name> - <native name>`
+ * format, while the `original` sentinel uses the localized long label.
+ *
+ * @param code Raw language code from the backend.
+ * @returns Display-ready language label, or the raw code when unknown.
+ */
+export function formatLanguageDisplayLabel(code: string): string {
+  if (code === 'original') {
+    return t('settings.playerTracks.original')
+  }
+
+  return formatLanguageLabel(code)
+}
+
+/**
  * Builds the displayable audio language label from the backend language-related fields.
  *
  * @param record Raw backend record.
@@ -58,7 +76,7 @@ export function buildAudioLanguageLabel(record: JsonRecord): string | null {
   const values = dedupeDisplayStrings([
     ...readStringList(record.language),
     ...readStringList(readPath(record, 'lang/audio')),
-  ])
+  ]).map(formatLanguageDisplayLabel)
 
   return values.length > 0 ? values.join(' • ') : null
 }
@@ -71,6 +89,7 @@ export function buildAudioLanguageLabel(record: JsonRecord): string | null {
  */
 export function buildSubtitleLanguageLabel(record: JsonRecord): string | null {
   const values = dedupeDisplayStrings(readStringList(readPath(record, 'lang/subtitles')))
+    .map(formatLanguageDisplayLabel)
 
   return values.length > 0 ? values.join(' • ') : null
 }

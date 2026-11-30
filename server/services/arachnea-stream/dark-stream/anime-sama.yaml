@@ -32,6 +32,24 @@ shared:
     - images/manga
     - images/webtoon
 
+  map_lang: &map_lang
+    type: map
+    default: "{}"
+    argument:
+      vf: fr
+      VF: fr
+      vostfr: original
+      VOSTFR: original
+      vkr: ko
+      VKR: ko
+      vcn: zh
+      VCN: zh
+      cn: zh
+      vj: ja
+      VJ: ja
+      jp: ja
+      JP: ja
+
   actions_catalog_total_pages_from_response: &actions_catalog_total_pages_from_response
     - type: get_response_body
     - type: regex_find_all
@@ -106,7 +124,11 @@ shared:
       selector: "span.as-drapeau > img"
       actions:
         - type: get_attribut
-          argument: title
+          argument: src
+        - type: regex_find_all
+          pattern: 'flag_([a-zA-Z]{2})\.png'
+          format: '{1}'
+        - *map_lang   
 
   entries_catalog_cards_with_other: &entries_catalog_cards_with_other
     - name: source
@@ -146,7 +168,11 @@ shared:
       selector: "span.as-drapeau > img"
       actions:
         - type: get_attribut
-          argument: title
+          argument: src
+        - type: regex_find_all
+          pattern: 'flag_([a-zA-Z]{2})\.png'
+          format: '{1}'
+        - *map_lang   
 
   # Home "release" cards (`as-carte-anime`): the same `as-carte` shell as the
   # catalogue cards, plus an `as-carte-info` line holding the season/episode and
@@ -183,7 +209,11 @@ shared:
       selector: "span.as-drapeau > img"
       actions:
         - type: get_attribut
-          argument: title
+          argument: src
+        - type: regex_find_all
+          pattern: 'flag_([a-zA-Z]{2})\.png'
+          format: '{1}'
+        - *map_lang   
     - name: link
       type: string
       select: first
@@ -509,7 +539,11 @@ queries:
               selector: "span.as-drapeau > img"
               actions:
                 - type: get_attribut
-                  argument: title
+                  argument: src
+                - type: regex_find_all
+                  pattern: 'flag_([a-zA-Z]{2})\.png'
+                  format: '{1}'
+                - *map_lang   
             - name: link
               type: string
               select: first
@@ -1116,27 +1150,16 @@ queries:
           # kept distinct from any actual Japanese audio, and every non-French
           # audio carries French subtitles burned into the video.
           - name: lang
+            selector: img
             type: string[]
             actions:
               - type: get_attribut
-                argument: href
+                argument: src
               - type: regex_find_all
-                pattern: '/([^/?#]+)/?$'
+                pattern: 'flag_([a-zA-Z]{2})\.png'
                 format: '{1}'
-              - type: map
-                argument:
-                  fr: fr
-                  vostfr: original
-                  vf: fr
-                  vf1: fr
-                  vf2: fr
-                  vqc: fr-CA
-                  va: en
-                  vj: ja
-                  var: ar
-                  vkr: ko
-                  vcn: zh
-                default: '{}'
+              - *map_lang              
+             
           # Only versions whose audio is not French carry burned-in French
           # subtitles. Filter the language codes first so French versions emit
           # no value at all: `map` with an absent default would keep the raw code.
@@ -1147,7 +1170,12 @@ queries:
                 argument: href
               - type: regex_find_all
                 pattern: '/(vostfr|var|vkr|vcn|vj|va)/?$'
-                format: fr
+                format: '{1}'
+              - type: map
+                default: "fr"
+                argument:
+                  vf:
+                  VF: 
           - name: lang/subtitles/source
             type: string
             actions:

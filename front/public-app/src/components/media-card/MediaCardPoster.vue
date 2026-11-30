@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import type { ThumbnailImageFit, ThumbnailOrientation } from '@/types/media'
 import { useI18n } from '@/i18n'
 import { formatPriceAccess } from '@/services/priceAccess'
+import { getLanguageFlag } from '@/services/languages'
 
 /**
  * Props accepted by the shared media poster component.
@@ -127,6 +128,14 @@ const priceLabel = computed(() =>
   formatPriceAccess(props.price, resolvedLanguage.value, t),
 )
 
+/** Audio badge shown on the poster: a language flag, the localized original-version abbreviation, or the raw code. */
+const audioBadge = computed(() => {
+  const label = props.audioLabel
+  if (!label) return null
+  if (label === 'original') return t('settings.playerTracks.originalAbbreviation')
+  return getLanguageFlag(label) ?? label
+})
+
 defineEmits<{
   /** Emitted when the poster image fails to load. */
   imageError: []
@@ -173,12 +182,12 @@ defineEmits<{
       </div>
 
       <div
-        v-if="serviceLogo || (showBadges && audioLabel)"
+        v-if="serviceLogo || (showBadges && audioBadge)"
         class="media-card__top-right-badges"
-        :class="{ 'media-card__top-right-badges--combined': serviceLogo && showBadges && audioLabel }"
+        :class="{ 'media-card__top-right-badges--combined': serviceLogo && showBadges && audioBadge }"
       >
-        <span v-if="showBadges && audioLabel" class="media-card__audio">
-          {{ audioLabel }}
+        <span v-if="showBadges && audioBadge" class="media-card__audio" :title="audioLabel ?? undefined">
+          {{ audioBadge }}
         </span>
 
         <span

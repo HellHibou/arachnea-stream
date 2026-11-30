@@ -96,8 +96,8 @@ shared:
           format: "{1}"
         - type: map
           argument:
-            "VOSTFR" : vostfr
-            "FRENCH" : "vf"
+            "VOSTFR" : original
+            "FRENCH" : "fr"
 
   entries_latest_added: &entries_latest_added
     - name: title
@@ -136,8 +136,8 @@ shared:
         - type: map
           default: "{}"
           argument:
-            "langue vostfr": vostfr
-            "langue vf": vf
+            "langue vostfr": original
+            "langue vf": fr
 
 # ############################################################################
 # Queries
@@ -415,7 +415,7 @@ queries:
                 type: string[]
                 actions:
                   - type: format_text
-                    argument: "vostfr"
+                    argument: "original"
   # ---------------------------------------------------------------
   # Category listing with pagination
   # ---------------------------------------------------------------
@@ -646,6 +646,12 @@ queries:
             name: '@frenchanimes_entry_lang'
             value: '{1}'
             on_duplicate: replace
+          - type: map
+            argument:
+              VOSTFR: original
+              FRENCH: fr
+              VF: fr
+
       - name: duration
         type: string
         actions:
@@ -686,8 +692,10 @@ queries:
               - type: map
                 argument:
                   VOSTFR: original
+                  vostfr: original
                   FRENCH: fr
                   VF: fr
+                  vf: fr
                 default: '{}'
           - name: players > lang/subtitles
             type: string[]

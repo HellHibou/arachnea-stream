@@ -32,16 +32,14 @@ shared:
     - video/show/serie
     - video/show/anime
 
-  actions_img_html_to_url: &actions_img_html_to_url
-    - type: regex_find_all
-      pattern: 'src="(?:https?:)?(//[^"]+)'
-      format: "https:{1}"
-
-  optional_html_entry: &optional_html_entry
-    - type: map
-      default: "{}"
-      argument:
-        "false": null
+  map_lang: &map_lang
+    type: map
+    default: "{}"
+    argument:
+      VF: fr
+      VOSTFR: original
+      French: fr
+      TrueFrench: fr
 
   # Recommendation cards of an entry page (`section#related` "Films liés"):
   # title in `a.name` (`data-jp`), canonical entry link on `a.name` (the
@@ -84,12 +82,7 @@ shared:
       selector: "div.version"
       actions:
         - type: get_text
-        - type: map
-          argument:
-            VF: vf
-            VOSTFR: vostfr
-            French: vf
-            TrueFrench: vf
+        - *map_lang
 
   # Catalogue grid card shared by the `get_category` first page and the
   # `get_section` follow-up pages requested from the category section link.
@@ -133,12 +126,7 @@ shared:
       selector: "div.version"
       actions:
         - type: get_text
-        - type: map
-          argument:
-            VF: vf
-            VOSTFR: vostfr
-            French: vf
-            TrueFrench: vf
+        - *map_lang
     - name: media-type
       type: string[]
       select: first
@@ -193,10 +181,7 @@ shared:
         - type: regex_find_all
           pattern: '"version":"([^"]+)"'
           format: "{1}"
-        - type: map
-          argument:
-            VF: vf
-            VOSTFR: vostfr
+        - *map_lang
 
 # ############################################################################
 # Queries
@@ -586,12 +571,7 @@ queries:
                 selector: "div.version"
                 actions:
                   - type: get_text
-                  - type: map
-                    argument:
-                      VF: vf
-                      VOSTFR: vostfr
-                      French: vf
-                      TrueFrench: vf
+                  - *map_lang
 
   # ---------------------------------------------------------------
   # Category listing — HTML catalogue pages (/movies/, /series/, /animes/)
@@ -803,12 +783,7 @@ queries:
             selector: "div.version"
             actions:
               - type: get_text
-              - type: map
-                argument:
-                  VF: vf
-                  VOSTFR: vostfr
-                  French: vf
-                  TrueFrench: vf
+              - *map_lang
 
   # ---------------------------------------------------------------
   # Entry detail page
@@ -865,10 +840,7 @@ queries:
           - type: regex_find_all
             pattern: 'Version:</span>\s*([^<\s]+)'
             format: "{1}"
-          - type: map
-            argument:
-              VF: vf
-              VOSTFR: vostfr
+          - *map_lang
       - name: episode-requests
         type: object[]
         entries:
@@ -886,10 +858,7 @@ queries:
               - type: regex_find_all
                 pattern: 'Version:</span>\s*([^<\s]+)'
                 format: "{1}"
-              - type: map
-                argument:
-                  VF: vf
-                  VOSTFR: vostfr
+              - *map_lang
       - name: player-requests
         type: object[]
         entries:
