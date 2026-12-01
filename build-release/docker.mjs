@@ -14,7 +14,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { ROOT, canRun, confirmYesNo, run, releaseDir, loadBuildConfig } from './lib.mjs';
 import { dockerBundlesFor } from './capabilities.mjs';
@@ -139,7 +139,8 @@ async function ensureDockerEngine() {
     );
   }
   const fetch = hasCurl ? 'curl -fsSL https://get.docker.com' : 'wget -qO- https://get.docker.com';
-  run('sh', ['-c', `${fetch} | sudo sh`]);
+  console.log(`\n$ sh -c ${fetch} | sudo sh`);
+  execFileSync('sh', ['-c', `${fetch} | sudo sh`], { stdio: 'inherit', shell: false });
   if (!dockerAvailable()) {
     throw new Error('The Docker installer finished but `docker` is still not on PATH. Open a new shell and retry.');
   }

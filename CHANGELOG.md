@@ -25,6 +25,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- Explicit shell and PowerShell invocations now use literal executable names at their call sites, preventing CodeQL from treating unrelated paths passed to the shared release runner as shell source. Existing command quoting and environment-based path handling are preserved.
+
 - Docker cross-build and bundle commands now escape dynamic shell arguments, including paths and JSON containing apostrophes. Windows elevation passes executable paths and argument strings as environment data instead of interpolating executable paths into PowerShell source.
 
 - Windows PowerShell ZIP fallback now passes source and destination paths through dedicated child-process environment variables instead of interpolating them into PowerShell code. Apostrophes and shell metacharacters remain path data, source directory wildcard characters are escaped, and archive errors fail the release command.
@@ -553,6 +555,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- PapaDuStream v2 now proxies all poster images and the service logo with the source Referer. Catalogue and player languages map VF/vf to French audio without subtitles, VO/vo to original audio without subtitles, and VOSTFR/vostfr to original audio with embedded French subtitles; other language labels are preserved.
+
 - Anime-Sama French versions no longer advertise `vf` as an embedded-subtitle language. `map` with `default: null` cannot drop unmatched values because `serde_yaml` deserializes a YAML null as an absent `Option<YamlValue>`; the subtitle fields now filter version codes with `regex_find_all` before emitting `fr` / `embedded`, so French and unknown versions declare no embedded subtitles. Frenchanimes and Wiflix use the same filtering for consistency; audio codes are unaffected.
 - Restored macOS compilation for native session storage in Keychain.
 - Windows native session storage now initializes the Credential Manager output pointer only after a successful read, validates it as non-null, and frees the allocation through an ownership guard, including during unwinding.
@@ -769,6 +773,7 @@ All notable changes to the server workspace are recorded here.
 #### Fixed
 
 - Updated Vite to 6.4.6 and refreshed `shell-quote`, `source-map-js` and `fast-uri` to patched releases. Overrode the prebuilt Video.js theme's `postcss-inline-svg` dependency to version 6, removing vulnerable PostCSS 7 and `nth-check` 1 dependencies.
+- Updated the public frontend's transitive `cross-spawn` dependency from 7.0.6 to 7.1.2 to address the Dependabot security alert.
 
 - The server picker header row is now bold and uses the same `0.45rem 0.65rem` padding and `1.4em` line height as the server rows below it, instead of its former tighter top padding and default line box. The emoji columns keep a normal weight; only the text column is bold.
 - The Server and Download popup rows were noticeably shorter than the audio language menu rows. Their font size, font family and padding already matched, but being buttons they missed the `line-height: 1.4em` that Video.js applies to `<li>` menu items, leaving a 16px line box instead of 22.4px. Both now set that line height explicitly, so all three menus share the same row height.

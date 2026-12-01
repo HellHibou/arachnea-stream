@@ -14,7 +14,7 @@
 //   node release/install-tools.mjs                 # all locally buildable platforms
 //   node release/install-tools.mjs windows-*       # tools for matching platforms only
 import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -379,11 +379,16 @@ async function ensureFrontendDeps() {
   for (const { workspace, dir } of pending) {
     console.log(`\n[install-tools] Installing frontend dependencies in ${workspace}...`);
     // Windows requires cmd.exe for the npm.cmd shim; keep its command fixed.
-    run(isWindows ? 'cmd.exe' : 'npm', isWindows
-      ? ['/d', '/s', '/c', 'npm.cmd install']
-      : ['install'], {
-      cwd: dir,
-    });
+    if (isWindows) {
+      console.log('\n$ cmd.exe /d /s /c npm.cmd install');
+      execFileSync('cmd.exe', ['/d', '/s', '/c', 'npm.cmd install'], {
+        stdio: 'inherit',
+        shell: false,
+        cwd: dir,
+      });
+    } else {
+      run('npm', ['install'], { cwd: dir });
+    }
   }
 }
 

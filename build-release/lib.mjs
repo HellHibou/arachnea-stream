@@ -352,7 +352,7 @@ export function defaultSelectors() {
   return selector ? [selector] : [];
 }
 
-/** Runs an executable synchronously with separate arguments and no implicit shell. */
+/** Runs an executable synchronously with separate arguments; invoke explicit interpreters at their call sites. */
 export function run(cmd, args, opts = {}) {
   console.log(`\n$ ${cmd} ${args.join(' ')}`);
   const result = spawnSync(cmd, args, { stdio: 'inherit', ...opts, shell: false });
@@ -513,7 +513,8 @@ export async function ensureRustToolchain() {
   const fetch = hasCurl
     ? "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs"
     : 'wget -O - https://sh.rustup.rs';
-  run('sh', ['-c', `${fetch} | sh -s -- -y`]);
+  console.log(`\n$ sh -c ${fetch} | sh -s -- -y`);
+  execFileSync('sh', ['-c', `${fetch} | sh -s -- -y`], { stdio: 'inherit', shell: false });
 
   // rustup installs into `~/.cargo/bin`, which the running shell profile (not
   // yet loaded by this process) is the only place the installer updates.
@@ -574,12 +575,15 @@ export function createZip(srcDir, zipPath) {
     return;
   }
   if (process.platform === 'win32') {
-    run('powershell', [
+    console.log('\n$ powershell Compress-Archive');
+    execFileSync('powershell', [
       '-NoProfile',
       '-NonInteractive',
       '-Command',
       "$ErrorActionPreference = 'Stop'; Compress-Archive -Path ([System.Management.Automation.WildcardPattern]::Escape($env:ARACHNEA_ZIP_SOURCE) + '\\*') -DestinationPath $env:ARACHNEA_ZIP_DESTINATION -Force",
     ], {
+      stdio: 'inherit',
+      shell: false,
       env: {
         ...process.env,
         ARACHNEA_ZIP_SOURCE: srcDir,

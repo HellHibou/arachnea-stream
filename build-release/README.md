@@ -101,7 +101,10 @@ targets, the `-app.tar.gz` archive). Pass `--package <name>` to narrow a run:
 
 Artifacts are grouped by family subfolder; each installer and every portable archive get companion `*.sha256` and `*.md5` files (`sha256sum`/`md5sum` format). `CHANGELOG.md` is copied at the release folder root only.
 
-The shared command runner always disables Node's implicit shell. Windows npm
+The shared command runner always disables Node's implicit shell and is used only
+for direct executables. Explicit interpreters are invoked at their call sites with
+literal executable names, keeping their command strings separate from the shared
+runner's ordinary arguments in static security analysis. Windows npm
 steps invoke `cmd.exe /d /s /c` with fixed `npm.cmd install` or `npm.cmd run build`
 commands; project paths are passed separately through the working-directory option.
 
@@ -109,7 +112,7 @@ Explicit Docker `sh -c` commands quote each dynamic path, target and JSON config
 as a POSIX shell argument, including embedded apostrophes. Windows elevation uses
 fixed PowerShell source and passes the executable path and argument string through
 child-process environment variables. `shell: false` alone does not protect source
-passed explicitly to an interpreter. See the [CodeQL alert analysis](../docs/dev-tracking/codeql-security-alerts-2026-10-30.md).
+passed explicitly to an interpreter.
 
 The Windows PowerShell ZIP fallback passes archive paths through dedicated
 child-process environment variables, keeping apostrophes and shell metacharacters

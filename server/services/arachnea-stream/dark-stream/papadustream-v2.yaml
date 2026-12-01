@@ -28,6 +28,9 @@ shared:
     - type: get_attribut
       argument: data-src
     - type: resolve_url
+      proxy: true
+      proxy_headers:
+        Referer: "{base_url}/"
 
   link_actions: &link_actions
     - type: get_attribut
@@ -81,8 +84,21 @@ shared:
         - type: map
           default: "{}"
           argument:
-            VF: vf
-            VOSTFR: vostfr
+            VF: fr
+            vf: fr
+            VO: original
+            vo: original
+            VOSTFR: original
+            vostfr: original
+    - name: lang/subtitles
+      type: string[]
+      selector: ".short_img > .label_sezon-seria"
+      select: all
+      actions:
+        - type: get_text
+        - type: regex_find_all
+          pattern: '^(?:VOSTFR|vostfr)$'
+          format: fr
 
   # Recommendation cards of an entry page ("Voir Aussi:" block,
   # `div.full_content-inner--title` followed by `article.grid_short` cards):
@@ -138,9 +154,21 @@ shared:
         - type: map
           default: "{}"
           argument:
-            VF: vf
-            VOSTFR: vostfr
-
+            VF: fr
+            vf: fr
+            VO: original
+            vo: original
+            VOSTFR: original
+            vostfr: original
+    - name: lang/subtitles
+      type: string[]
+      selector: ".short_img > .label_sezon-seria"
+      select: all
+      actions:
+        - type: get_text
+        - type: regex_find_all
+          pattern: '^(?:VOSTFR|vostfr)$'
+          format: fr
 
 queries:
   - name: service_stream_metadata
@@ -160,6 +188,9 @@ queries:
         value: "{service_logo}"
         actions:
           - type: resolve_url
+            proxy: true
+            proxy_headers:
+              Referer: "{base_url}/"
       - name: description
         type: object
         value: "{service_description}"
@@ -248,12 +279,29 @@ queries:
                 actions:
                   - type: get_text
                   - type: regex_find_all
-                    pattern: "\\((VF|VOSTFR)\\)"
+                    pattern: "\\(([^()]+)\\)"
                     format: "{1}"
                   - type: map
+                    default: "{}"
                     argument:
-                      VF: vf
-                      VOSTFR: vostfr
+                      VF: fr
+                      vf: fr
+                      VO: original
+                      vo: original
+                      VOSTFR: original
+                      vostfr: original
+              - name: lang/subtitles
+                type: string[]
+                select: first
+                selector: ".translation1"
+                actions:
+                  - type: get_text
+                  - type: regex_find_all
+                    pattern: "\\(([^()]+)\\)"
+                    format: "{1}"
+                  - type: regex_find_all
+                    pattern: '^(?:VOSTFR|vostfr)$'
+                    format: fr
       - name: sections
         type: object[]
         selector: "#cols > aside.side > .side_box:nth-of-type(2)"
@@ -644,6 +692,25 @@ queries:
             actions:
               - type: get_text
           - name: lang
+            type: string
+            select: first
+            selector: ".pl-4 img"
+            actions:
+              - type: get_attribut
+                argument: src
+              - type: regex_find_all
+                pattern: "/([^/]+)\\.png$"
+                format: "{1}"
+              - type: map
+                default: "{}"
+                argument:
+                  VF: fr
+                  vf: fr
+                  VO: original
+                  vo: original
+                  VOSTFR: original
+                  vostfr: original
+          - name: lang/subtitles
             type: string[]
             select: first
             selector: ".pl-4 img"
@@ -651,12 +718,24 @@ queries:
               - type: get_attribut
                 argument: src
               - type: regex_find_all
-                pattern: "/(VF|VOSTFR)\\.png$"
+                pattern: "/([^/]+)\\.png$"
                 format: "{1}"
-              - type: map
-                argument:
-                  VF: vf
-                  VOSTFR: vostfr
+              - type: regex_find_all
+                pattern: '^(?:VOSTFR|vostfr)$'
+                format: fr
+          - name: lang/subtitles/source
+            type: string
+            select: first
+            selector: ".pl-4 img"
+            actions:
+              - type: get_attribut
+                argument: src
+              - type: regex_find_all
+                pattern: "/([^/]+)\\.png$"
+                format: "{1}"
+              - type: regex_find_all
+                pattern: '^(?:VOSTFR|vostfr)$'
+                format: embedded
           - name: player-id
             type: string
             actions:
@@ -728,6 +807,25 @@ queries:
             actions:
               - type: get_text
           - name: lang
+            type: string
+            select: first
+            selector: ".pl-4 img"
+            actions:
+              - type: get_attribut
+                argument: src
+              - type: regex_find_all
+                pattern: "/([^/]+)\\.png$"
+                format: "{1}"
+              - type: map
+                default: "{}"
+                argument:
+                  VF: fr
+                  vf: fr
+                  VO: original
+                  vo: original
+                  VOSTFR: original
+                  vostfr: original
+          - name: lang/subtitles
             type: string[]
             select: first
             selector: ".pl-4 img"
@@ -735,12 +833,24 @@ queries:
               - type: get_attribut
                 argument: src
               - type: regex_find_all
-                pattern: "/(VF|VOSTFR)\\.png$"
+                pattern: "/([^/]+)\\.png$"
                 format: "{1}"
-              - type: map
-                argument:
-                  VF: vf
-                  VOSTFR: vostfr
+              - type: regex_find_all
+                pattern: '^(?:VOSTFR|vostfr)$'
+                format: fr
+          - name: lang/subtitles/source
+            type: string
+            select: first
+            selector: ".pl-4 img"
+            actions:
+              - type: get_attribut
+                argument: src
+              - type: regex_find_all
+                pattern: "/([^/]+)\\.png$"
+                format: "{1}"
+              - type: regex_find_all
+                pattern: '^(?:VOSTFR|vostfr)$'
+                format: embedded
           - name: player-id
             type: string
             actions:

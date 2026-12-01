@@ -17,6 +17,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { installTools, ensurePlatformRustupTargets } from './install-tools.mjs';
 import {
   ROOT,
@@ -951,11 +952,17 @@ async function main() {
     console.log('\n[release] Building the frontend once for all targets...');
     const isWindows = process.platform === 'win32';
     // Windows requires cmd.exe for the npm.cmd shim; keep its command fixed.
-    run(isWindows ? 'cmd.exe' : 'npm', isWindows
-      ? ['/d', '/s', '/c', 'npm.cmd run build']
-      : ['run', 'build'], {
-      cwd: resolveFromRelease(config.frontendProject),
-    });
+    const cwd = resolveFromRelease(config.frontendProject);
+    if (isWindows) {
+      console.log('\n$ cmd.exe /d /s /c npm.cmd run build');
+      execFileSync('cmd.exe', ['/d', '/s', '/c', 'npm.cmd run build'], {
+        stdio: 'inherit',
+        shell: false,
+        cwd,
+      });
+    } else {
+      run('npm', ['run', 'build'], { cwd });
+    }
   } else {
     console.log(
       `[release] ${options.skipBuild ? '--skip-build' : '--no-frontend-build'}: reusing existing ${config.frontendProject}/dist.`,
