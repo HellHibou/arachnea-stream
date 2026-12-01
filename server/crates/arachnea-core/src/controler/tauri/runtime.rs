@@ -4,7 +4,9 @@ use super::{ipc, protocol, tabs, windows, TauriBrowsingMode, TauriControlerServi
 use crate::controler::{install_global_main_thread_dispatcher, MainThreadDispatcher};
 use std::sync::Arc;
 
-/// Installs the dispatcher, protocols and IPC before running the application.
+/// Installs the dispatcher, protocols and IPC, then returns when the application exits.
+///
+/// Returning lets the owning executable clean up its runtime resources.
 ///
 /// # Arguments
 /// * `service` - Controller whose application context and handlers are consumed once.
@@ -58,6 +60,7 @@ pub(super) fn launch(service: &mut TauriControlerService) {
     let builder = protocol::register(builder, web_assets, stream_handlers, web_scheme, api_prefix);
     builder
         .invoke_handler(ipc::handler(handlers, json_handlers, invoke_web_scheme))
-        .run(context)
-        .expect("Error launching the Tauri application.");
+        .build(context)
+        .expect("Error launching the Tauri application.")
+        .run_return(|_, _| {});
 }

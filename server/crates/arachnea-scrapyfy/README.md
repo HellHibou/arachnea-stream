@@ -359,6 +359,22 @@ from save requests. The `update-settings` operation also ignores these pinned
 fields from any client, preserving their existing persisted values. Each option
 is handled independently; unpinned settings remain editable and persist normally.
 
+## Scraper runtime settings
+
+The `settings` administration response exposes the effective current country,
+cache sizing and browser executable pattern together with their
+CLI/configuration/default source. `update-settings` accepts partial
+`current_country`, `cache_max_disk_bytes`, `cache_max_memory_bytes`,
+`cache_block_size_bytes` and `chrome_executable` fields; an empty string (or a
+zero cache size) clears the persisted override, and command-line-pinned values
+cannot be changed. The browser executable default is
+`bin/chrome/{target}/{exe:chrome}`, persisted under the `chrome-executable`
+additional option and resolved against Core's application resource root. A
+missing file falls back to `CHROME_BIN` and system Chrome detection. Changing the
+resolved path invalidates cached HTTP transports on their next use, including
+when clearing the override. An already initialized process-wide browser keeps
+its executable until the application resets the shared browser or restarts.
+
 ## Shared application proxy server
 
 With `arachnea-proxy`, application options include `--proxy-enabled true|false`,

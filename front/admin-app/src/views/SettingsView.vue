@@ -43,6 +43,11 @@ const editableHttpSettings = computed(() => ({
 const hasEditableHttpSettings = computed(() => Object.values(editableHttpSettings.value).some(Boolean))
 
 const currentCountry = ref('')
+const chromeExecutable = ref('')
+
+const editableChromeExecutable = computed(
+  () => !!settings.value && settings.value.chrome_executable_source !== 'command_line',
+)
 
 /** Display units for the cache size fields, as multiples of one K (kilobyte). */
 type CacheUnit = 'K' | 'M' | 'G'
@@ -220,6 +225,7 @@ async function loadSettings(): Promise<void> {
     networkMode.value = settingsResult.network_mode
     entrypointRoot.value = settingsResult.entrypoint_root ?? ''
     currentCountry.value = settingsResult.current_country ?? ''
+    chromeExecutable.value = settingsResult.chrome_executable
     resetCacheFields(settingsResult)
   }
 }
@@ -246,6 +252,26 @@ function redirectToAnotherBase(target: string): boolean {
   current.pathname = `${current.pathname.replace(/\/+$/, '')}/`
   return normalized.toString() !== current.toString()
 }
+
+const chromeExecutableHint = computed(() => {
+  if (!settings.value) {
+    return undefined
+  }
+  const parts: string[] = []
+  const source = sourceHint(settings.value.chrome_executable_source)
+  if (source) {
+    parts.push(source)
+  }
+  parts.push(
+    settings.value.resolved_chrome_executable
+      ? t('settings.chromeExecutableResolved', {
+          path: settings.value.resolved_chrome_executable,
+        })
+      : t('settings.chromeExecutableNotFound'),
+  )
+  parts.push(t('settings.chromeExecutableRestart'))
+  return parts.join(' - ')
+})
 
 async function handleSaveSettings(): Promise<void> {
   localError.value = null
@@ -283,8 +309,13 @@ async function handleSaveSettings(): Promise<void> {
     cache_max_memory_bytes: cacheRequestValue(cacheMaxMemory),
     cache_block_size_bytes: cacheRequestValue(cacheBlockSize),
   }
+  const chromeValue = chromeExecutable.value.trim()
+  const chromeChanges = editableChromeExecutable.value
+    && chromeValue !== (settings.value?.chrome_executable ?? '').trim()
+    ? { chrome_executable: chromeValue }
+    : {}
   const request = popupMode.value
-    ? { current_country: country, ...cacheChanges }
+    ? { current_country: country, ...cacheChanges, ...chromeChanges }
     : (() => {
         if (editableHttpSettings.value.port && port.value && (port.value < 1 || port.value > 65535)) {
           localError.value = t('settings.portInvalid')
@@ -316,6 +347,7 @@ async function handleSaveSettings(): Promise<void> {
           ...(editableHttpSettings.value.root ? { entrypoint_root: root } : {}),
           current_country: country,
           ...cacheChanges,
+          ...chromeChanges,
         }
       })()
 
@@ -424,6 +456,7 @@ onMounted(() => {
           <v-card-title>{{ t('settings.applicationGroup') }}</v-card-title>
           <v-card-text>
             <v-text-field v-model="currentCountry" :label="t('settings.currentCountry')" :placeholder="t('settings.currentCountryPlaceholder')" variant="outlined" :hint="settings ? sourceHint(settings.current_country_source) : undefined" persistent-hint />
+            <v-text-field v-model="chromeExecutable" :disabled="!editableChromeExecutable" :label="t('settings.chromeExecutable')" :placeholder="t('settings.chromeExecutablePlaceholder')" variant="outlined" class="mt-4" :hint="chromeExecutableHint" persistent-hint />
             <v-row v-for="field in [
               { id: 'block', label: 'cacheBlockSizeBytes', state: cacheBlockSize, source: settings?.cache_block_size_bytes_source },
               { id: 'disk', label: 'cacheMaxDiskBytes', state: cacheMaxDisk, source: settings?.cache_max_disk_bytes_source },

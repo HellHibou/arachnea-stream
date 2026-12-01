@@ -567,6 +567,8 @@ fn build_tauri_server_tray(
 
 /// Builds and runs a headless Tauri server tray application from a scaffold.
 ///
+/// Returns when the event loop exits so the executable can clean up runtime helpers.
+///
 /// # Arguments
 /// * `scaffold` - The prepared tray scaffold to run, blocking until the tray
 ///   application exits.
@@ -574,7 +576,7 @@ fn run_tauri_server_tray_app(scaffold: TauriServerTrayScaffold) {
     let shutdown = scaffold.handle.shutdown.clone();
     match scaffold.builder.build(scaffold.context) {
         Ok(app) => {
-            app.run(move |_handle, event| {
+            app.run_return(move |_handle, event| {
                 // Closing the dedicated log window must not exit the tray
                 // application. An explicit shutdown first requests server
                 // shutdown, then exits the application event loop.

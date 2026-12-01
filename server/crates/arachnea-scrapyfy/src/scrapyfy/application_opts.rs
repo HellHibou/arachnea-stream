@@ -19,6 +19,8 @@ pub struct SrcapyfyApplicationOptions {
     pub cache_max_memory_bytes: Option<u64>,
     /// Override of the cache block size in K (kilobytes).
     pub cache_block_size_bytes: Option<u64>,
+    /// Browser executable pattern or absolute path used by `chaser-cf`.
+    pub chrome_executable: Option<String>,
     /// Command-line-pinned scraper overrides only, used by the administration
     /// API to compute effective values and to reject edits on pinned fields.
     cli_scraper: ScraperAdminSettings,
@@ -138,6 +140,10 @@ impl ApplicationOptionsProvider for SrcapyfyApplicationOptions {
                 "--cache-block-size",
                 "Override the cache block size in K (kilobytes).",
             ),
+            ApplicationOptionDefinition::new(
+                "--chrome-executable",
+                "Browser executable pattern or absolute path for chaser-cf (default: bin/chrome/{target}/{exe:chrome}).",
+            ),
         ]);
         options
     }
@@ -166,6 +172,12 @@ impl ApplicationOptionsProvider for SrcapyfyApplicationOptions {
             output.insert(
                 "cache-block-size".to_string(),
                 Some(cache_block_size_bytes.to_string()),
+            );
+        }
+        if let Some(chrome_executable) = &self.chrome_executable {
+            output.insert(
+                crate::CHROME_EXECUTABLE_KEY.to_string(),
+                Some(chrome_executable.clone()),
             );
         }
     }
@@ -264,6 +276,17 @@ impl ApplicationOptionsProvider for SrcapyfyApplicationOptions {
                         })?);
                     if source == SettingSource::CommandLine {
                         self.cli_scraper.cache_block_size_bytes = self.cache_block_size_bytes;
+                    }
+                }
+                "--chrome-executable" => {
+                    let value = iter
+                        .next()
+                        .context("Missing value for `--chrome-executable`")?;
+                    let value = value.trim().to_string();
+                    let value = if value.is_empty() { None } else { Some(value) };
+                    self.chrome_executable = value.clone();
+                    if source == SettingSource::CommandLine {
+                        self.cli_scraper.chrome_executable = value;
                     }
                 }
                 _ => {}

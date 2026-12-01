@@ -558,7 +558,12 @@ The administration reload action rebuilds the runtime for Stream, proxy sources
 (`arachnea-proxies`), and IP-country sources (`arachnea-ip-countries`). Sources
 enabled after startup are included even when every proxy source was initially
 disabled. The public `/proxy` route resolves the current runtime for each request;
-in-flight requests retain their original runtime safely.
+in-flight requests retain their original runtime. Once a replacement is built,
+the shared chaser-cf Chrome instance is closed and its manager is released before
+the replacement is published. Active browser operations can be interrupted;
+the next browser operation initializes Chrome with the current configuration.
+A build failure leaves Chrome untouched. A browser-reset failure rejects the
+replacement and is reported as a reload error.
 
 Proxy and IP-country providers own independent source snapshots rather than
 borrowing the application's aggregator. A successful rebuild replaces the
@@ -723,6 +728,35 @@ language tags to `fr` and exposes tags through `service_stream_metadata`. Editab
 are dark-stream `base_url` and TF1 `country` (`fr`, `be`, `lu`, `ch`, including `fr-ch`).
 See the English/French Scrapyfy and Stream specifications for schema, migration, API
 operations and filter configuration.
+
+## Browser executable
+
+The `chaser-cf` Cloudflare solver can use a bundled Chrome executable instead
+of relying only on `CHROME_BIN` or system Chrome detection. The Settings page
+exposes the `chrome-executable` pattern, also accepted as
+`--chrome-executable <pattern-or-absolute-path>`; a command-line value is pinned
+and locks the administration field. The default pattern is:
+
+```text
+bin/chrome/{target}/{exe:chrome}
+```
+
+`{target}` expands to the current platform identifier (`windows-x86_64`,
+`windows-arm64`, `linux-x86_64`, `linux-arm64`, `darwin-x86_64` or
+`darwin-arm64`) and `{exe:chrome}` expands to `chrome` or `chrome.exe`. Relative
+patterns resolve against the application resource root; absolute paths are used
+unchanged. See `server/bin/README.md` for the expected directory layout.
+
+A resolved file overrides `CHROME_BIN`; when it does not exist, the solver falls
+back to `CHROME_BIN` and then to system Chrome detection. Changing the resolved
+path rebuilds cached HTTP transports on their next use. A browser process that
+already started keeps its previous executable until a runtime reload or application restart.
+
+Normal desktop or server-tray exit closes the shared chaser-cf Chrome instance
+before stopping the loopback proxy. Ctrl+C and Unix SIGTERM perform the same
+cleanup before exiting with codes 130 and 143 respectively. Browser cleanup has
+a five-second bound and prevents new solver browser launches during shutdown.
+Forced process termination (such as SIGKILL) cannot run this cleanup.
 
 ## Administrator-managed proxy access
 

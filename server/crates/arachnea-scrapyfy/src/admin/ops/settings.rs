@@ -68,6 +68,15 @@ pub(crate) async fn op_settings(
             cli.cache_block_size_bytes.is_some(),
             persisted_scraper.cache_block_size_bytes.is_some(),
         ),
+        chrome_executable: effective_scraper.effective_chrome_executable().to_string(),
+        chrome_executable_source: source_for(
+            cli.chrome_executable.is_some(),
+            persisted_scraper.chrome_executable.is_some(),
+        ),
+        resolved_chrome_executable: effective_scraper
+            .resolved_chrome_executable()
+            .map_err(admin_err)?
+            .map(|path| path.display().to_string()),
     }))
 }
 
@@ -188,6 +197,20 @@ pub(crate) async fn op_update_settings(
         }
         scraper_settings.cache_block_size_bytes = if bytes == 0 { None } else { Some(bytes) };
     }
+    if let Some(pattern) = &input.chrome_executable {
+        scraper_input_changed = true;
+        if cli.chrome_executable.is_some() {
+            return Err(AdminError::bad_request(
+                "The browser executable is pinned by the command line and cannot be changed.",
+            ));
+        }
+        let pattern = pattern.trim();
+        scraper_settings.chrome_executable = if pattern.is_empty() {
+            None
+        } else {
+            Some(pattern.to_string())
+        };
+    }
     // Validate the persisted overrides and the effective (CLI-over-persisted)
     // configuration: both must be internally consistent.
     scraper_settings.validate().map_err(admin_err)?;
@@ -208,9 +231,10 @@ pub(crate) async fn op_update_settings(
             .map_err(admin_err)?;
     }
 
-    // Hot-apply the scraper runtime overrides (current country and cache
-    // sizing) when they were changed. The adapter reloads the runtime with the
-    // effective merged values; the command-line-pinned ones stay authoritative.
+    // Hot-apply the scraper runtime overrides (current country, cache sizing
+    // and browser executable) when they were changed. The adapter reloads the
+    // runtime with the effective merged values; the command-line-pinned ones
+    // stay authoritative.
     if scraper_input_changed {
         state
             .adapter()

@@ -360,6 +360,11 @@ export interface SettingsResponse {
   /** Effective cache block size in K (kilobytes). */
   cache_block_size_bytes: number
   cache_block_size_bytes_source: SettingSource
+  /** Effective browser executable pattern used by `chaser-cf`. */
+  chrome_executable: string
+  chrome_executable_source: SettingSource
+  /** Resolved browser executable path when the file exists. */
+  resolved_chrome_executable?: string | null
 }
 
 export interface UpdateSettingsRequest {
@@ -375,6 +380,8 @@ export interface UpdateSettingsRequest {
   cache_max_memory_bytes?: number
   /** New cache block size in K (kilobytes); `0` clears the override. */
   cache_block_size_bytes?: number
+  /** New browser executable pattern or absolute path; an empty string clears it. */
+  chrome_executable?: string
 }
 
 export interface UpdateSettingsResponse {

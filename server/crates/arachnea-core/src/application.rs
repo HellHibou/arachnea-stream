@@ -12,6 +12,7 @@
 //! Linux system resource dir) for the requested relative path.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -255,6 +256,250 @@ pub fn get_application_resource_path(path: &str) -> String {
     }
 
     exe_dir.join(path).to_string_lossy().into_owned()
+}
+
+/// Operating-system and CPU-architecture pair of the running process.
+///
+/// The identifiers are normalized to the platform names used by the release
+/// configuration: macOS is reported as `darwin` and 64-bit ARM as `arm64`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatformTarget {
+    /// Normalized operating-system identifier (`windows`, `linux` or `darwin`).
+    pub os: &'static str,
+    /// Normalized CPU architecture identifier (`x86_64`, `arm64`, ...).
+    pub arch: &'static str,
+}
+
+impl PlatformTarget {
+    /// Detects the operating system and CPU architecture of the running process.
+    ///
+    /// # Returns
+    ///
+    /// The normalized platform components of the current build target.
+    pub fn detect() -> Self {
+        let os = match env::consts::OS {
+            "macos" => "darwin",
+            other => other,
+        };
+        let arch = match env::consts::ARCH {
+            "aarch64" => "arm64",
+            other => other,
+        };
+        Self { os, arch }
+    }
+
+    /// Returns the stable `{target}` identifier of this platform.
+    ///
+    /// # Returns
+    ///
+    /// A value such as `windows-x86_64`, `windows-arm64`, `linux-x86_64`,
+    /// `linux-arm64`, `darwin-x86_64` or `darwin-arm64`.
+    pub fn id(&self) -> String {
+        format!("{}-{}", self.os, self.arch)
+    }
+
+    /// Returns the executable extension used on this platform.
+    ///
+    /// # Returns
+    ///
+    /// `.exe` on Windows and an empty string on every other platform.
+    pub fn executable_extension(&self) -> &'static str {
+        if self.os == "windows" {
+            ".exe"
+        } else {
+            ""
+        }
+    }
+}
+
+impl fmt::Display for PlatformTarget {
+    /// Formats the platform as its stable `{target}` identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - Destination formatter.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.id())
+    }
+}
+
+/// Detects the operating system and CPU architecture of the running process.
+///
+/// # Returns
+///
+/// The normalized platform components of the current build target.
+pub fn detect_platform_target() -> PlatformTarget {
+    PlatformTarget::detect()
+}
+
+/// Resolves an executable path from a platform-aware pattern.
+///
+/// Supported placeholders:
+/// - `{target}` expands to [`PlatformTarget::id`] (for example
+///   `windows-x86_64`);
+/// - `{exe:name}` expands to `name` plus the platform executable extension
+///   (`.exe` on Windows).
+///
+/// Absolute patterns are returned unchanged. Relative patterns are resolved
+/// through [`get_application_resource_path`], so they work from the debug
+/// workspace root, portable layouts, macOS bundle resources and Linux system
+/// resource directories.
+///
+/// On macOS, when the expanded path does not exist, the resolver retries it as
+/// an `<path>.app` bundle and returns the executable under
+/// `Contents/MacOS/`, probing application resource locations for the bundle too.
+/// Callers still own the fallback policy when neither the executable nor the
+/// bundle exists.
+///
+/// # Arguments
+///
+/// * `pattern` - Executable path pattern or absolute executable path.
+///
+/// # Returns
+///
+/// The expanded executable path, or the executable inside the matching macOS
+/// application bundle.
+///
+/// # Errors
+///
+/// Returns an error when the pattern is empty, contains a brace expression
+/// without a closing brace, uses an unsupported placeholder, or supplies an
+/// invalid `{exe:...}` file name.
+pub fn resolve_executable_pattern(pattern: &str) -> anyhow::Result<PathBuf> {
+    let pattern = pattern.trim();
+    if pattern.is_empty() {
+        bail!("Executable pattern must not be empty.");
+    }
+
+    let target = PlatformTarget::detect();
+    let mut expanded = String::with_capacity(pattern.len() + 16);
+    let mut remainder = pattern;
+
+    while let Some(open) = remainder.find('{') {
+        expanded.push_str(&remainder[..open]);
+        let after_open = &remainder[open + 1..];
+        let close = after_open.find('}').ok_or_else(|| {
+            anyhow::anyhow!("Unterminated placeholder in executable pattern `{pattern}`.")
+        })?;
+        let placeholder = &after_open[..close];
+
+        if placeholder == "target" {
+            expanded.push_str(&target.id());
+        } else if let Some(name) = placeholder.strip_prefix("exe:") {
+            let name = name.trim();
+            if name.is_empty() || name.contains(['/', '\\']) {
+                bail!(
+                    "Executable placeholder `{{exe:...}}` must contain a file name without path separators in `{pattern}`."
+                );
+            }
+            expanded.push_str(name);
+            expanded.push_str(target.executable_extension());
+        } else {
+            bail!("Unsupported executable pattern placeholder `{{{placeholder}}}` in `{pattern}`.");
+        }
+
+        remainder = &after_open[close + 1..];
+    }
+    expanded.push_str(remainder);
+
+    let expanded_path = Path::new(&expanded);
+    let resolved = if expanded_path.is_absolute() {
+        expanded_path.to_path_buf()
+    } else {
+        PathBuf::from(get_application_resource_path(&expanded))
+    };
+
+    if target.os == "darwin"
+        && !resolved.exists()
+        && !expanded_path.is_absolute()
+        && !has_app_extension(expanded_path)
+    {
+        let app_path = PathBuf::from(get_application_resource_path(&format!("{expanded}.app")));
+        if app_path.is_dir() {
+            return Ok(resolve_macos_app_bundle_executable(target, app_path));
+        }
+    }
+
+    Ok(resolve_macos_app_bundle_executable(target, resolved))
+}
+
+/// Resolves a macOS application bundle to its inner executable.
+///
+/// A path that already points to a file is returned unchanged. On macOS, a
+/// missing path is retried as `<path>.app`, and an existing `.app` directory is
+/// searched for the executable under `Contents/MacOS/`. Other platforms, and
+/// bundles without a discoverable inner executable, return the original path
+/// so callers keep their missing-file fallback.
+///
+/// # Arguments
+///
+/// * `target` - Detected platform of the running process.
+/// * `path` - Expanded executable path.
+///
+/// # Returns
+///
+/// The inner executable for a macOS bundle, or `path` when no bundle applies.
+fn resolve_macos_app_bundle_executable(target: PlatformTarget, path: PathBuf) -> PathBuf {
+    if target.os != "darwin" || path.is_file() {
+        return path;
+    }
+
+    let app_path = if path.is_dir() {
+        if !has_app_extension(&path) {
+            return path;
+        }
+        path.clone()
+    } else {
+        if has_app_extension(&path) {
+            return path;
+        }
+        let mut candidate = path.as_os_str().to_os_string();
+        candidate.push(".app");
+        let candidate = PathBuf::from(candidate);
+        if !candidate.is_dir() {
+            return path;
+        }
+        candidate
+    };
+
+    app_bundle_executable(&app_path).unwrap_or(path)
+}
+
+/// Returns whether `path` has the macOS `.app` bundle extension.
+///
+/// # Arguments
+///
+/// * `path` - Path to inspect.
+///
+/// # Returns
+///
+/// `true` when the extension is `app`, compared case-insensitively.
+fn has_app_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+}
+
+/// Finds the main executable inside a macOS application bundle.
+///
+/// # Arguments
+///
+/// * `app_path` - Path to the `.app` bundle directory.
+///
+/// # Returns
+///
+/// The first regular file under `Contents/MacOS/` in sorted order, or `None`
+/// when the directory cannot be read or contains no file.
+fn app_bundle_executable(app_path: &Path) -> Option<PathBuf> {
+    let macos_dir = app_path.join("Contents").join("MacOS");
+    let mut candidates: Vec<PathBuf> = fs::read_dir(macos_dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|entry| entry.is_file())
+        .collect();
+    candidates.sort();
+    candidates.into_iter().next()
 }
 
 /// Returns the application data root directory as a string slice.

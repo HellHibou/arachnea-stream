@@ -1,7 +1,7 @@
 mod builder;
 pub use builder::ArachneaHttpConfigBuilder;
 
-use std::{fmt, sync::Arc, time::Duration};
+use std::{fmt, path::PathBuf, sync::Arc, time::Duration};
 
 #[cfg(feature = "arachnea-proxy")]
 use arachnea_proxy::core::ArachneaProxyCore;
@@ -483,6 +483,11 @@ pub struct ArachneaHttpConfig {
     pub cloudflare_browser_solver: CloudflareBrowserSolverKind,
     /// Browser profile used for outbound headers and engine construction.
     pub user_agent_profile: BrowserProfile,
+    /// Optional browser executable used by the `chaser-cf` solver.
+    ///
+    /// `None` keeps the solver's default resolution (the `CHROME_BIN`
+    /// environment variable, then system Chrome detection).
+    pub browser_executable: Option<PathBuf>,
     /// Transport override applied to engines that support proxy configuration.
     pub proxy: HttpProxyConfig,
     /// Shared loopback server for application-owned proxy transports.
@@ -546,6 +551,7 @@ impl Default for ArachneaHttpConfig {
             cloudflare_solver: crate::HTTP_DEFAULT_CLOUDFLARE_SOLVER,
             cloudflare_browser_solver: crate::HTTP_DEFAULT_BROWSER_SOLVER,
             user_agent_profile: BrowserProfile::default(),
+            browser_executable: None,
             proxy: crate::HTTP_DEFAULT_PROXY,
             #[cfg(feature = "arachnea-proxy")]
             proxy_runtime: None,

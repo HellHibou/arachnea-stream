@@ -17,6 +17,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::RwLock as AsyncRwLock;
 use tracing::{error, trace};
@@ -29,6 +30,37 @@ pub type RouterFn = Box<dyn Fn(&HttpClient, &str) -> Result<String> + Send + Syn
 
 /// Global optional mock router installed by [`set_router`] for testing.
 static HTTP_CLIENT_ROUTER: OnceLock<Mutex<Option<RouterFn>>> = OnceLock::new();
+
+/// Process-wide Chrome executable used by the `chaser-cf` solver.
+static CHROME_EXECUTABLE: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+
+/// Returns the process-wide Chrome executable storage.
+fn chrome_executable_handle() -> &'static Mutex<Option<PathBuf>> {
+    CHROME_EXECUTABLE.get_or_init(|| Mutex::new(None))
+}
+
+/// Sets the process-wide Chrome executable used by the `chaser-cf` solver.
+///
+/// Cached HTTP transports are rebuilt on their next use when this value changes.
+/// An initialized process-wide browser keeps its executable until reset or restart.
+///
+/// # Arguments
+///
+/// * `path` - Resolved executable path, or `None` to restore solver
+///   auto-detection (`CHROME_BIN`, then system Chrome).
+pub fn set_chrome_executable(path: Option<PathBuf>) {
+    *chrome_executable_handle()
+        .lock()
+        .expect("chrome executable lock poisoned") = path;
+}
+
+/// Returns the process-wide Chrome executable, if configured.
+pub(crate) fn chrome_executable() -> Option<PathBuf> {
+    chrome_executable_handle()
+        .lock()
+        .expect("chrome executable lock poisoned")
+        .clone()
+}
 
 /// Compiled regex used to extract the `__NEXT_DATA__` JSON payload from HTML pages.
 static NEXT_DATA_REGEX: OnceLock<Regex> = OnceLock::new();

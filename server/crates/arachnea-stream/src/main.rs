@@ -90,7 +90,8 @@ fn parse_runtime_options() -> Result<CliAction> {
             | "--current-country"
             | "--cache-max-disk-bytes"
             | "--cache-max-memory-bytes"
-            | "--cache-block-size" => {
+            | "--cache-block-size"
+            | "--chrome-executable" => {
                 args.next()
                     .with_context(|| format!("Missing value for `{arg}`"))?;
             }
@@ -140,7 +141,47 @@ async fn refresh_ip_countries_cli() -> Result<()> {
     Ok(())
 }
 
-/// Starts the configured backend controller using command line runtime options.
+/// Waits for Ctrl+C or, on Unix, SIGTERM and returns the conventional exit code.
+///
+/// # Errors
+///
+/// Returns an error when the operating-system signal listener cannot be installed.
+async fn wait_for_termination_signal() -> Result<i32> {
+    #[cfg(unix)]
+    {
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                .context("Failed to listen for SIGTERM")?;
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => {
+                result.context("Failed to listen for Ctrl+C")?;
+                Ok(130)
+            }
+            _ = terminate.recv() => Ok(143),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        tokio::signal::ctrl_c()
+            .await
+            .context("Failed to listen for Ctrl+C")?;
+        Ok(130)
+    }
+}
+
+/// Closes the application-owned Chrome instance before stopping the loopback proxy.
+///
+/// # Arguments
+///
+/// * `proxy_runtime` - Shared loopback listener used by the application's clients.
+async fn shutdown_runtime(proxy_runtime: &arachnea_proxy::server::LoopbackProxyRuntime) {
+    if let Err(error) = arachnea_http::engine::chaser_cf::shutdown_shared_browser().await {
+        tracing::warn!(error = %error, "Failed to close the shared chaser-cf browser");
+    }
+    proxy_runtime.shutdown();
+}
+
+/// Starts the configured backend controller and closes runtime helpers on shutdown.
 #[tokio::main]
 async fn main() -> Result<()> {
     application::configure_application_data_dir_name(env!("ARACHNEA_TAURI_IDENTIFIER"))
@@ -217,6 +258,23 @@ async fn main() -> Result<()> {
             .scraper_cache_config()
             .context("Invalid cache sizing command-line options")?,
     };
+    let chrome_executable = resolve_chrome_executable(
+        options
+            .chrome_executable
+            .as_deref()
+            .unwrap_or(DEFAULT_CHROME_EXECUTABLE_PATTERN),
+    )
+    .context("Invalid `--chrome-executable` option")?;
+    if chrome_executable.is_none() {
+        tracing::warn!(
+            pattern = options
+                .chrome_executable
+                .as_deref()
+                .unwrap_or(DEFAULT_CHROME_EXECUTABLE_PATTERN),
+            "Configured browser executable was not found; falling back to CHROME_BIN and system Chrome detection"
+        );
+    }
+    arachnea_scrapyfy::set_chrome_executable(chrome_executable);
 
     let reloadable = ReloadableStreamScraper::new(build_options, runtime_options)?;
     if let Some(current_country) = &options.current_country {
@@ -318,12 +376,23 @@ async fn main() -> Result<()> {
     )?;
     let _ = late_reload.set(admin_state.reload_coordinator);
 
+    let proxy_runtime = reloadable.current().proxy_handle().proxy_runtime();
+    let signal_proxy_runtime = proxy_runtime.clone();
+    let signal_task = tokio::spawn(async move {
+        match wait_for_termination_signal().await {
+            Ok(exit_code) => {
+                shutdown_runtime(&signal_proxy_runtime).await;
+                std::process::exit(exit_code);
+            }
+            Err(error) => {
+                tracing::error!(error = %error, "Failed to install shutdown signal handlers")
+            }
+        }
+    });
+
     controler.launch();
-    reloadable
-        .current()
-        .proxy_handle()
-        .proxy_runtime()
-        .shutdown();
+    shutdown_runtime(&proxy_runtime).await;
+    signal_task.abort();
 
     Ok(())
 }

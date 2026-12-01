@@ -118,7 +118,12 @@
     "countryInvalid": "Le pays doit être exactement deux lettres majuscules (ex : FR), ou vide pour la détection automatique.",
     "cacheInvalid": "Les tailles de cache doivent être des entiers positifs.",
     "cacheBlockMultiple": "La taille de bloc du cache doit être un multiple positif de 4 K.",
-    "cacheBlockTooLarge": "La taille de bloc du cache doit être inférieure aux tailles disque et mémoire du cache."
+    "cacheBlockTooLarge": "La taille de bloc du cache doit être inférieure aux tailles disque et mémoire du cache.",
+    "chromeExecutable": "Exécutable Chrome",
+    "chromeExecutablePlaceholder": "ex : bin/chrome/{target}/{exe:chrome}",
+    "chromeExecutableResolved": "Exécutable résolu : {path}",
+    "chromeExecutableNotFound": "Exécutable résolu introuvable ; CHROME_BIN et la détection système de Chrome sont utilisés.",
+    "chromeExecutableRestart": "Une session de navigateur déjà démarrée conserve l'ancien exécutable jusqu'au redémarrage."
   },
   "adminPassword": {
     "title": "Changer le mot de passe admin",

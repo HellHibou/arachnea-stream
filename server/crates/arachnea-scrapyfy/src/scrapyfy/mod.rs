@@ -34,10 +34,10 @@ pub mod http_client;
 pub use arachnea_http::{ArachneaHttpError, HttpProxyConfig};
 pub use http_client::HttpClient;
 pub use http_client::{
-    ScraperBrowserClickConfig, ScraperBrowserContext, ScraperBrowserTokenCacheScope,
-    ScraperBrowserTokenConfig, ScraperBrowserTokenRetry, ScraperBrowserTokenSource,
-    ScraperHttpConfig, ScraperHttpExecution, ScraperHttpMode, ScraperHttpUserAgentProfile,
-    SharedProxyConfigHandle,
+    set_chrome_executable, ScraperBrowserClickConfig, ScraperBrowserContext,
+    ScraperBrowserTokenCacheScope, ScraperBrowserTokenConfig, ScraperBrowserTokenRetry,
+    ScraperBrowserTokenSource, ScraperHttpConfig, ScraperHttpExecution, ScraperHttpMode,
+    ScraperHttpUserAgentProfile, SharedProxyConfigHandle,
 };
 
 /// HTML document retrieval with optional literal JavaScript redirects.
@@ -126,8 +126,9 @@ pub mod proxy_settings;
 /// Scrapyfy administrator overrides owned by this crate.
 pub mod admin_settings;
 pub use admin_settings::{
-    validate_current_country, ScraperAdminSettings, CACHE_BLOCK_SIZE_KEY, CACHE_MAX_DISK_BYTES_KEY,
-    CACHE_MAX_MEMORY_BYTES_KEY, CURRENT_COUNTRY_KEY,
+    resolve_chrome_executable, validate_current_country, ScraperAdminSettings,
+    CACHE_BLOCK_SIZE_KEY, CACHE_MAX_DISK_BYTES_KEY, CACHE_MAX_MEMORY_BYTES_KEY,
+    CURRENT_COUNTRY_KEY,
 };
 
 /// Multi-source query aggregator.

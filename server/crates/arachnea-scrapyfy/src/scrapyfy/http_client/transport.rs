@@ -1,16 +1,17 @@
-//! Lazy HTTP transport construction and routing-version cache invalidation.
+//! Lazy HTTP transport construction and routing/browser configuration cache invalidation.
 
 use anyhow::Result;
 use arachnea_http::{ArachneaHttpClient, ArachneaHttpConfig};
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use super::HttpClient;
 
 #[derive(Clone)]
-/// Cached transport tagged with the routing and local-country versions used to construct it.
+/// Cached transport tagged with the routing, country and browser configuration used to construct it.
 pub(super) struct CachedHttpClient {
     proxy_version: u64,
     local_country_version: u64,
+    chrome_executable: Option<PathBuf>,
     client: Arc<ArachneaHttpClient>,
 }
 
@@ -24,7 +25,7 @@ impl HttpClient {
         Box::pin(self.http_client_inner()).await
     }
 
-    /// Reuses the cached transport while routing versions match, otherwise constructs and caches a replacement.
+    /// Reuses the cached transport while routing versions and the browser executable match, otherwise caches a replacement.
     ///
     /// # Errors
     ///
@@ -32,12 +33,14 @@ impl HttpClient {
     async fn http_client_inner(&self) -> Result<Arc<ArachneaHttpClient>> {
         let proxy_state = self.proxy_handle.snapshot();
         let local_country_state = self.local_country.snapshot();
+        let chrome_executable = super::chrome_executable();
 
         {
             let guard = self.client.read().await;
             if let Some(cached) = guard.as_ref() {
                 if cached.proxy_version == proxy_state.version
                     && cached.local_country_version == local_country_state.version
+                    && cached.chrome_executable == chrome_executable
                 {
                     return Ok(cached.client.clone());
                 }
@@ -52,6 +55,9 @@ impl HttpClient {
             .request_timeout(request_timeout)
             .proxy_retry_replayable(self.http_config.proxy_retry_replayable.unwrap_or(false))
             .max_redirects(self.http_config.max_redirects);
+        if let Some(path) = &chrome_executable {
+            builder = builder.browser_executable(path.clone());
+        }
         #[cfg(feature = "arachnea-proxy")]
         {
             use arachnea_proxy::core::http::response_classifier::resolve_response_policy;
@@ -114,6 +120,7 @@ impl HttpClient {
         *guard = Some(CachedHttpClient {
             proxy_version: proxy_state.version,
             local_country_version: local_country_state.version,
+            chrome_executable,
             client: client.clone(),
         });
         Ok(client)

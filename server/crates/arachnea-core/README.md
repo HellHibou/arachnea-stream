@@ -88,6 +88,10 @@ does not provide a multi-table transaction through `TypedEntityStore`.
 
 `TauriControlerService` is application-agnostic. Application crates must provide the generated `tauri::Context`, embedded frontend asset provider, custom URI scheme, and API prefix. Keep Tauri application config files, capabilities, icons, and build scripts out of this crate.
 
+Desktop and server-tray Tauri event loops use `run_return`, allowing controller
+launch to return after normal application exit so the owning executable can
+clean up its runtime helpers. Core does not own application-specific cleanup.
+
 By default, the first configured frontend window hosts independent child webviews using Tauri's `unstable` multiwebview API. Its first child renders a 44 logical-pixel tab strip: the application frontend must recognize the injected `window.__DESKTOP_TAB_SHELL__` flag and render that shell instead of its regular page. Native window titles remain application-configured; tab titles follow document titles and initially inherit the native title.
 
 The shell invokes `desktop_tabs_snapshot`, `desktop_tabs_open`, `desktop_tabs_activate`, and `desktop_tabs_close` (the latter two take an `id`) and listens for `desktop-tabs-changed` snapshots containing `tabs: [{ id, title }]` and `active`. These commands are restricted to the shell webview. Managed page webviews additionally report document fullscreen through `desktop_tabs_set_fullscreen`. Opening activates the new tab; closing the last tab creates a fresh home tab. Hidden tabs retain state and may continue media playback until closed. Tabs are not persisted across application restarts. Application capabilities must cover the host window and its child webviews.

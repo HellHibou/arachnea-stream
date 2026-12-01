@@ -138,6 +138,11 @@ pub(crate) const HTTP_CHASER_SESSION_CACHE_REFRESH_MARGIN: std::time::Duration =
 pub(crate) const HTTP_CHASER_SOLVE_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(180);
 
+/// Maximum time allowed to close the shared Chrome instance during application shutdown.
+#[cfg(feature = "chaser-cf")]
+pub(crate) const HTTP_CHASER_SHUTDOWN_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(5);
+
 /// Maximum wait for the target selector after a browser click.
 #[cfg(feature = "chaser-cf")]
 pub(crate) const HTTP_CHASER_CLICK_WAIT_TIMEOUT: std::time::Duration =

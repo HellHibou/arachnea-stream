@@ -150,15 +150,21 @@ pub struct SettingsResponse {
     pub cache_block_size_bytes: u64,
     /// Where the effective block size comes from.
     pub cache_block_size_bytes_source: SettingSource,
+    /// Effective browser executable pattern used by `chaser-cf`.
+    pub chrome_executable: String,
+    /// Where the effective browser executable pattern comes from.
+    pub chrome_executable_source: SettingSource,
+    /// Resolved browser executable path when the file exists.
+    pub resolved_chrome_executable: Option<String>,
 }
 
 /// Request body of `update-settings`.
 ///
 /// Absent fields keep their current value. An empty `entrypoint_root` clears
-/// the persisted root, as does an empty `current_country` or a zero cache
-/// size. Cache sizes are expressed in K (kilobytes). HTTP port, network and
-/// root fields pinned by command-line options are ignored without changing
-/// their persisted values.
+/// the persisted root, as does an empty `current_country`, an empty
+/// `chrome_executable` or a zero cache size. Cache sizes are expressed in K
+/// (kilobytes). HTTP port, network, root and scraper fields pinned by
+/// command-line options are ignored without changing their persisted values.
 #[derive(Debug, Default, Deserialize)]
 pub struct UpdateSettingsRequest {
     /// Partial proxy settings, independent from the REST listener settings.
@@ -185,6 +191,9 @@ pub struct UpdateSettingsRequest {
     /// New cache block size in K; `0` clears it.
     #[serde(default, alias = "cacheBlockSizeBytes")]
     pub cache_block_size_bytes: Option<u64>,
+    /// New browser executable pattern or absolute path; an empty string clears it.
+    #[serde(default, alias = "chromeExecutable")]
+    pub chrome_executable: Option<String>,
 }
 
 /// Response of `update-settings`.

@@ -3,9 +3,10 @@
 //! Routes are registered once against [`ReloadableStreamScraper`]; every
 //! request resolves the active [`StreamScraper`] instance at call time.
 //! Validated rebuilds construct a replacement off the request path and swap it
-//! in only when construction succeeds, producing a detailed report.
+//! in only when construction succeeds, resetting the shared Chrome instance
+//! before publishing the replacement and producing a detailed report.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::sync::{Arc, RwLock};
 
 use arachnea_core::controler::{ControlerService, ControlerServiceExt};
@@ -37,8 +38,8 @@ pub(crate) struct RegistrationEndpoints {
 /// Stable facade holding the active [`StreamScraper`] instance.
 ///
 /// All controller routes resolve the active instance at request time, so a
-/// successful reload swaps the instance without interrupting in-flight
-/// requests or re-registering routes.
+/// successful reload swaps the instance without re-registering routes. In-flight
+/// browser operations can be interrupted when the shared Chrome instance is reset.
 pub struct ReloadableStreamScraper {
     rebuild: tokio::sync::Mutex<()>,
     options: RwLock<StreamScraperBuildOptions>,
@@ -148,6 +149,16 @@ impl ReloadableStreamScraper {
     /// # Errors
     /// Returns an error when the replacement instance cannot be built.
     pub async fn apply_scraper_settings(&self, settings: &ScraperAdminSettings) -> Result<()> {
+        let chrome_executable = settings
+            .resolved_chrome_executable()
+            .context("Invalid browser executable setting")?;
+        if chrome_executable.is_none() {
+            tracing::warn!(
+                pattern = settings.effective_chrome_executable(),
+                "Configured browser executable was not found; falling back to CHROME_BIN and system Chrome detection"
+            );
+        }
+        arachnea_scrapyfy::set_chrome_executable(chrome_executable);
         let new_config = settings.scraper_cache_config();
         let cache_changed = {
             let current = self
@@ -218,7 +229,8 @@ impl ReloadableStreamScraper {
     /// Builds a replacement from a group already validated by Scrapyfy, then swaps it in.
     ///
     /// The sequence is replacement construction off the request path, restoration
-    /// of registration-time endpoints and runtime options, then the atomic swap.
+    /// of registration-time endpoints and runtime options, shared Chrome reset,
+    /// then the atomic swap.
     /// The active instance keeps serving requests while the replacement is built.
     ///
     /// # Returns
@@ -228,8 +240,8 @@ impl ReloadableStreamScraper {
     /// left untouched.
     ///
     /// # Errors
-    /// Returns an error only for unexpected internal failures such as a panicked
-    /// build task.
+    /// Returns an error for unexpected internal failures such as a panicked
+    /// build task, or when shared Chrome cleanup fails.
     pub async fn rebuild_validated(&self) -> Result<RuntimeReloadReport> {
         let _guard = self.rebuild.lock().await;
         self.rebuild_current().await
@@ -262,7 +274,11 @@ impl ReloadableStreamScraper {
         .await
     }
 
-    /// Constructs and publishes a scraper while the caller holds the rebuild mutex.
+    /// Constructs a scraper, resets Chrome, and publishes it under the rebuild mutex.
+    ///
+    /// # Errors
+    ///
+    /// Returns worker, Chrome reset or default proxy-route publication failures.
     async fn rebuild_current(&self) -> Result<RuntimeReloadReport> {
         let options = self
             .options
@@ -300,6 +316,9 @@ impl ReloadableStreamScraper {
                     .read()
                     .expect("stream scraper runtime options lock poisoned")
                     .apply_to(&mut scraper.scraper_agregator);
+                arachnea_http::engine::chaser_cf::reset_shared_browser()
+                    .await
+                    .context("Failed to reset the shared chaser-cf browser during reload")?;
                 scraper.proxy_handle().publish_default_route()?;
                 *self.inner.write().expect("stream scraper lock poisoned") = Arc::new(scraper);
                 report.applied = true;

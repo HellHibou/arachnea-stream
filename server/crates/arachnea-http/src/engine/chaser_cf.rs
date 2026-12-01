@@ -7,7 +7,10 @@ use session_cache::{set_cookie_header, ChaserSessionCache, TypedCloudflareSessio
 
 use std::{
     collections::HashMap,
-    sync::{Arc, OnceLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, OnceLock,
+    },
     time::{Duration, Instant},
 };
 
@@ -82,9 +85,79 @@ use crate::HTTP_CHASER_CLEARANCE_CLICK_INTERVAL_MS as CLEARANCE_CLICK_INTERVAL_M
 /// `Browser process exited with status ExitStatus(ExitStatus(0))`.
 static GLOBAL_BROWSER: OnceLock<Arc<RwLock<Option<Arc<BrowserManager>>>>> = OnceLock::new();
 
+/// Terminal shutdown flag preventing browser creation while the application exits.
+static BROWSER_SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
 /// Returns the process-wide shared chaser-cf browser manager slot.
 fn global_browser_slot() -> &'static Arc<RwLock<Option<Arc<BrowserManager>>>> {
     GLOBAL_BROWSER.get_or_init(|| Arc::new(RwLock::new(None)))
+}
+
+/// Closes the process-wide Chrome instance owned by chaser-cf.
+///
+/// This operation is terminal and idempotent: subsequent browser operations fail
+/// instead of launching Chrome again. It does not launch Chrome when unused or
+/// affect independently opened browser instances. Active solver pages are closed
+/// with the browser. The shutdown wait is bounded to five seconds.
+///
+/// # Errors
+///
+/// Returns `ChaserCfFailure` when the browser cannot be contacted or the shutdown
+/// deadline expires. An exclusively owned manager is also released so its child
+/// process is killed on drop, even if the close command fails.
+pub async fn shutdown_shared_browser() -> Result<(), ArachneaHttpError> {
+    BROWSER_SHUTDOWN.store(true, Ordering::SeqCst);
+    close_shared_browser().await
+}
+
+/// Closes and releases the shared Chrome instance so the next browser operation
+/// initializes a new manager using its current engine configuration.
+///
+/// Active browser pages are closed. No browser is launched when unused. This
+/// operation does not undo a terminal [`shutdown_shared_browser`] request.
+///
+/// # Errors
+///
+/// Returns `ChaserCfFailure` when the browser cannot be contacted or the
+/// five-second close deadline expires.
+pub async fn reset_shared_browser() -> Result<(), ArachneaHttpError> {
+    close_shared_browser().await
+}
+
+/// Serializes browser closure against initialization and releases the global manager.
+///
+/// # Errors
+///
+/// Returns a browser failure or an error when the close deadline expires.
+async fn close_shared_browser() -> Result<(), ArachneaHttpError> {
+    tokio::time::timeout(crate::HTTP_CHASER_SHUTDOWN_TIMEOUT, async {
+        let mut slot = global_browser_slot().write().await;
+        let Some(manager) = slot.take() else {
+            return Ok(());
+        };
+        let result = async {
+            if !manager.is_healthy() {
+                return Ok(());
+            }
+            let (page, _) = manager
+                .new_page(None, "about:blank")
+                .await
+                .map_err(|err| ArachneaHttpError::ChaserCfFailure(err.to_string()))?;
+            page.execute(chaser_oxide::cdp::browser_protocol::browser::CloseParams::default())
+                .await
+                .map_err(|err| ArachneaHttpError::ChaserCfFailure(err.to_string()))?;
+            Ok(())
+        }
+        .await;
+        if let Ok(manager) = Arc::try_unwrap(manager) {
+            manager.shutdown().await;
+        }
+        result
+    })
+    .await
+    .map_err(|_| {
+        ArachneaHttpError::ChaserCfFailure("shared browser shutdown timed out".to_string())
+    })?
 }
 
 /// chaser-cf adapter that resolves Cloudflare sessions and, for direct
@@ -146,11 +219,13 @@ impl ChaserCfEngine {
     /// Chrome configuration comes from `ChaserConfig::from_env()`, then forces a
     /// non-headless, lazily initialized Windows profile with the adapter's
     /// automation and software-GPU flags. Existing `CHASER_EXTRA_ARGS` entries
-    /// are preserved.
+    /// are preserved. An explicit `browser_executable` in `config` overrides
+    /// the `CHROME_BIN` environment value and system detection.
     ///
     /// # Arguments
     ///
-    /// - `config`: Client configuration supplying the refresh margin.
+    /// - `config`: Client configuration supplying the refresh margin and the
+    ///   optional browser executable.
     /// - `proxy_url`: Effective proxy URL, if any. It must include a host and
     ///   port; credentials require a password.
     /// - `session_store`: Store used for cached sessions.
@@ -172,7 +247,7 @@ impl ChaserCfEngine {
         // `with_extra_args`: the latter *replaces* the whole set, which would
         // silently discard the flags `ChaserConfig::from_env` just parsed from
         // `CHASER_EXTRA_ARGS` and turn that documented override into a no-op.
-        let chaser_config = ChaserConfig::from_env()
+        let mut chaser_config = ChaserConfig::from_env()
             .with_headless(false)
             .with_timeout(CHASER_SOLVE_TIMEOUT)
             .with_lazy_init(true)
@@ -189,6 +264,10 @@ impl ChaserCfEngine {
             // completes. SwiftShader is Chrome's software GPU.
             .add_extra_arg("--enable-unsafe-swiftshader")
             .add_extra_arg("--ignore-gpu-blocklist");
+
+        if let Some(browser_executable) = &config.browser_executable {
+            chaser_config = chaser_config.with_chrome_path(browser_executable.clone());
+        }
 
         let engine = Self {
             config: chaser_config,
@@ -288,12 +367,22 @@ impl ChaserCfEngine {
     /// Returns the process-wide shared chaser-cf browser manager, creating it
     /// lazily when needed.
     async fn browser_manager(&self) -> Result<Arc<BrowserManager>, ArachneaHttpError> {
+        if BROWSER_SHUTDOWN.load(Ordering::SeqCst) {
+            return Err(ArachneaHttpError::ChaserCfFailure(
+                "browser is shutting down".to_string(),
+            ));
+        }
         let slot = global_browser_slot();
         if let Some(manager) = slot.read().await.as_ref() {
             return Ok(manager.clone());
         }
 
         let mut slot = slot.write().await;
+        if BROWSER_SHUTDOWN.load(Ordering::SeqCst) {
+            return Err(ArachneaHttpError::ChaserCfFailure(
+                "browser is shutting down".to_string(),
+            ));
+        }
         if let Some(manager) = slot.as_ref() {
             return Ok(manager.clone());
         }
@@ -302,6 +391,14 @@ impl ChaserCfEngine {
                 .await
                 .map_err(|err| ArachneaHttpError::ChaserCfFailure(err.to_string()))?,
         );
+        if BROWSER_SHUTDOWN.load(Ordering::SeqCst) {
+            if let Ok(manager) = Arc::try_unwrap(manager) {
+                manager.shutdown().await;
+            }
+            return Err(ArachneaHttpError::ChaserCfFailure(
+                "browser is shutting down".to_string(),
+            ));
+        }
         *slot = Some(manager.clone());
         Ok(manager)
     }
@@ -349,7 +446,9 @@ impl ChaserCfEngine {
     /// Resolves a fresh Cloudflare session directly on the shared browser.
     ///
     /// Waits up to 90 seconds for clearance, then requires a `cf_clearance`
-    /// cookie. The page is closed even when solving fails.
+    /// cookie. Chrome's HTTP response-code navigation error does not skip this
+    /// wait; other navigation errors fail immediately. The page is closed even
+    /// when solving fails.
     ///
     /// # Arguments
     ///
@@ -371,10 +470,7 @@ impl ChaserCfEngine {
             .map_err(|err| ArachneaHttpError::ChaserCfFailure(err.to_string()))?;
         let (page, chaser) = self.open_solver_page(&manager, self.proxy.as_ref()).await?;
         let result = async {
-            chaser
-                .goto(url)
-                .await
-                .map_err(|err| ArachneaHttpError::ChaserCfFailure(err.to_string()))?;
+            navigate_solver_page(&page, url).await?;
 
             wait_for_clearance(&page, &chaser, 90).await;
 
@@ -436,7 +532,8 @@ impl ChaserCfEngine {
     /// Fetches the page HTML directly on the shared browser.
     ///
     /// Waits up to 30 seconds for clearance before reading the content. The page
-    /// is closed even when fetching fails.
+    /// is closed even when fetching fails. Chrome's HTTP response-code navigation
+    /// error does not skip the wait; other navigation errors fail immediately.
     ///
     /// # Arguments
     ///
@@ -457,10 +554,7 @@ impl ChaserCfEngine {
             .map_err(|err| ArachneaHttpError::ChaserCfFailure(err.to_string()))?;
         let (page, chaser) = self.open_solver_page(&manager, self.proxy.as_ref()).await?;
         let result = async {
-            chaser
-                .goto(url)
-                .await
-                .map_err(|err| ArachneaHttpError::ChaserCfFailure(err.to_string()))?;
+            navigate_solver_page(&page, url).await?;
 
             wait_for_clearance(&page, &chaser, 30).await;
 
@@ -799,12 +893,13 @@ struct FrameClickPoint {
 /// # Returns
 ///
 /// `None` when no proxy URL is supplied; otherwise a proxy config preserving the
-/// URL scheme and optional username/password credentials.
+/// URL scheme and percent-decoding optional username/password credentials before
+/// they are supplied to Chrome's authentication handler.
 ///
 /// # Errors
 ///
 /// Returns `InvalidConfiguration` when the URL is invalid, lacks a host or port,
-/// or has a username without a password.
+/// has a username without a password, or contains non-UTF-8 credentials.
 fn chaser_proxy_from_url(
     proxy_url: Option<&str>,
 ) -> Result<Option<ProxyConfig>, ArachneaHttpError> {
@@ -826,14 +921,22 @@ fn chaser_proxy_from_url(
     })?;
     let mut config = ProxyConfig::new(host, port).with_scheme(url.scheme());
     if !url.username().is_empty() || url.password().is_some() {
-        config = config.with_auth(
-            url.username(),
-            url.password().ok_or_else(|| {
-                ArachneaHttpError::InvalidConfiguration(
-                    "chaser-cf proxy credentials require a password".to_string(),
-                )
-            })?,
-        );
+        let username = urlencoding::decode(url.username()).map_err(|_| {
+            ArachneaHttpError::InvalidConfiguration(
+                "chaser-cf proxy username must be valid UTF-8".to_string(),
+            )
+        })?;
+        let password = url.password().ok_or_else(|| {
+            ArachneaHttpError::InvalidConfiguration(
+                "chaser-cf proxy credentials require a password".to_string(),
+            )
+        })?;
+        let password = urlencoding::decode(password).map_err(|_| {
+            ArachneaHttpError::InvalidConfiguration(
+                "chaser-cf proxy password must be valid UTF-8".to_string(),
+            )
+        })?;
+        config = config.with_auth(username.into_owned(), password.into_owned());
     }
     Ok(Some(config))
 }

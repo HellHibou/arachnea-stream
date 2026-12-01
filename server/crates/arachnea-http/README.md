@@ -127,7 +127,31 @@ This crate is intended for authorized traffic only. Callers must respect target 
 
 Cloudflare detection considers only `403`, `429`, and `503` responses, and requires supporting signals such as `server: cloudflare`, `cf-ray`, `cf-mitigated`, `cf-` or `__cf` headers/cookies, or known challenge markers. A plain `403` is not enough by itself.
 When `Auto` reaches the browser fallback after an active Cloudflare block, the browser solver is asked for a fresh solve instead of reusing an engine-specific session cache.
-The chaser-cf adapter implements challenge handling directly on its shared Chrome instance, then returns `cf_clearance` cookies and the browser-observed user-agent to the shared caches. In `CloudflareBrowser` mode, `rquest` performs the subsequent request, redirects, and response handling. When invoked directly as an HTTP engine, `GET` returns the rendered browser HTML, while other methods are rejected except `HEAD` (which returns no body). It also supports persistent browser page sessions through the same shared Chrome process.
+The chaser-cf adapter implements challenge handling directly on its shared Chrome instance, then returns `cf_clearance` cookies and the browser-observed user-agent to the shared caches. In `CloudflareBrowser` mode, `rquest` performs the subsequent request, redirects, and response handling. When invoked directly as an HTTP engine, `GET` returns the rendered browser HTML, while other methods are rejected except `HEAD` (which returns no body). It also supports persistent browser page sessions through the same shared Chrome process. The executable can be selected with `ArachneaHttpConfig::builder().browser_executable(path)`; it overrides `CHROME_BIN`, while `clear_browser_executable()` restores the solver's `CHROME_BIN` and system-Chrome detection. The value is captured when the client is constructed.
+During session solving, Chrome's `net::ERR_HTTP_RESPONSE_CODE_FAILURE` navigation
+error does not close the page immediately: the solver continues its existing
+bounded clearance wait (90 seconds for a session, 30 seconds for direct page
+content). A session still requires a `cf_clearance` cookie to succeed. Other
+navigation failures remain fatal, and the page is closed after success or failure.
+
+Proxy URL credentials are percent-decoded before being passed to Chrome's
+authentication handler. This preserves the loopback username `context=<route>`
+alongside the runtime's ephemeral secret; passing the encoded `context%3D...`
+username would cause the loopback listener to reject authentication with HTTP 407.
+
+Applications using `chaser-cf` should call
+`engine::chaser_cf::shutdown_shared_browser().await` before exiting. It closes the
+shared Chrome instance, including active solver pages, with a five-second bound,
+and prevents subsequent browser creation. The call is idempotent and does not
+launch a browser when none was used. Independently opened Chrome instances are
+unaffected.
+
+For an in-process runtime reload, use
+`engine::chaser_cf::reset_shared_browser().await`. It closes active browser pages
+and releases the shared manager while allowing the next browser operation to
+initialize Chrome with its current configuration. It shares the five-second
+close bound and does not undo a terminal shutdown request.
+
 If the rquest handoff remains blocked, the client returns `CloudflareBlocked` after its bounded refresh policy; it does not retrieve HTML through the browser as a fallback. The solver and rquest must use the same proxy route, and clearance portability is target-dependent.
 Callers can force the browser solver with `ArachneaHttpConfig::builder().cloudflare_browser_solver(...)` or provide an engine instance with `cloudflare_browser_solver_instance(...)`.
 Injected custom engines keep full control over their own transport setup; the facade-level proxy configuration applies to built-in engines only.
@@ -213,7 +237,7 @@ retained page for the URL origin when a query-scoped browser workflow finishes.
 
 1. **Creation**: On the first `page_fetch` call for an origin, the session manager calls the engine's `open_browser_page_session()`. The page handle is cached in a `BrowserSessionHandle` behind the `BrowserSessionManager` (in-memory, keyed by origin + profile + proxy route).
 2. **Navigation**: Each browser operation navigates the retained page to `PageNavigationRequest.url`. `page_navigate` returns stable HTML when `collect_body` is enabled. A stable non-interstitial HTML page is usable for page interactions even when it does not issue a Cloudflare `cf_clearance` cookie. Browser cookies and the observed user-agent are handed back to the shared HTTP caches via `store_browser_session_metadata()`.
-3. **Click workflow**: `page_click` invokes the selected page element and waits for its result selector. This lets a page own its CAPTCHA callback, form submission, and DOM update without exposing the token to the caller.
+3. **Click workflow**: `page_click` waits up to 30 seconds for the document to finish loading and the selected element to appear, confirms that its click script returned success, then waits for the result selector. A missing target produces a distinct timeout before result polling starts. This lets a page own its CAPTCHA callback, form submission, and DOM update without exposing the token to the caller.
 4. **Token capture**: If `PageFetchRequest.turnstile_token_placeholder` is set, `page_fetch` reads an application Turnstile callback token from the page. With `reuse_turnstile_token: true`, the token is cached on the handle for the session's lifetime and reused without re-reading the page.
 5. **Fetch**: A JavaScript `fetch()` is executed within the page context with the configured method, URL, headers, and body. The token placeholder is replaced in memory (never logged).
 6. **Token-rejection classification**: If the fetch response matches `token_rejection_statuses` or `token_rejection_body_markers`, the client returns `TokenRejected`. The session and its page are preserved — the caller may retry with a fresh token.

@@ -101,6 +101,16 @@ impl BrowserPageSession for ChaserCfPageSession {
         })
     }
 
+    /// Waits for document readiness and the target, clicks once, then waits for the result.
+    ///
+    /// # Arguments
+    ///
+    /// - `request`: CSS selectors identifying the click target and its result.
+    ///
+    /// # Errors
+    ///
+    /// Returns `PageInteractionFailed` on evaluation failure or when the target
+    /// or result does not appear within its bounded wait.
     async fn click_and_wait(
         &mut self,
         request: PageClickRequest,
@@ -111,10 +121,30 @@ impl BrowserPageSession for ChaserCfPageSession {
             include_str!("../../../resources/chaser_cf/click_target.js"),
             selector = selector
         );
-        self.chaser
-            .evaluate(&click_script)
-            .await
-            .map_err(|err| ArachneaHttpError::PageInteractionFailed(err.to_string()))?;
+        self.page.bring_to_front().await.ok();
+        let click_started = Instant::now();
+        loop {
+            let clicked = self
+                .chaser
+                .evaluate(&click_script)
+                .await
+                .map_err(|err| ArachneaHttpError::PageInteractionFailed(err.to_string()))?
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            if clicked {
+                break;
+            }
+            if click_started.elapsed() >= CLICK_WAIT_TIMEOUT {
+                warn!(target: "arachnea_http::engine::chaser_cf",
+                    selector = %request.selector,
+                    "chaser-cf: timed out waiting for the page action target"
+                );
+                return Err(ArachneaHttpError::PageInteractionFailed(
+                    "timed out waiting for the page action target".to_string(),
+                ));
+            }
+            tokio::time::sleep(crate::HTTP_CHASER_PAGE_SELECTOR_POLL_INTERVAL).await;
+        }
         debug_dump(&self.chaser, "after-click").await;
 
         let wait_script = format!(

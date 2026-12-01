@@ -7,6 +7,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Portable archives and Tauri bundles now include `server/bin` as `bin/`. `server/bin/README.md` documents the per-platform Chrome layout used by the default executable pattern, with placeholder directories for all six release targets.
+
 - `release.mjs` gained a `--package <name>` option to select which packages a run produces: repeatable and/or comma-separated (`--package deb --package portable`, `--package "deb,portable"`), known names coming from the configuration (`dmg`, `nsis`, `msi`, `deb`, `rpm`, `appimage`) plus `portable` (portable archive) and `app` (macOS `.app` archive), and `all`/`*` keeping the default of every declared package. Unknown names abort with the list of known names; packages no selected target can produce are reported as a warning; platforms left with nothing to produce are skipped without compiling; `--list` (`produces:`) and `--dry-run` (`packages=[...]`) reflect the selection; the production method stays based on the declared bundles (selecting `portable` alone never switches a platform to Docker or unbuildable); and cleanup only removes the selected packages, so artifacts left out of the selection stay in place from previous runs.
 - `release.mjs` and `install-tools.mjs` now install the Rust toolchain when `cargo` is missing on a Linux/macOS host instead of failing: `ensureRustToolchain()` in `lib.mjs` offers the official rustup installer (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`, with a `wget` fallback) through the standard `[y/N]` confirmation, then prepends `~/.cargo/bin` to the process PATH so the run continues without restarting the shell. Refusing the prompt, a non-interactive terminal, or a Windows host keep the previous `` `cargo` is not installed `` error (Rust on Windows stays installed through `winget` as documented in `server/README.md`).
 - `install-tools.mjs` (and `release.mjs --no-install`) now ensure the host Tauri CLI (`cargo tauri`) whenever a selected platform builds natively: `ensureTauriCli()` in `lib.mjs` probes `cargo tauri --version` and, when the `cargo-tauri` binary is missing or older than the `tauriCliVersion` from `build-config.json`, offers `cargo install --locked --version <version> tauri-cli` through the standard `[y/N]` confirmation (same version as the cross image). Previously the CLI version was only forwarded to the Docker image, so a native Linux run without `cargo-tauri` failed late with `error: no such command: 'tauri'`; a refusal or non-interactive terminal keeps a contextualized error with the install command.
@@ -83,6 +85,10 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Added `PlatformTarget` detection and `resolve_executable_pattern`, supporting `{target}` and `{exe:name}` placeholders, Windows `.exe` expansion, absolute paths, and application-resource-relative paths. Callers keep the existence and fallback policy, except for the macOS bundle lookup below.
+
+- `resolve_executable_pattern` now resolves macOS application bundles: when the expanded path does not exist, it retries `<path>.app` and returns the executable under `Contents/MacOS/`, so the default `bin/chrome/{target}/{exe:chrome}` pattern works with a bundled `chrome.app`. A `.app` path configured directly is resolved the same way, while a missing file or bundle keeps the existing caller fallback (`CHROME_BIN`, then system Chrome).
+
 - Native JSON commands now participate in conditional ETag validation. The Tauri transport lifts the reserved `arachneaEtag` invoke field into a synthetic `If-None-Match` context header (removing it from the command payload) and relays a `304` status or produced ETag back in a `__arachnea_conditional_reply` wrapper with `etag`, `not_modified` and `value`. Replies without conditional metadata stay unchanged, so every existing native caller keeps its bare payload.
 - Added transport-captured native webview identity to JSON/binary controller contexts, HTTP path metadata for mount-scoped cookies, trusted native IPC checks and payload-free native response events. Admin IPC is restricted to the native administration window.
 
@@ -122,6 +128,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- Desktop and server-tray Tauri event loops now return to the owning executable on normal exit, allowing application runtime cleanup instead of exiting the process directly.
+- macOS executable pattern resolution now probes `.app` candidates in application resources, finding bundled Chrome under `Contents/Resources/` even when the unsuffixed executable path is missing.
 - The exported controller macro now resolves `ApplicationMode` through its defining crate, so callers no longer need that type imported at their crate root. Simplified URL-query fallback construction and made existing SQLite test lock scopes and single cancellation polling explicit without changing assertions.
 - Removed the obsolete debug/desktop default-mode paragraph attached to controller options; runtime mode selection is unchanged.
 - Removed redundant terminal returns in macOS controller shutdown/tray paths and derived `ApplicationMode::Default` with the existing `Server` default, without changing lifecycle or mode selection.
@@ -384,6 +392,8 @@ All notable changes to the server workspace are recorded here.
 ### <u>arachnea-stream</u>
 
 #### Added
+
+- Stream now resolves the configured Chrome executable at startup and on administration updates, publishes the existing file to `chaser-cf`, and logs the `CHROME_BIN`/system-Chrome fallback when it is missing. Browser processes already started keep their executable until restart.
 
 - Added the Twitch social streaming source with category sections, channel pages and search, and on-demand HLS playback in the native player. Broadcast dates use `YYYY-MM-DD`.
 - Added an optional `channel` object to `get_entry` responses. Odysee requires a valid signature and a channel claim ID, with the LBRY channel name as a display-name fallback. M6Play derives the attribution from the programme's replay service code and restricts the mapping to its four replay channels. The field is additive and source-owned category parameters stay opaque to the client.
@@ -702,6 +712,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- Successful Stream runtime reloads from administration or the tray now close the shared Chrome instance and release its manager before publishing the replacement, allowing chaser-cf to initialize again with the current settings. Active browser operations can be interrupted; build failures leave Chrome untouched.
+- Normal desktop/server-tray exit, Ctrl+C and Unix SIGTERM now close the application-owned chaser-cf Chrome instance before stopping the loopback proxy.
 - Guard Windows Credential Manager reads against null credential and blob pointers, and release the returned buffer even when the blob is invalid.
 - Restrict TF1 content inspection to requested/effective mediainfo URLs. CDN responses retain status-based classification without waiting for a prefix, while their historical reception window is preserved in collection. Keep delivery-code rejection, incomplete-evidence handling, routing and global search budgets unchanged.
 
@@ -772,6 +784,8 @@ All notable changes to the server workspace are recorded here.
 ### <u>arachnea-scrapyfy</u>
 
 #### Added
+
+- Added the persisted `chrome-executable` setting and `--chrome-executable` option for `chaser-cf`, with the default `bin/chrome/{target}/{exe:chrome}`. Administration reports the effective pattern and source plus the resolved path, validates placeholders, and applies updates through the shared runtime; missing files fall back to `CHROME_BIN` and system detection.
 
 - Added the generic `offset_items_field` post-processor for copying typed fields from relative list items with an optional fallback. Extended `extract_regex_items` to attach matches to fields on existing items and `normalize_duration` to convert clock durations into seconds.
 
@@ -873,6 +887,7 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- Cached HTTP transports now refresh on their next use when the resolved Chrome executable changes, including a reset to auto-detection; an already initialized browser still requires an application restart.
 - Documented `FetchRegexItemsFromItems.response_entries` to resolve its missing-documentation warning.
 
 - Exposed offline root POST body measurement on loaded collections and sources, reusing execution parameter, URL and body resolvers without returning payloads or credentials.
@@ -904,6 +919,8 @@ All notable changes to the server workspace are recorded here.
 ### <u>arachnea-http</u>
 
 #### Added
+
+- `ArachneaHttpConfig` now carries an optional `browser_executable` with `browser_executable` and `clear_browser_executable` builder methods. The `chaser-cf` engine applies it after `ChaserConfig::from_env()`, so it takes precedence over `CHROME_BIN`.
 
 - Tauri/Wry now applies prepared proxy contexts in both standalone WebViews and Tauri application windows, with isolated data stores and native authentication before navigation. macOS 14+ uses authenticated SOCKS5 on the shared port with direct failover disabled; Windows and Linux install proxy-scoped authentication handlers. Automatic proxy solver selection follows the normal feature priority. Unsupported platform/proxy combinations fail before navigation.
 
@@ -949,6 +966,11 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- Chaser-cf page actions now wait for the document and click target, and require a successful click result before waiting for the output iframe. This prevents a premature, unsuccessful click from silently skipping Papadustream player activation.
+- Added `reset_shared_browser` for in-process reloads: it shares bounded browser closure with terminal shutdown, releases the manager for lazy reinitialization, and cannot undo a terminal shutdown request.
+- Added terminal, idempotent `shutdown_shared_browser` cleanup with a five-second bound; shutdown prevents new browser creation and closes active solver pages.
+- The chaser-cf adapter now percent-decodes proxy usernames and passwords before Chrome authentication, preserving the internal `context=<route>` username and preventing loopback HTTP 407 failures caused by its encoded `context%3D...` form.
+- The chaser-cf session solver now keeps the page open for its bounded clearance wait when Chrome reports `net::ERR_HTTP_RESPONSE_CODE_FAILURE`, instead of closing it before the Cloudflare challenge can run. Other navigation errors still fail immediately, and a session still requires `cf_clearance`.
 - Removed a duplicate example import attribute and simplified a session-test string conversion, preserving the fixture value.
 - Removed redundant terminal returns from proxy runtime initialization and engine configuration, preserving enabled/disabled feature branches and existing error propagation.
 - Remove DEBUG dumps of the shared cookie cache and raw request body, retaining only body-size metadata and existing redacted headers. This prevents those diagnostics from exposing session values or payload credentials during transport qualification; request behavior is unchanged.
@@ -967,6 +989,8 @@ All notable changes to the server workspace are recorded here.
 ### <u>front-admin</u>
 
 #### Added
+
+- Settings now expose the Chrome executable pattern with command-line locking, localized placeholders, source/resolved-path hints and a restart notice. English and French translations are included.
 
 - Added a tri-state activation checkbox to the left of service search, applying only to editable filtered results, with confirmation for missing required credentials and a final catalog refresh. Updates stop on the first failure and retain the existing manual runtime reload.
 

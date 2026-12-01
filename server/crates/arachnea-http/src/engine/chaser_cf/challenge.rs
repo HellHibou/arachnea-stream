@@ -2,6 +2,34 @@
 
 use super::*;
 
+/// Navigates a solver page without aborting on Chrome's HTTP response-code error.
+///
+/// Cloudflare may return an HTTP error response while its challenge still needs
+/// to run. Callers must continue their bounded clearance wait and validate the
+/// resulting cookies before accepting the session.
+///
+/// # Arguments
+///
+/// - `page`: Browser page retained for the challenge and clearance wait.
+/// - `url`: Target URL to navigate to.
+///
+/// # Errors
+///
+/// Returns `ChaserCfFailure` for navigation errors other than
+/// `net::ERR_HTTP_RESPONSE_CODE_FAILURE`.
+pub(super) async fn navigate_solver_page(page: &Page, url: &str) -> Result<(), ArachneaHttpError> {
+    match page.goto(url).await {
+        Ok(_) => Ok(()),
+        Err(chaser_oxide::error::CdpError::ChromeMessage(message))
+            if message == "net::ERR_HTTP_RESPONSE_CODE_FAILURE" =>
+        {
+            info!("chaser-cf navigation reported an HTTP response-code failure; continuing the bounded clearance wait");
+            Ok(())
+        }
+        Err(err) => Err(ArachneaHttpError::ChaserCfFailure(err.to_string())),
+    }
+}
+
 /// Applies HTTP proxy credentials to a page when the proxy requires auth.
 ///
 /// # Arguments

@@ -118,7 +118,12 @@
     "localModeDisabled": "Local mode is only available with elevated privileges.",
     "restartRequired": "Restart required to apply changes.",
     "portInvalid": "Port must be between 1 and 65535.",
-    "rootInvalid": "Root must be a relative path with non-empty segments, for example arachnea or arachnea/admin."
+    "rootInvalid": "Root must be a relative path with non-empty segments, for example arachnea or arachnea/admin.",
+    "chromeExecutable": "Chrome Executable",
+    "chromeExecutablePlaceholder": "e.g., bin/chrome/{target}/{exe:chrome}",
+    "chromeExecutableResolved": "Resolved executable: {path}",
+    "chromeExecutableNotFound": "Resolved executable not found; CHROME_BIN and system Chrome detection are used.",
+    "chromeExecutableRestart": "A running browser session keeps the previous executable until restart."
   },
   "adminPassword": {
     "title": "Change Admin Password",

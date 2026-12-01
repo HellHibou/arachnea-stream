@@ -12,7 +12,7 @@ performance-diagnostics = ["arachnea-proxy?/performance-diagnostics"]
 default = []
 arachnea-proxy = ["dep:arachnea-proxy", "arachnea-proxy/rquest"]
 ghostwire = ["dep:ghostwire"]
-chaser-cf = ["dep:chaser-cf", "dep:chaser-oxide"]
+chaser-cf = ["dep:chaser-cf", "dep:chaser-oxide", "dep:urlencoding"]
 tauri-cloudflare-solver = ["dep:cookie", "dep:tao", "dep:tauri", "dep:wry", "dep:urlencoding", "dep:objc2", "dep:objc2-foundation", "dep:objc2-web-kit", "dep:libloading", "dep:webview2-com", "dep:windows-core", "dep:webkit2gtk"]
 tauri-cloudflare-solver-devtools = ["tauri-cloudflare-solver", "wry/devtools"]
 

@@ -81,6 +81,15 @@ pub const CACHE_MAX_MEMORY_BYTES_KEY: &str = "cache-max-memory-bytes";
 /// Configuration key of the cache block size, in K (kilobytes).
 pub const CACHE_BLOCK_SIZE_KEY: &str = "cache-block-size";
 
+/// Configuration key of the browser executable pattern used by `chaser-cf`.
+pub const CHROME_EXECUTABLE_KEY: &str = "chrome-executable";
+
+/// Default browser executable pattern used by `chaser-cf`.
+///
+/// `{target}` expands to the current platform identifier and `{exe:chrome}`
+/// expands to the platform-specific Chrome executable name.
+pub const DEFAULT_CHROME_EXECUTABLE_PATTERN: &str = "bin/chrome/{target}/{exe:chrome}";
+
 /// Safety bound on the age of a server-cache entry. Freshness is normally
 /// driven by ETag revalidation; entries older than this are dropped.
 pub const SERVER_CACHE_ENTRY_TTL: std::time::Duration =

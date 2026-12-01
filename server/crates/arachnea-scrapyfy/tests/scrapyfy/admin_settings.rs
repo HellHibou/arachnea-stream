@@ -19,12 +19,14 @@ fn cli_values_win_over_persisted_overrides() {
         cache_max_disk_bytes: Some(1000),
         cache_max_memory_bytes: None,
         cache_block_size_bytes: None,
+        chrome_executable: None,
     };
     let cli = ScraperAdminSettings {
         current_country: Some("DE".to_string()),
         cache_max_disk_bytes: None,
         cache_max_memory_bytes: Some(2000),
         cache_block_size_bytes: None,
+        chrome_executable: None,
     };
     let effective = persisted.merged_overriding(&cli);
     assert_eq!(effective.current_country.as_deref(), Some("DE"));
@@ -110,6 +112,7 @@ fn settings_roundtrip_through_configuration() {
         cache_max_disk_bytes: Some(102_400),
         cache_max_memory_bytes: None,
         cache_block_size_bytes: None,
+        chrome_executable: None,
     };
     settings.apply_to_configuration(&mut configuration);
     assert_eq!(
@@ -126,6 +129,7 @@ fn clearing_removes_configuration_keys() {
         cache_max_disk_bytes: Some(1000),
         cache_max_memory_bytes: Some(2000),
         cache_block_size_bytes: Some(16),
+        chrome_executable: None,
     }
     .apply_to_configuration(&mut configuration);
     ScraperAdminSettings::default().apply_to_configuration(&mut configuration);

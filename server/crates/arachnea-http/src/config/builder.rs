@@ -174,6 +174,31 @@ impl ArachneaHttpConfigBuilder {
         self
     }
 
+    /// Sets the browser executable used by the `chaser-cf` solver.
+    ///
+    /// # Arguments
+    ///
+    /// - `path`: Executable path selected by the caller. It takes precedence
+    ///   over the solver's environment and system detection.
+    ///
+    /// # Returns
+    ///
+    /// The updated builder.
+    pub fn browser_executable(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.config.browser_executable = Some(path.into());
+        self
+    }
+
+    /// Clears the explicit browser executable and restores solver auto-detection.
+    ///
+    /// # Returns
+    ///
+    /// The updated builder.
+    pub fn clear_browser_executable(mut self) -> Self {
+        self.config.browser_executable = None;
+        self
+    }
+
     /// Sets the outbound proxy or transport override.
     ///
     /// # Arguments

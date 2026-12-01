@@ -6,7 +6,7 @@
   "productName": "arachnea",
   "portableSource": "../server",
   "portable": {
-    "include": ["services"],
+    "include": ["services", "bin"],
     "exclude": ["credentials", "credentials.json", "cache", "store-proxy-inventory.json", "store-cloudflare-session.json"]
   },
   "platforms": [
