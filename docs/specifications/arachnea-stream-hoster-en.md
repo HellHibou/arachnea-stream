@@ -321,10 +321,14 @@ playback decoding. The implementation uses existing YAML sub-queries and
 sandboxed `exec_js` actions; it requires no Rust extension or browser session.
 Attestation keys and tokens are created per resolution and are not persisted.
 
-The proof accepts difficulty 0–20 and tries at most 1,048,576 candidates within
-Scrapyfy's JavaScript loop budget. Unsupported difficulty, an exhausted budget
-or an invalid AES-GCM tag fails resolution. Proof execution in Boa can take
-several minutes on a cold resolution, depending on the challenge and CPU.
+The proof accepts difficulty 0–20 and tries at most 1,048,576 candidates in
+Scrapyfy's synchronous QuickJS JIT runtime. It limits computation to the smaller
+of 20 seconds and `expires_in - 3` seconds, checking the deadline every 64
+candidates and before returning a solution; missing/invalid expiry or at most
+3 seconds remaining fails immediately. The action also has a wall-clock budget.
+Unsupported difficulty, an exhausted budget or an invalid AES-GCM tag fails
+resolution. P-256 and AES-GCM remain implemented in JavaScript; native Web Crypto
+is not installed.
 Interactive image-CAPTCHA fallback is not implemented. Hosts that require a distinct authorized embedding parent
 can reject the request: the resolver only has the supplied embed URL as parent
 context. External subtitle tracks are exposed through the application proxy;

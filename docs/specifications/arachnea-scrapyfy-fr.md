@@ -1571,8 +1571,11 @@ Transformations génériques de valeurs texte.
 `caesar_shift` fait pivoter les lettres ASCII d'un décalage signé. `regex_replace_all` effectue un remplacement regex global. `bytes_shift` applique un décalage signé avec retour à zéro sur chaque octet UTF-8 et conserve la valeur lorsque le résultat n'est pas un UTF-8 valide. `reverse` inverse les scalaires Unicode. `json_extract_text` parse chaque valeur courante comme JSON et retourne le scalaire ciblé par son pointeur JSON.
 
 ### `exec_js`
-Exécute du JavaScript dans un sandbox isolé (moteur `boa_engine`) et retourne les
-nouvelles variables globales numériques sous forme de lignes `Nom=Valeur`.
+Exécute du JavaScript dans un runtime synchrone isolé `quickjs-jit` 0.14.2 avec
+compilateur JIT natif attaché. Retourne les propriétés globales numériques
+énumérables sous forme de lignes `Nom=Valeur`. Chaque action crée un contexte
+neuf ; `window` est un objet vide séparé et remplaçable, et les méthodes
+d’écriture de `document` sont remplaçables.
 
 Tout contenu écrit avec `document.write(...)` / `document.writeln(...)` est retourné
 sous forme d'une ligne unique `document_write=<contenu>`. C'est le seul canal qui
@@ -1591,11 +1594,38 @@ Trois sources JavaScript sont exécutées dans cet ordre :
    pas récupérées.
 3. **Texte du pipeline** (`text`) : chaque valeur courante comme code JavaScript.
 
-Les scripts injectés depuis le HTML et la configuration sont limités aux 50 premières sources combinées ; le texte du pipeline est évalué ensuite. `timeout_ms` correspond à un budget de boucles de `max(timeout_ms × 20 000, 10 000 000)` ; ce n’est pas une échéance de temps réel.
+Les scripts HTML/configurés sont limités aux 50 premières sources combinées ; le
+texte du pipeline est évalué ensuite, comme script global non strict. Une promesse
+JavaScript retournée est attendue avant la source suivante ; les jobs exécutables
+sont vidés avant de continuer. Un rejet, une promesse dépassant le délai ou un
+rejet non traité observé fait échouer l’action sans sortie partielle.
+Les fonctions hôtes asynchrones natives, `crypto.subtle`, modules, timers, réseau
+et accès disque ne sont pas installés. Byse conserve ses helpers crypto JavaScript.
+
+`timeout_ms` devient un budget mural positif partagé entre initialisation du
+runtime/JIT, sources, jobs de promesses et collecte des sorties. Il remplace le
+budget de boucles Boa. Deux workers CPU exécutent les actions ; le thread appelant
+attend de façon synchrone. La file contient au plus 32 actions ; sa saturation
+échoue immédiatement et le séjour en file est limité séparément à une seconde.
+L’interruption est coopérative : les opérations natives synchrones du moteur et
+la destruction du compilateur peuvent se terminer après l’échéance. Le pipeline
+synchrone ne propage pas l’annulation de la requête ; un dépassement de l’attente
+de réponse signale toutefois au worker d’interrompre l’action.
+
+Limites par action : 4 Mio de sources configurées/pipeline et de HTML injecté,
+64 Mio de tas QuickJS, 1 Mio de pile JS et 1 Mio de sorties cumulées, préfixe
+`document_write=` inclus. Le JIT dispose de budgets séparés : 8 Mio chacun pour
+le code natif et les métadonnées, 16 Mio chacun pour les snapshots et l’IR du
+compilateur, une file de 16 compilations, un worker de compilation et une seconde par
+compilation. Ces budgets ne constituent pas une limite du RSS total du processus.
+L’initialisation du compilateur natif est obligatoire, sans repli vers Boa ou un
+runtime explicitement interprété. Le JIT peut utiliser ses voies interprétées
+normales pour les fonctions non compilables. Les diagnostics de l’action
+n’incluent ni code source, ni résultats, ni valeurs levées par JavaScript.
 
 | Champ | Type | Défaut | Description |
 |---|---|---|---|
-| `timeout_ms` | u64 | 500 | Budget max d'instructions via `loop_iteration_limit` |
+| `timeout_ms` | u64 | 500 | Budget mural positif pour toute l’action, hors séjour borné en file |
 | `inject_html_scripts` | bool | false | Si vrai, extrait les scripts du HTML de réponse et les exécute avant le code principal |
 | `scripts` | string[] | [] | Liste de JS en dur à injecter avant le code principal |
 

@@ -1538,8 +1538,10 @@ Generic transformations for text values.
 `caesar_shift` rotates ASCII letters by a signed offset. `regex_replace_all` performs a global regex replacement. `bytes_shift` applies a wrapping signed delta to every UTF-8 byte and preserves a value when the result is not valid UTF-8. `reverse` reverses Unicode scalar values. `json_extract_text` parses each current value as JSON and returns the scalar addressed by its JSON Pointer.
 
 ### `exec_js`
-Executes JavaScript in an isolated sandbox (`boa_engine`) and returns new global
-numeric variables as `Name=Value` lines.
+Executes JavaScript in an isolated synchronous `quickjs-jit` 0.14.2 runtime with
+the native JIT compiler attached. Returns enumerable numeric globals as
+`Name=Value` lines. Each action gets a fresh context; `window` is a separate,
+replaceable empty object and `document` provides replaceable write methods.
 
 Anything written with `document.write(...)` / `document.writeln(...)` is returned
 as a single `document_write=<content>` line. That is the only channel that carries
@@ -1556,11 +1558,36 @@ Three JavaScript sources run in this order:
    the current `response_body`, in document order. External script URLs are not fetched.
 3. **Pipeline text** (`text`): each current value as JavaScript source.
 
-The injected HTML/configured scripts are limited to the first 50 combined sources; pipeline text is evaluated afterward. `timeout_ms` maps to a loop iteration budget of `max(timeout_ms × 20,000, 10,000,000)`; it is not a wall-clock deadline.
+The injected HTML/configured scripts are limited to the first 50 combined sources;
+pipeline text is evaluated afterward. Sources use non-strict global script semantics.
+A returned JavaScript promise is awaited before the next source; runnable jobs are
+drained before proceeding. Rejection, a pending promise exceeding the deadline,
+or an observed unhandled rejection fails the action without partial results.
+Native asynchronous host functions, `crypto.subtle`, modules, timers, network and
+filesystem access are not installed. Byse retains its JavaScript crypto helpers.
+
+`timeout_ms` is a positive wall-clock budget shared by runtime/JIT initialization,
+all sources, promise jobs and output collection. This replaces Boa's loop budget.
+Two CPU workers execute actions while the calling thread waits synchronously.
+The queue holds at most 32 actions; saturation fails immediately and queue
+residence is limited to 1 second separately from the execution budget. Deadline
+interruption is cooperative; synchronous native engine work and compiler teardown
+can finish after the deadline. Caller cancellation is not propagated by the
+existing synchronous pipeline; a caller response-wait timeout signals the worker.
+
+Per action, limits are 4 MiB of configured/pipeline source and injected HTML input,
+64 MiB QuickJS heap, 1 MiB JS stack, and 1 MiB combined output including the
+`document_write=` prefix. The JIT has separate limits: 8 MiB each for native code
+and metadata, 16 MiB each for snapshots and compiler IR, a 16-job compilation
+queue, one compiler worker and 1 second per compilation. These are resource budgets,
+not a total process RSS cap. The native compiler must initialize successfully;
+there is no fallback to Boa or an explicitly interpreter-only runtime. Unsupported
+functions may still execute through the JIT's normal interpreter paths.
+Script bodies, results and thrown values are excluded from action diagnostics.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `timeout_ms` | u64 | 500 | Max instruction budget via `loop_iteration_limit` |
+| `timeout_ms` | u64 | 500 | Positive wall-clock budget for the complete action, excluding bounded queue residence |
 | `inject_html_scripts` | bool | false | When true, extracts scripts from the HTML response body and executes them first |
 | `scripts` | string[] | [] | Hardcoded JS snippets injected before the main code |
 

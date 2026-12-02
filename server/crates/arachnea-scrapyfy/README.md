@@ -537,3 +537,15 @@ The loaded source exposes both the raw YAML-file hash and the effective
 configuration identity. Existing Scrapyfy conditional fragments continue using
 the effective identity, including editable overrides; callers can separately
 request the file-only hash when their contract requires it.
+
+## JavaScript actions
+
+`exec_js` uses `quickjs-jit` and `quickjs-jit-runtime` 0.14.2 with a native
+compiler attached to a fresh synchronous VM per action. The existing action
+pipeline remains synchronous; two CPU workers and a bounded queue limit concurrent
+VM execution. `timeout_ms` is now a wall-clock budget for the complete action,
+with separate bounded queue residence, rather than Boa's former loop budget.
+Returned JavaScript promises are awaited; native asynchronous APIs and
+`quickjs-jit-stdlib` crypto are deferred. Byse keeps its JavaScript crypto helpers.
+See the [English YAML contract](../../../docs/specifications/arachnea-scrapyfy-en.md#exec_js)
+for resource limits, error behavior and the preserved source/output formats.

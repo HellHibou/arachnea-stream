@@ -173,14 +173,50 @@ pub(crate) const BROWSER_DEFAULT_TOKEN_RETRY:
 /// Maximum injected HTML/configured scripts executed before the main pipeline text.
 pub(crate) const JS_MAX_SCRIPTS: usize = 50;
 
-/// Default JavaScript runtime loop iteration limit.
-pub(crate) const JS_DEFAULT_LOOP_LIMIT: u64 = 10_000_000;
-
 /// Default JavaScript action timeout in milliseconds.
 pub(crate) const JS_DEFAULT_TIMEOUT_MS: u64 = 500;
 
-/// JavaScript loop iterations allowed per configured millisecond before applying the floor.
-pub(crate) const JS_LOOP_ITERATIONS_PER_MS: u64 = 20_000;
+/// Maximum number of simultaneous isolated JavaScript executions.
+pub(crate) const JS_WORKERS: usize = 2;
+
+/// Maximum number of JavaScript actions waiting for a worker.
+pub(crate) const JS_QUEUE_CAPACITY: usize = 32;
+
+/// Maximum queue residence time before JavaScript execution, in milliseconds.
+pub(crate) const JS_QUEUE_TIMEOUT_MS: u64 = 1_000;
+
+/// Maximum total configured, HTML and pipeline source bytes per action.
+pub(crate) const JS_MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Maximum combined document and numeric output bytes per action.
+pub(crate) const JS_MAX_OUTPUT_BYTES: usize = 1024 * 1024;
+
+/// Maximum QuickJS heap allocation per isolated action, in bytes.
+pub(crate) const JS_MEMORY_LIMIT_BYTES: usize = 64 * 1024 * 1024;
+
+/// Maximum JavaScript stack size per isolated action, in bytes.
+pub(crate) const JS_STACK_LIMIT_BYTES: usize = 1024 * 1024;
+
+/// Maximum native JIT code bytes retained by one action.
+pub(crate) const JS_JIT_CODE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Maximum JIT metadata bytes retained by one action.
+pub(crate) const JS_JIT_METADATA_BYTES: usize = 8 * 1024 * 1024;
+
+/// Maximum queued JIT snapshot bytes per action.
+pub(crate) const JS_JIT_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum active compiler intermediate representation bytes per action.
+pub(crate) const JS_JIT_IR_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum queued compilation jobs per action.
+pub(crate) const JS_JIT_QUEUE_CAPACITY: usize = 16;
+
+/// Maximum duration of one background JIT compilation, in milliseconds.
+pub(crate) const JS_JIT_COMPILE_TIMEOUT_MS: u64 = 1_000;
+
+/// Backoff when a returned JavaScript promise has no runnable jobs, in milliseconds.
+pub(crate) const JS_PROMISE_POLL_MS: u64 = 1;
 
 // Query and post-process execution
 

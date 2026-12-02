@@ -428,10 +428,11 @@ pub enum ScraperAction {
 
     /// Unpacks literal Dean Edwards Packer blocks without executing JavaScript.
     UnpackPacker,
-    /// Executes JavaScript in a sandboxed engine and returns new global numeric
-    /// variables as `Name=Value` lines.
+    /// Executes global JavaScript in an isolated synchronous QuickJS JIT runtime,
+    /// returning enumerable numeric globals and captured document writes.
     ExecJs {
-        /// Maximum execution time per script in milliseconds.
+        /// Positive wall-clock budget for the complete action in milliseconds,
+        /// excluding bounded queue residence; returned JS promises are awaited.
         #[serde(default = "default_exec_js_timeout")]
         timeout_ms: u64,
         /// When true, inline `<script>` blocks are extracted from the HTML

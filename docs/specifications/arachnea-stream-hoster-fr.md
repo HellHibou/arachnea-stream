@@ -341,11 +341,14 @@ utilise les sous-requêtes YAML et les actions `exec_js` isolées existantes,
 sans extension Rust ni session navigateur. Les clés d’attestation et les
 jetons sont recréés à chaque résolution et ne sont pas persistés.
 
-La preuve accepte une difficulté de 0 à 20 et essaie au plus 1 048 576 candidats,
-dans la limite de boucles JavaScript de Scrapyfy. Une difficulté non prise en
-charge, un budget épuisé ou un tag AES-GCM invalide fait échouer la résolution.
-Le calcul dans Boa peut prendre plusieurs minutes lors d’une résolution initiale,
-selon le défi et le processeur. Le repli vers un CAPTCHA d’images interactif
+La preuve accepte une difficulté de 0 à 20 et essaie au plus 1 048 576 candidats
+dans le runtime QuickJS JIT synchrone de Scrapyfy. Son calcul est limité au minimum
+de 20 secondes et de `expires_in - 3` secondes, avec contrôle du délai tous les
+64 candidats et avant le retour d’une solution. Une expiration absente/invalide
+ou un délai restant d’au plus 3 secondes provoque un échec immédiat. L’action
+possède également un budget mural. Une difficulté non prise en charge, un budget
+épuisé ou un tag AES-GCM invalide fait échouer la résolution. P-256 et AES-GCM
+restent implémentés en JavaScript ; Web Crypto natif n’est pas installé. Le repli vers un CAPTCHA d’images interactif
 n’est pas implémenté. Les domaines qui exigent un parent d’intégration autorisé distinct peuvent refuser la requête :
 le résolveur ne dispose que de l’URL du lecteur fournie comme contexte parent.
 Les pistes de sous-titres externes passent par le proxy applicatif ; les flux

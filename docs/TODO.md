@@ -4,7 +4,7 @@ Ce fichier suit les tâches DNS, HTTP et proxy prévues qui restent pertinentes 
 
 ## Streaming
 
-- Évaluer la migration du moteur JavaScript de Scrapyfy pour Byse : comparer Boa, V8/Deno avec Web Crypto, QuickJS avec modules crypto et QuickJS JIT, puis qualifier les plateformes et la voie Chrome/chaser-cf avant de choisir. Analyse et plan de migration : [analyse-host-byse.md](dev-tracking/analyse-host-byse.md).
+- Terminer la qualification de la migration JavaScript synchrone : Boa remplacé par `quickjs-jit` avec JIT, helpers crypto Byse conservés, délais/promesses/limites implémentés. Vérifier les livraisons Linux/Windows/macOS Intel et la résolution Byse réelle, puis mesurer les difficultés élevées et la concurrence serveur. La crypto native via `quickjs-jit-stdlib` reste reportée jusqu’à une intégration compatible JIT/futures sans modification des crates : [suivi de migration](dev-tracking/boa-to-quickjs-jit-migration-analysis.md).
 - Ajouter gestion du volume: Normalisation  + boost du volume
 - Ajouter gestion HDR
 - Ajouter des vues dédiées aux contenus `audio/*` et `images/*` ; leur routage vers `get_entry` reste temporaire : [migration media-type](dev-tracking/media-type-routing-migration-analysis.md).

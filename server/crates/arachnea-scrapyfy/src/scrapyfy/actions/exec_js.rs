@@ -1,52 +1,58 @@
-use anyhow::Result;
-use boa_engine::{
-    context::ContextBuilder, js_string, property::Attribute, realm::Realm, Context, JsObject,
-    JsValue, NativeFunction, Source,
-};
+use anyhow::{anyhow, bail, Context as _, Result};
 use regex::Regex;
-use std::cell::RefCell;
+use rquickjs::{
+    context::EvalOptions,
+    function::{Rest, This},
+    Coerced, Context, Ctx, Exception, FromJs, Function, Object, Persistent, Promise, Runtime,
+    Value,
+};
+use rquickjs_jit::{Jit, JitConfig};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tracing::trace;
 
-use crate::JS_MAX_SCRIPTS as MAX_SCRIPTS;
-
-use crate::JS_DEFAULT_LOOP_LIMIT as DEFAULT_LOOP_LIMIT;
-
-/// Wraps a Boa JS [`Context`] together with the synthetic `document` and `window`
-/// global objects and the inline buffer used by `document.write` / `document.writeln`.
-#[allow(dead_code)]
-struct JsContext {
-    /// The Boa JavaScript engine context.
-    ctx: Context,
-    /// Synthetic `document` object exposing `write` and `writeln`.
-    document: JsObject,
-    /// Synthetic `window` global object (currently empty, prevents crashes from
-    /// code that references `window` unconditionally).
-    window: JsObject,
-    /// Buffer that accumulates content passed to `document.write` / `writeln`
-    /// during JS execution.
-    document_content: Rc<RefCell<String>>,
+/// One owned action sent to an isolated CPU worker; no VM handles cross threads.
+struct Execution {
+    /// Injected sources followed by pipeline sources, with diagnostic labels.
+    sources: Vec<(String, String)>,
+    /// Wall-clock execution budget, excluding queue residence.
+    timeout: Duration,
+    /// Last instant at which a worker may start this action.
+    admission_deadline: Instant,
+    /// Caller cancellation or response wait expiration.
+    cancelled: Arc<AtomicBool>,
+    /// Single response containing only owned Rust data.
+    response: mpsc::SyncSender<Result<Vec<String>>>,
 }
 
-/// Evaluate a list of JS text snippets and extract numeric variables that were
-/// created during execution, together with any content written via
-/// `document.write` / `document.writeln`.
+/// Process-local bounded worker pool; initialization failures remain contextualized.
+static WORKERS: OnceLock<std::result::Result<mpsc::SyncSender<Execution>, String>> =
+    OnceLock::new();
+
+/// Evaluate global scripts in one isolated synchronous QuickJS JIT runtime.
 ///
 /// # Arguments
 ///
-/// * `texts` - JS source strings to evaluate.
-/// * `timeout_ms` - Approximate timeout that is translated into a loop iteration
-///   limit on the Boa context.
-/// * `response_body` - Optional HTML body from which `<script>` contents can be
-///   extracted when `inject_html_scripts` is true.
-/// * `inject_html_scripts` - If true, extract inline scripts from `response_body`
-///   and prepend them to the sources.
-/// * `scripts` - Hardcoded JS snippets that run before any other source.
+/// * `texts` - Pipeline values interpreted as JavaScript sources, in order.
+/// * `timeout_ms` - Positive wall-clock budget for the complete action on its worker.
+/// * `response_body` - HTML supplying inline scripts when injection is enabled.
+/// * `inject_html_scripts` - Whether to inject inline HTML scripts after configured scripts.
+/// * `scripts` - Configured sources executed before HTML and pipeline sources.
 ///
 /// # Returns
 ///
-/// A list of `"key=value"` strings for every new numeric global variable, plus a
-/// `"document_write=..."` entry if `document.write` / `writeln` was called.
+/// Enumerable numeric globals as `Name=Value`, followed by nonempty captured
+/// `document.write` / `document.writeln` content as `document_write=...`.
+///
+/// # Errors
+///
+/// Rejects invalid durations, oversized sources, saturated or expired admission,
+/// unavailable JIT, JavaScript exceptions/rejections, and execution/output limits.
+/// The caller remains blocked while workers execute. Native asynchronous host APIs
+/// are not installed; only returned JavaScript promises are awaited.
 pub(super) fn apply(
     texts: Vec<String>,
     timeout_ms: u64,
@@ -54,161 +60,357 @@ pub(super) fn apply(
     inject_html_scripts: bool,
     scripts: &[String],
 ) -> Result<Vec<String>> {
-    let mut js_ctx = build_context(timeout_ms)?;
-    let mut all_sources = Vec::<String>::new();
-    all_sources.extend(scripts.iter().cloned());
-
-    if inject_html_scripts {
-        if let Some(html) = response_body {
-            all_sources.extend(extract_html_scripts(html));
-        }
+    if timeout_ms == 0 {
+        bail!("quickjs-jit: timeout_ms must be positive");
     }
+    let timeout = Duration::from_millis(timeout_ms);
+    let queue_timeout = Duration::from_millis(crate::JS_QUEUE_TIMEOUT_MS);
+    let now = Instant::now();
+    let wait = timeout
+        .checked_add(queue_timeout)
+        .filter(|duration| now.checked_add(*duration).is_some())
+        .ok_or_else(|| anyhow!("quickjs-jit: timeout_ms is too large"))?;
 
-    for source in all_sources.iter().take(MAX_SCRIPTS) {
-        trace!("Execute {}", source);
-        exec_js_source(&mut js_ctx.ctx, source)?;
+    let source_bytes = scripts
+        .iter()
+        .chain(&texts)
+        .map(String::len)
+        .chain(response_body.filter(|_| inject_html_scripts).map(str::len))
+        .try_fold(0usize, |total, length| total.checked_add(length))
+        .filter(|total| *total <= crate::JS_MAX_SOURCE_BYTES)
+        .ok_or_else(|| anyhow!("quickjs-jit: source byte limit exceeded"))?;
+    trace!(source_bytes, "Prepare JavaScript action");
+
+    let mut injected = scripts.to_vec();
+    if let Some(html) = response_body.filter(|_| inject_html_scripts) {
+        injected.extend(extract_html_scripts(html));
     }
-
-    for text in &texts {
-        let exec_result = exec_js_source(&mut js_ctx.ctx, text)?;
-        trace!("{} return {}", text, exec_result);
-    }
-
-    let mut result = exec_js_source(
-        &mut js_ctx.ctx,
-        "Object.keys(globalThis)\n            .filter((key) => typeof globalThis[key] === 'number')\n            .map((key) => `${key}=${globalThis[key]}`)\n            .join('\\n')",
-    )?
-    .lines()
-    .filter(|line| !line.is_empty())
-    .map(str::to_owned)
-    .collect::<Vec<_>>();
-
-    let document_content = js_ctx.document_content.borrow();
-    if !document_content.is_empty() {
-        result.push(format!("document_write={document_content}"));
-    }
-
-    Ok(result)
+    let sources = injected
+        .into_iter()
+        .take(crate::JS_MAX_SCRIPTS)
+        .enumerate()
+        .map(|(index, source)| (format!("injected source {index}"), source))
+        .chain(
+            texts
+                .into_iter()
+                .enumerate()
+                .map(|(index, source)| (format!("pipeline source {index}"), source)),
+        )
+        .collect();
+    let workers = WORKERS
+        .get_or_init(build_workers)
+        .as_ref()
+        .map_err(|error| anyhow!("quickjs-jit worker initialization failed: {error}"))?;
+    let (response, receiver) = mpsc::sync_channel(1);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let execution = Execution {
+        sources,
+        timeout,
+        admission_deadline: Instant::now() + queue_timeout,
+        cancelled: Arc::clone(&cancelled),
+        response,
+    };
+    workers.try_send(execution).map_err(|error| match error {
+        mpsc::TrySendError::Full(_) => anyhow!("quickjs-jit: execution queue is full"),
+        mpsc::TrySendError::Disconnected(_) => anyhow!("quickjs-jit: workers are unavailable"),
+    })?;
+    let result = receiver.recv_timeout(wait);
+    cancelled.store(true, Ordering::Relaxed);
+    result.map_err(|error| anyhow!("quickjs-jit: response wait failed: {error}"))?
 }
 
-/// Build a [`JsContext`] with a fresh Boa [`Context`], loop iteration limit based
-/// on `timeout_ms`, and registered `document` / `window` global objects.
+/// Start a fixed number of workers sharing a bounded admission queue.
+fn build_workers() -> std::result::Result<mpsc::SyncSender<Execution>, String> {
+    let (sender, receiver) = mpsc::sync_channel::<Execution>(crate::JS_QUEUE_CAPACITY);
+    let receiver = Arc::new(Mutex::new(receiver));
+    for index in 0..crate::JS_WORKERS {
+        let receiver = Arc::clone(&receiver);
+        std::thread::Builder::new()
+            .name(format!("scrapyfy-js-{index}"))
+            .spawn(move || loop {
+                let request = match receiver.lock() {
+                    Ok(receiver) => receiver.recv(),
+                    Err(_) => return,
+                };
+                let Ok(execution) = request else { return };
+                let result = if execution.cancelled.load(Ordering::Relaxed)
+                    || Instant::now() >= execution.admission_deadline
+                {
+                    Err(anyhow!("quickjs-jit: execution admission expired"))
+                } else {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&execution)))
+                        .unwrap_or_else(|_| Err(anyhow!("quickjs-jit: worker execution panicked")))
+                };
+                let _ = execution.response.send(result);
+            })
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(sender)
+}
+
+/// Execute an admitted action, destroying all context values before its JIT guard.
 ///
 /// # Arguments
 ///
-/// * `timeout_ms` - Maximum JavaScript execution duration in milliseconds.
-fn build_context(timeout_ms: u64) -> Result<JsContext> {
-    let mut ctx = ContextBuilder::new()
+/// * `execution` - Owned inputs and cancellation state local to this worker.
+fn run(execution: &Execution) -> Result<Vec<String>> {
+    let started = Instant::now();
+    let deadline = started
+        .checked_add(execution.timeout)
+        .ok_or_else(|| anyhow!("quickjs-jit: invalid execution deadline"))?;
+    let runtime = Runtime::new().context("quickjs-jit: failed to create runtime")?;
+    runtime.set_memory_limit(crate::JS_MEMORY_LIMIT_BYTES);
+    runtime.set_max_stack_size(crate::JS_STACK_LIMIT_BYTES);
+    let cancelled = Arc::clone(&execution.cancelled);
+    runtime.set_interrupt_handler(Some(Box::new(move || {
+        Instant::now() >= deadline || cancelled.load(Ordering::Relaxed)
+    })));
+    let config = JitConfig::builder()
+        .max_code_bytes(crate::JS_JIT_CODE_BYTES)
+        .max_metadata_bytes(crate::JS_JIT_METADATA_BYTES)
+        .max_snapshot_bytes(crate::JS_JIT_SNAPSHOT_BYTES)
+        .max_ir_bytes(crate::JS_JIT_IR_BYTES)
+        .max_queue_len(crate::JS_JIT_QUEUE_CAPACITY)
+        .compile_timeout_ms(crate::JS_JIT_COMPILE_TIMEOUT_MS)
+        .workers(1)
         .build()
-        .map_err(|e| anyhow::anyhow!("Failed to create JS context: {}", e))?;
+        .context("quickjs-jit: invalid compiler configuration")?;
+    let jit = Jit::attach(&runtime, config).context("quickjs-jit: failed to attach compiler")?;
+    jit.require_native()
+        .context("quickjs-jit: unsupported native target")?;
+    jit.poll();
+    if !jit.metrics().native_enabled() {
+        bail!("quickjs-jit: native compiler is unavailable");
+    }
+    let context = Context::full(&runtime).context("quickjs-jit: failed to create context")?;
+    let output = Rc::new(RefCell::new(String::new()));
+    let output_exceeded = Rc::new(Cell::new(false));
+    let rejections = Rc::new(Cell::new(0usize));
+    let tracker = Rc::clone(&rejections);
+    runtime.set_host_promise_rejection_tracker(Some(Box::new(move |_, _, _, handled| {
+        tracker.set(if handled {
+            tracker.get().saturating_sub(1)
+        } else {
+            tracker.get().saturating_add(1)
+        });
+    })));
+    context.with(|ctx| setup(&ctx, Rc::clone(&output), Rc::clone(&output_exceeded)))?;
 
-    let loop_limit = timeout_ms * crate::JS_LOOP_ITERATIONS_PER_MS;
-    ctx.runtime_limits_mut()
-        .set_loop_iteration_limit(loop_limit.max(DEFAULT_LOOP_LIMIT));
-
-    let document_content = Rc::new(RefCell::new(String::new()));
-
-    let write_fn = create_document_write_fn(Rc::clone(&document_content), false, ctx.realm());
-    let writeln_fn = create_document_write_fn(Rc::clone(&document_content), true, ctx.realm());
-
-    let document = JsObject::with_object_proto(ctx.intrinsics());
-
-    document
-        .set(js_string!("write"), write_fn, false, &mut ctx)
-        .map_err(|e| anyhow::anyhow!("Failed to set document.write: {}", e))?;
-
-    document
-        .set(js_string!("writeln"), writeln_fn, false, &mut ctx)
-        .map_err(|e| anyhow::anyhow!("Failed to set document.writeln: {}", e))?;
-
-    ctx.register_global_property(js_string!("document"), document.clone(), Attribute::all())
-        .map_err(|e| anyhow::anyhow!("Failed to register document: {}", e))?;
-
-    let window = JsObject::with_object_proto(ctx.intrinsics());
-
-    ctx.register_global_property(js_string!("window"), window.clone(), Attribute::all())
-        .map_err(|e| anyhow::anyhow!("Failed to register window: {}", e))?;
-
-    Ok(JsContext {
-        ctx,
-        document,
-        window,
-        document_content,
-    })
+    let result = (|| {
+        for (label, source) in &execution.sources {
+            check_deadline(deadline, &execution.cancelled)?;
+            evaluate(
+                &runtime,
+                &context,
+                &jit,
+                source,
+                label,
+                deadline,
+                &execution.cancelled,
+            )?;
+            if rejections.get() != 0 {
+                bail!("quickjs-jit: unhandled promise rejection in {label}");
+            }
+            if output_exceeded.get() {
+                bail!("quickjs-jit: document output byte limit exceeded in {label}");
+            }
+        }
+        check_deadline(deadline, &execution.cancelled)?;
+        let globals = context.with(|ctx| {
+            ctx.eval::<String, _>(
+                "Object.keys(globalThis).filter(key => typeof globalThis[key] === 'number')\
+                 .map(key => `${key}=${globalThis[key]}`).join('\\n')",
+            )
+            .map_err(|error| js_error(error, "numeric output collection"))
+        })?;
+        let output = output.borrow();
+        let written_bytes = if output.is_empty() {
+            0
+        } else {
+            "document_write=".len() + output.len()
+        };
+        if globals.len().saturating_add(written_bytes) > crate::JS_MAX_OUTPUT_BYTES {
+            bail!("quickjs-jit: combined output byte limit exceeded");
+        }
+        let mut result = globals
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if !output.is_empty() {
+            result.push(format!("document_write={output}"));
+        }
+        check_deadline(deadline, &execution.cancelled)?;
+        Ok(result)
+    })();
+    jit.poll();
+    let metrics = jit.metrics();
+    trace!(
+        elapsed_ms = started.elapsed().as_millis(),
+        installed = metrics.installed,
+        native_entries = metrics.native_entries,
+        osr_entries = metrics.osr_entries,
+        compile_failures = metrics.compile_failures,
+        compile_timeouts = metrics.compile_timeouts,
+        "Complete JavaScript action"
+    );
+    result
 }
 
-/// Create a `JsFunction` that appends joined arguments to a shared buffer,
-/// optionally adding a trailing newline (for `document.writeln`).
+/// Install replaceable browser stubs without adding numeric globals or host I/O.
 ///
 /// # Arguments
 ///
-/// * `buffer` - Shared output buffer receiving simulated `document.write` calls.
-/// * `append_newline` - Whether a write appends a newline, as with `document.writeln`.
-/// * `realm` - JavaScript realm used to allocate the native write callback.
-///
-/// # Safety
-///
-/// Uses `NativeFunction::from_closure` because the closure captures an
-/// `Rc<RefCell<String>>` which is not traceable by the Boa GC. This is safe
-/// because the captured value is a plain Rust allocation whose lifetime is
-/// tied to the [`JsContext`].
-fn create_document_write_fn(
-    buffer: Rc<RefCell<String>>,
-    append_newline: bool,
-    realm: &Realm,
-) -> boa_engine::object::builtins::JsFunction {
-    unsafe {
-        NativeFunction::from_closure(
-            move |_this: &JsValue, args: &[JsValue], context: &mut Context| {
-                let mut output = String::new();
-                for arg in args {
-                    let s = arg.to_string(context)?;
-                    output.push_str(&s.to_std_string_escaped());
+/// * `ctx` - Fresh action context.
+/// * `output` - Document write buffer owned by this action.
+/// * `exceeded` - Sticky output limit failure, including when JavaScript catches it.
+fn setup<'js>(ctx: &Ctx<'js>, output: Rc<RefCell<String>>, exceeded: Rc<Cell<bool>>) -> Result<()> {
+    let document = Object::new(ctx.clone())?;
+    for (name, newline) in [("write", false), ("writeln", true)] {
+        let output = Rc::clone(&output);
+        let exceeded = Rc::clone(&exceeded);
+        let callback = Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, args: Rest<Coerced<String>>| {
+                let mut output = output.borrow_mut();
+                let required = args
+                    .0
+                    .iter()
+                    .try_fold(output.len() + usize::from(newline), |total, value| {
+                        total.checked_add(value.0.len())
+                    });
+                if required.is_none_or(|length| {
+                    length > crate::JS_MAX_OUTPUT_BYTES - "document_write=".len()
+                }) {
+                    exceeded.set(true);
+                    return Err(Exception::throw_range(
+                        &ctx,
+                        "Document output byte limit exceeded",
+                    ));
                 }
-                if append_newline {
+                for value in args.0 {
+                    output.push_str(&value.0);
+                }
+                if newline {
                     output.push('\n');
                 }
-                buffer.borrow_mut().push_str(&output);
-                Ok(JsValue::undefined())
+                Ok(())
             },
-        )
+        )?;
+        document.set(name, callback)?;
     }
-    .to_js_function(realm)
+    ctx.globals().set("document", document)?;
+    ctx.globals().set("window", Object::new(ctx.clone())?)?;
+    Ok(())
 }
 
-/// Extract the content of all `<script>…</script>` tags from an HTML string.
+/// Evaluate one non-strict global script and await its returned JavaScript promise.
 ///
 /// # Arguments
 ///
-/// * `html` - HTML source from which inline script bodies are extracted.
+/// * `runtime` - Action runtime used to advance jobs outside context locks.
+/// * `context` - Shared global context for all sources of this action.
+/// * `jit` - Attached compiler guard, polled outside context locks.
+/// * `source` - Source text, never copied into logs or error messages.
+/// * `label` - Diagnostic source category and index.
+/// * `deadline` - Shared monotonic action deadline.
+/// * `cancelled` - Caller cancellation state.
+fn evaluate(
+    runtime: &Runtime,
+    context: &Context,
+    jit: &Jit,
+    source: &str,
+    label: &str,
+    deadline: Instant,
+    cancelled: &AtomicBool,
+) -> Result<()> {
+    let evaluated = context.with(|ctx| {
+        let mut options = EvalOptions::default();
+        options.strict = false;
+        let value: Value = ctx
+            .eval_with_options(source, options)
+            .map_err(|error| js_error(error, label))?;
+        if let Some(promise) = value.as_promise() {
+            let handler = Function::new(ctx.clone(), || ())?;
+            promise
+                .catch()?
+                .call::<_, ()>((This(promise.clone()), handler))?;
+            Ok(Some(Persistent::save(&ctx, promise.clone())))
+        } else {
+            // Preserve the historical final-value conversion without tracing its contents.
+            Coerced::<String>::from_js(&ctx, value).map_err(|error| js_error(error, label))?;
+            Ok::<_, anyhow::Error>(None)
+        }
+    });
+    check_deadline(deadline, cancelled)?;
+    let promise = evaluated?;
+    let mut settled = promise.is_none();
+    loop {
+        check_deadline(deadline, cancelled)?;
+        jit.poll();
+        if !settled {
+            settled = context.with(|ctx| {
+                let promise = promise.as_ref().expect("pending promise is present");
+                let restored: Promise = promise.clone().restore(&ctx)?;
+                match restored.result::<Value>() {
+                    Some(result) => {
+                        let value = result.map_err(|error| js_error(error, label))?;
+                        Coerced::<String>::from_js(&ctx, value)
+                            .map_err(|error| js_error(error, label))?;
+                        Ok::<_, anyhow::Error>(true)
+                    }
+                    None => Ok(false),
+                }
+            })?;
+        }
+        let ran_job = runtime
+            .execute_pending_job()
+            .map_err(|_| anyhow!("quickjs-jit: pending job failed in {label}"))?;
+        if settled && !ran_job {
+            return Ok(());
+        }
+        if !ran_job {
+            std::thread::sleep(Duration::from_millis(crate::JS_PROMISE_POLL_MS));
+        }
+    }
+}
+
+/// Reject expired or abandoned actions between VM calls.
+///
+/// # Arguments
+///
+/// * `deadline` - Shared action deadline.
+/// * `cancelled` - Whether the caller stopped waiting.
+fn check_deadline(deadline: Instant, cancelled: &AtomicBool) -> Result<()> {
+    if Instant::now() >= deadline || cancelled.load(Ordering::Relaxed) {
+        bail!("quickjs-jit: execution deadline exceeded or action cancelled");
+    }
+    Ok(())
+}
+
+/// Contextualize engine failures without leaking substituted script data or thrown values.
+///
+/// # Arguments
+///
+/// * `error` - Engine error category, without reading the thrown JavaScript value.
+/// * `label` - Source category/index or output phase.
+fn js_error(error: rquickjs::Error, label: &str) -> anyhow::Error {
+    anyhow!("quickjs-jit: JavaScript execution failed in {label}: {error}")
+}
+
+/// Extract inline script bodies without fetching external sources.
+///
+/// # Arguments
+///
+/// * `html` - HTML response containing optional inline scripts.
 fn extract_html_scripts(html: &str) -> Vec<String> {
-    let script_re = Regex::new(r"(?is)<script[^>]*>(.*?)</script>").unwrap();
-    script_re
+    static SCRIPT_RE: OnceLock<Regex> = OnceLock::new();
+    SCRIPT_RE
+        .get_or_init(|| Regex::new(r"(?is)<script[^>]*>(.*?)</script>").unwrap())
         .captures_iter(html)
-        .map(|c| c[1].to_string())
-        .filter(|s| s.contains("eval") || s.contains("function") || !s.trim().is_empty())
+        .map(|capture| capture[1].to_owned())
+        .filter(|source| !source.trim().is_empty())
         .collect()
-}
-
-/// Evaluate a JS source string in the given Boa context and return the resulting
-/// value as a [`String`].
-///
-/// # Arguments
-///
-/// * `ctx` - JavaScript context in which the supplied source is evaluated.
-/// * `source` - JavaScript source evaluated in the provided context.
-///
-/// # Errors
-///
-/// Returns an error if the engine rejects the source (parse or runtime error).
-fn exec_js_source(ctx: &mut Context, source: &str) -> Result<String> {
-    let value = ctx
-        .eval(Source::from_bytes(source))
-        .map_err(|e| anyhow::anyhow!("JS execution error: {}\n{}", e, source))?;
-    value
-        .to_string(ctx)
-        .map(|s| s.to_std_string_escaped())
-        .map_err(|e| anyhow::anyhow!("JS value to string error: {}", e))
 }
 
 #[cfg(test)]

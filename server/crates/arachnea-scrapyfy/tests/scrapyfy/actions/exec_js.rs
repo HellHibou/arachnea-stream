@@ -72,7 +72,7 @@ fn test_transitive_resolution() {
 }
 
 #[test]
-fn test_loop_limit_does_not_block() {
+fn test_execution_budget_allows_short_script() {
     let texts = vec!["var quick = 1;".to_string()];
     let result = apply(texts, 5000, None, false, &[]).unwrap();
     assert!(result.contains(&"quick=1".to_string()));

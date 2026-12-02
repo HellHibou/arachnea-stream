@@ -23,7 +23,8 @@ argon2 = { version = "0.5", features = ["std"] }
 libc = "0.2"
 async-trait = "0.1"
 base64 = "0.22"
-boa_engine = "0.21"
+rquickjs = { package = "quickjs-jit", version = "=0.14.2" }
+rquickjs-jit = { package = "quickjs-jit-runtime", version = "=0.14.2", features = ["compiler"] }
 cbc = "0.1"
 bytes = "1"
 chaser-cf = "0.2.1"

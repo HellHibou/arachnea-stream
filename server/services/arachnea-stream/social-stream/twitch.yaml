@@ -1337,21 +1337,20 @@ queries:
               - type: regex_find_all
                 pattern: '^document_write=(https://[^\s]+)$'
                 format: "{1}"
-          - name: stream_headers
-            type: object
-            select: first
-            entries:
-              # Distinct YAML keys carry separate actions for the same case-insensitive proxy header.
-              - name: Arachnea-Proxy-ReplaceAll
-                type: string
-                actions:
-                  - type: format_text
-                    argument: >-
-                      {"pattern":"(?m)^#EXT-X-DATERANGE:(?:[A-Z0-9-]+=(?:\"[^\"\\r\\n]*\"|[^\",\\r\\n]+),)*CLASS=\"twitch-ad-quartile\"(?:,[^\\r\\n]*)?(?:\\r?\\n|\\z)",
-                      "order":0,
-                      "replacement":"",
-                      "content_types":["application/vnd.apple.mpegurl","application/x-mpegurl","audio/mpegurl","audio/x-mpegurl"]}
-              # ADS bypass (work in progress, bugged)
+          #  ADS bypass (work in progress, bugged)
+          #- name: stream_headers
+            #type: object
+            #select: first
+            #entries:
+              #- name: Arachnea-Proxy-ReplaceAll
+              #  type: string
+              #  actions:
+              #    - type: format_text
+              #      argument: >-
+              #        {"pattern":"(?m)^#EXT-X-DATERANGE:(?:[A-Z0-9-]+=(?:\"[^\"\\r\\n]*\"|[^\",\\r\\n]+),)*CLASS=\"twitch-ad-quartile\"(?:,[^\\r\\n]*)?(?:\\r?\\n|\\z)",
+              #        "order":0,
+              #        "replacement":"",
+              #        "content_types":["application/vnd.apple.mpegurl","application/x-mpegurl","audio/mpegurl","audio/x-mpegurl"]}
               #- name: arachnea-proxy-replaceall
               #  type: string
               #  actions:

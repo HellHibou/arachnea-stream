@@ -512,6 +512,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Changed
 
+- Kept Byse P-256/AES-GCM helpers in JavaScript for the synchronous JIT migration. Adapted the proof kernel to signed 32-bit words with inline rotations and explicit scratch-memory arguments, preserving its hash bits, and bounded proof search by challenge expiry with a three-second verification margin.
+
 - Updated the Byse analysis to reflect the working YAML resolver and document JavaScript engine migration options, Web Crypto/JIT tradeoffs, browser extraction alternatives, compatibility requirements and a staged qualification plan. Added the engine evaluation to the development TODO list; no runtime migration is implemented.
 
 - Twitch now emits the canonical `video/live` media type instead of `video/other/Live`.
@@ -816,6 +818,9 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Documented the selected Boa replacement with `quickjs-jit`, its JIT runtime and `quickjs-jit-stdlib`: existing action compatibility, proposed deadline/promise contracts, Byse crypto migration, platform qualification and implementation acceptance criteria. Runtime implementation remains pending.
+- Recorded the approved migration scope and deadline/promise contracts, plus a source-verified 0.14.2 integration blocker: JIT attachment requires the synchronous runtime while stdlib crypto requires the asynchronous runtime. Dependency adaptation or a reduced first stage requires a scope decision before implementation.
+
 - Added the persisted `chrome-executable` setting and `--chrome-executable` option for `chaser-cf`, with the default `bin/chrome/{target}/{exe:chrome}`. Administration reports the effective pattern and source plus the resolved path, validates placeholders, and applies updates through the shared runtime; missing files fall back to `CHROME_BIN` and system detection.
 
 - Added the generic `offset_items_field` post-processor for copying typed fields from relative list items with an optional fallback. Extended `extract_regex_items` to attach matches to fields on existing items and `normalize_duration` to convert clock durations into seconds.
@@ -867,6 +872,8 @@ All notable changes to the server workspace are recorded here.
 
 
 #### Changed
+
+- Replaced Boa in `exec_js` with pinned `quickjs-jit` / `quickjs-jit-runtime` 0.14.2 and an attached native compiler. Preserved the synchronous action API, global scripts, numeric outputs and document writes; added bounded CPU workers, wall-clock action deadlines, JavaScript promise handling and resource limits. Script bodies/results are excluded from diagnostics. Native asynchronous stdlib crypto remains deferred; no external crate was patched.
 
 - Repeated source descriptors in one aggregation can now execute the same source collection several times with distinct parameters. Each execution owns its parameter map, cache key, validation entry and ETag fragment, while rows keep the real source attribution. This lets `get_category` combine several categories from one provider without the last descriptor overwriting the others.
 - Exposed the hash of loaded YAML bytes separately from the effective source identity, which continues to include editable parameter overrides for existing Scrapyfy conditional caching.
