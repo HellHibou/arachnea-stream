@@ -510,6 +510,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Changed
 
+- Twitch now emits the canonical `video/live` media type instead of `video/other/Live`.
+
 - The stream facade now only registers the translation service YAML group at startup; provider metadata is queried lazily by `arachnea-translation` on the first `translation/get_services` or `translation/translate_url` request and retried on later requests when no service could be published. Startup and service reloads no longer depend on a reachable translation provider.
 - M6Play discovers channels, logos and thematic categories from the public M6+ navigation. Replay channel pages expose their programme rails, continuous channels show the current live programme, and thematic categories open paged programme lists.
 
@@ -787,6 +789,8 @@ All notable changes to the server workspace are recorded here.
 - All control bar popup menus now share one height budget instead of the previous per-menu limits: a grown menu stops 10px below the top of the player and scrolls beyond that point. The budget is recomputed on player resize and fullscreen changes, so it follows the real player height in every layout. The popup's bottom spacing is fixed in pixels instead of being sized in `em` from each control's font size, so the playback rate menu opens at the same height as the other menus. Both server pickers — the control bar popup and the pre-playback action bar — are capped at 85% of the player width.
 
 #### Fixed
+
+- Catalogue `video/live` content, including Rumble and Twitch live videos, now opens the ordinary video entry view through `get_entry`. The Directs navigation entry keeps `list_lives` and its dedicated `get_live` view; restored live routes remain compatible.
 
 - Storyboard preview frames now keep their vertical position while images load or MP4 preview seeks are pending, preventing the empty frame from appearing below its loaded position.
 - MP4 storyboard previews now display every completed seek before requesting the latest pointer position and retain the last decoded frame during pending seeks, so continuous pointer movement no longer postpones previews until the pointer stops.

@@ -831,15 +831,14 @@ its former module path), the public proxy option constants and
 `STREAM_SERVICES_STORE_NAME` remain available through reexports. No configuration,
 API-key, database-schema or encrypted-credential migration is necessary.
 
-Cards use `media-type` as their sole navigation classification: `collection`
-targets `get_category`, exact `video/live` targets `get_live`, and `video` /
-`video/*` targets `get_entry`. Existing `audio/*` and `images/*` content temporarily
+Catalogue cards use `media-type` for navigation: `collection` targets
+`get_category`; `video` / `video/*`, including `video/live`, targets `get_entry`. Existing `audio/*` and `images/*` content temporarily
 targets `get_entry` without dedicated format support. The frontend centralizes
 these rules in `src/services/mediaRouting.ts`, including links, selections,
 search, recommendations and banners. Unknown/conflicting explicit types are
 non-openable; absent/empty types retain legacy entry navigation.
 Collections carry a source and string-valued `request` parameters including
-`query_url`; live cards carry `request.channel`. Query `media_types` capabilities
+`query_url`; video cards, including live videos, carry a `link` for `get_entry`. Query `media_types` capabilities
 are distinct from each output card's `media-type`. The dynamic Rust facade
 transports these fields unchanged; extraction and response shaping remain
 YAML-owned. Fawesome preserves films/series and genre/actor collections, accepting
@@ -851,12 +850,16 @@ Fawesome's shared player mapping explicitly drops resolver metadata for `drm=0`,
 including inline season episodes, so those players use their direct HLS stream
 instead of dispatching an unsupported resolver named `0`.
 
-Live catalog cards carry `request.channel`, an opaque source-owned channel or
-event identifier, and navigate independently of the channel list. They retain a
-separate live target instead of an entry-details URL. Optional catalog title,
-artwork, description and public URL survive reloads in the existing v1 live route.
-The player requests `get_live` immediately even if `list_lives` is pending, empty
-or fails; stale selections and stream resolutions cannot overwrite a newer route.
+Catalogue live videos from home, category, section, search, recommendation and
+banner responses use the ordinary video entry view and their `link` for `get_entry`.
+Rumble retains `video/live`; Twitch now emits `video/live` instead of
+`video/other/Live`. The Directs navigation entry still loads `list_lives` and
+opens the dedicated live view through `get_live`. Only that list and restored
+live routes create explicit live targets, using `request.channel` or the legacy
+opaque `link`. Optional title, artwork, description and public URL survive reloads
+in the existing v1 live route. Restored routes request `get_live` immediately even
+if `list_lives` is pending, empty or fails; stale responses cannot overwrite a
+newer route.
 France TV classifies `is_live` videos per card, keeps collection/category/event
 navigation in its rails, includes live and collection rails, and preserves card
 order. Its static `get_live` emits the existing live resolver without a catalogue

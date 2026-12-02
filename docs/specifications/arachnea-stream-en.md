@@ -420,14 +420,14 @@ page through the single frontend registry
 | Type | Route | Backend operation |
 |---|---|---|
 | `collection` | `category` | `get_category` |
-| `video/live` | `live-details` | `get_live` |
+| `video/live` | `entry-details` | `get_entry` |
 | `video` or `video/*` | `entry-details` | `get_entry` |
 | `audio` / `audio/*`, `images` / `images/*` | `entry-details` | `get_entry` (temporary compatibility) |
 
 Audio and image content do not yet have dedicated views; this mapping does not
 provide complete support for those formats. Type identifiers are trimmed,
-lowercased and deduplicated. Exact `video/live` takes precedence over other video
-types. Family matching respects `/` boundaries. Multiple types resolving to the
+lowercased and deduplicated. `video/live` uses the ordinary video entry view.
+Family matching respects `/` boundaries. Multiple types resolving to the
 same handler are accepted; incompatible combinations such as `collection` plus
 `video/movie`, unknown explicit types and invalid non-string types leave the card
 non-openable, with a normalization diagnostic for unsupported/conflicting types.
@@ -442,13 +442,16 @@ and request, clear media-only metadata, and have no entry URL. Their artwork use
 the existing thumbnail stack. Deduplication uses the operation and full category
 source descriptors. Category-strip selections use this same registry.
 
-A live target requires a source and `request.channel`, the opaque identifier
-accepted by `get_live`. Legacy live lists may provide this identifier through
-`link`. Catalog cards retain a dedicated live descriptor without an entry URL;
-legacy live-list presentation retains its opaque link internally. Deduplication
-uses the source and live identifier. Live duration/price labels are cleared.
+Catalogue live videos from `load_home`, `get_category`, `get_section`, search,
+recommendations and banners require a `link` accepted by `get_entry`, just like
+other videos. `request.channel` does not select the dedicated live view.
 
-Live cards call `get_live` immediately, independently of `list_lives` membership,
+The Directs navigation entry still loads `list_lives`. Only this list and restored
+live routes create explicit live targets for `get_live`, using a source and
+`request.channel` or the legacy opaque `link`. These targets retain a live
+descriptor and an internal opaque link; deduplication uses the source and live
+identifier. Duration/price labels are cleared for this dedicated view.
+Restored live routes call `get_live` immediately, independently of `list_lives`
 availability or completion. Optional title, artwork, description and public URL
 are retained in the existing v1 live route; older source/channel-only links remain
 valid. Late list/selection/stream responses cannot replace a newer target.
@@ -474,8 +477,7 @@ entries:
   - media-type: video/live
     source: example-source
     title: "Example live event"
-    request:
-      channel: "event-1"
+    link: "https://example.org/live/event-1"
 ```
 
 | YAML field | YAML type | Required | Description |
@@ -484,7 +486,7 @@ entries:
 | `title` | `string` | yes | Main title |
 | `title/alt` | `string` | no | Alternative title |
 | `link` | `string` | for entry cards | Internal URL for `get_entry` |
-| `request` | `object` | for category/live cards | String-valued target parameters: `query_url` for a category, `channel` for a live target |
+| `request` | `object` | for category cards | String-valued target parameters: `query_url` for a category; `channel` may identify a channel in `list_lives` |
 | `web-link` | `string` | no | Public content URL |
 | `description` | `string` | no | Synopsis / description |
 | `media-type` | `string` or `string[]` | for typed navigation | Routing type (e.g. `collection`, `video/live`) and media subtype (e.g. `video/show/serie`). Custom `video/other/<label>` and `video/show/other/<label>` forms display their label directly in the frontend. |

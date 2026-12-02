@@ -78,7 +78,7 @@ export interface MediaSelectionTarget {
   request?: Record<string, string>
   /** Resolved category request descriptor, derived from the source payload. */
   category?: HomeCategory
-  /** Resolved opaque live target, derived from the source payload. */
+  /** Explicit opaque live target from the Directs view or a restored live route. */
   live?: LiveSelectionTarget
 
   /** The source identifier for the media entry. */

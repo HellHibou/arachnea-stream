@@ -48,7 +48,7 @@ const collectionHandler: MediaRouteHandler = {
     ).map((source) => JSON.stringify(source)).sort())}` : null,
 }
 
-/** Independent live channel or event, including legacy live-list targets. */
+/** Explicit selection from the Directs view or a restored live route. */
 const liveHandler: MediaRouteHandler = {
   operation: 'get_live',
   stackedArtwork: false,
@@ -64,10 +64,9 @@ const liveHandler: MediaRouteHandler = {
   },
 }
 
-/** Single ordered mapping; exact live matching precedes the generic video family. */
+/** Catalogue mapping; live videos use the same entry page as other videos. */
 const mediaRoutes: ReadonlyArray<{ exact?: string; family?: string; handler: MediaRouteHandler }> = [
   { exact: 'collection', handler: collectionHandler },
-  { exact: 'video/live', handler: liveHandler },
   { family: 'video', handler: entryHandler },
   { family: 'audio', handler: entryHandler },
   { family: 'images', handler: entryHandler },
@@ -97,9 +96,6 @@ export function resolveMediaRouting(values: unknown): MediaRouteHandler | null {
     (rule.family && (type === rule.family || type.startsWith(`${rule.family}/`))))?.handler)
   if (handlers.some((handler) => !handler)) return null
   if (handlers.every((handler) => handler === handlers[0])) return handlers[0]!
-  if (types.every((type) => type === 'video' || type.startsWith('video/')) && handlers.includes(liveHandler)) {
-    return liveHandler
-  }
   return null
 }
 
@@ -109,7 +105,7 @@ export function resolveMediaRouting(values: unknown): MediaRouteHandler | null {
  * @returns Vue route, or null when the type or destination cannot be opened.
  */
 export function mediaRoute(target: MediaSelectionTarget): RouteLocationRaw | null {
-  return resolveMediaRouting(target.mediaTypeValues)?.buildRoute(target) ?? null
+  return (target.live ? liveHandler : resolveMediaRouting(target.mediaTypeValues))?.buildRoute(target) ?? null
 }
 
 /**
@@ -118,7 +114,7 @@ export function mediaRoute(target: MediaSelectionTarget): RouteLocationRaw | nul
  * @returns Operation-scoped target identity, or null for an unavailable destination.
  */
 export function mediaRouteIdentity(target: MediaSelectionTarget): string | null {
-  return resolveMediaRouting(target.mediaTypeValues)?.identity(target) ?? null
+  return (target.live ? liveHandler : resolveMediaRouting(target.mediaTypeValues))?.identity(target) ?? null
 }
 
 /**
@@ -127,7 +123,7 @@ export function mediaRouteIdentity(target: MediaSelectionTarget): string | null 
  * @returns Collection artwork and action-label preferences.
  */
 export function mediaPresentation(target: MediaSelectionTarget): Pick<MediaRouteHandler, 'stackedArtwork' | 'actionLabel' | 'bannerActionLabel'> {
-  return resolveMediaRouting(target.mediaTypeValues) ?? {
+  return (target.live ? liveHandler : resolveMediaRouting(target.mediaTypeValues)) ?? {
     stackedArtwork: false, actionLabel: 'entry.watch', bannerActionLabel: 'catalog.viewDetails',
   }
 }
@@ -162,12 +158,10 @@ function validCategory(category: HomeCategory | undefined): category is HomeCate
 }
 
 /**
- * Reads the explicit live descriptor or the historical live-list opaque link.
+ * Reads the explicit live descriptor supplied by the Directs view or a restored route.
  * @param target Content resolved to the live handler.
  * @returns Valid source/channel pair, or null for an incomplete explicit target.
  */
 function liveTarget(target: MediaSelectionTarget): LiveSelectionTarget | null {
-  if (target.live) return target.live.source.trim() && target.live.channel.trim() ? target.live : null
-  return target.source?.trim() && target.entryUrl?.trim()
-    ? { source: target.source, channel: target.entryUrl, title: target.title, webUrl: target.webUrl } : null
+  return target.live?.source.trim() && target.live.channel.trim() ? target.live : null
 }

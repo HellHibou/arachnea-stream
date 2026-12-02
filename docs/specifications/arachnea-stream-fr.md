@@ -433,14 +433,14 @@ chaque carte choisit sa page via le registre frontend unique
 | Type | Route | Opération backend |
 |---|---|---|
 | `collection` | `category` | `get_category` |
-| `video/live` | `live-details` | `get_live` |
+| `video/live` | `entry-details` | `get_entry` |
 | `video` ou `video/*` | `entry-details` | `get_entry` |
 | `audio` / `audio/*`, `images` / `images/*` | `entry-details` | `get_entry` (compatibilité temporaire) |
 
 Les contenus audio et images ne disposent pas encore de vues dédiées ; ce mapping
 ne fournit pas leur prise en charge complète. Les identifiants sont nettoyés,
-convertis en minuscules et dédupliqués. `video/live` prime sur les autres types
-vidéo. Les familles respectent la frontière `/`. Plusieurs types résolus vers le
+convertis en minuscules et dédupliqués. `video/live` utilise la fiche vidéo
+ordinaire. Les familles respectent la frontière `/`. Plusieurs types résolus vers le
 même gestionnaire sont acceptés ; les combinaisons incompatibles comme
 `collection` et `video/movie`, les types explicites inconnus et les valeurs non
 textuelles rendent la carte non ouvrable, avec un diagnostic de normalisation
@@ -457,17 +457,20 @@ présentation garde l'effet de vignettes empilées. La déduplication utilise
 l'opération et les descripteurs complets de source. La bande des catégories
 utilise le même registre.
 
-Un direct fournit une source et `request.channel`, l'identifiant opaque accepté
-par `get_live`. Les listes live historiques peuvent le fournir dans `link`. Les
-cartes de catalogue conservent une cible dédiée sans URL de fiche ; la présentation
-historique des listes live conserve son lien opaque en interne. La déduplication
-utilise la source et l'identifiant live. Les libellés de durée et de prix sont vidés.
+Les vidéos live de `load_home`, `get_category`, `get_section`, des recherches,
+recommandations et bannières fournissent un `link` accepté par `get_entry`, comme
+les autres vidéos. `request.channel` ne sélectionne pas la vue dédiée aux directs.
 
-Les directs appellent immédiatement `get_live`, indépendamment de la présence,
-de la disponibilité ou du chargement de `list_lives`. Les champs facultatifs de
-titre, image, description et URL publique restent dans la route live v1 ; les
-anciens liens source/channel restent valides. Une réponse tardive de liste,
-sélection ou résolution de flux ne remplace pas une cible plus récente.
+L'entrée « Directs » continue de charger `list_lives`. Seules cette liste et les
+routes live restaurées créent des cibles explicites pour `get_live`, à partir
+d'une source et de `request.channel` ou du `link` opaque historique. Ces cibles
+conservent un descripteur live et leur lien opaque interne ; la déduplication
+utilise la source et l'identifiant live. Les libellés de durée et de prix sont
+vidés dans cette vue dédiée. Les routes live restaurées appellent immédiatement
+`get_live`, indépendamment du chargement ou de la disponibilité de `list_lives`.
+Les champs facultatifs de titre, image, description et URL publique restent dans
+la route live v1 ; les anciens liens source/channel restent valides. Une réponse
+tardive de liste, sélection ou résolution ne remplace pas une cible plus récente.
 
 Les vrais liens et les sélections utilisent le même constructeur de route, y
 compris les recherches, recommandations et bannières. Les rails différés/paginés,
@@ -491,8 +494,7 @@ entries:
   - media-type: video/live
     source: example-source
     title: "Exemple de direct"
-    request:
-      channel: "event-1"
+    link: "https://example.org/live/event-1"
 ```
 
 | Champ YAML | Type YAML | Obligatoire | Description |
@@ -501,7 +503,7 @@ entries:
 | `title` | `string` | oui | Titre principal |
 | `title/alt` | `string` | non | Titre alternatif |
 | `link` | `string` | pour les fiches | URL interne pour `get_entry` |
-| `request` | `object` | pour les catégories/directs | Paramètres textuels de cible : `query_url` pour une catégorie, `channel` pour un direct |
+| `request` | `object` | pour les catégories | Paramètres textuels de cible : `query_url` pour une catégorie ; `channel` peut identifier un direct dans `list_lives` |
 | `web-link` | `string` | non | URL publique du contenu |
 | `description` | `string` | non | Synopsis / description |
 | `media-type` | `string` ou `string[]` | pour la navigation typée | Type de routage (ex : `collection`, `video/live`) et sous-type média (ex: `video/show/serie`). Les formes personnalisées `video/other/<libellé>` et `video/show/other/<libellé>` affichent directement leur libellé dans le frontend. |

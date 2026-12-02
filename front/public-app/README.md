@@ -500,8 +500,8 @@ modal dialog rather than a right toolbar popover. The toolbar settings button is
 The Video Services expansion state remains persisted independently of sidebar visibility.
 
 Content navigation uses the single registry in `src/services/mediaRouting.ts`:
-`collection` opens `get_category`, exact `video/live` opens `get_live`, and `video`
-/ `video/*` opens `get_entry`. `audio/*` and `images/*` (and their base families)
+`collection` opens `get_category`; `video` / `video/*`, including `video/live`,
+opens the video entry view through `get_entry`. `audio/*` and `images/*` (and their base families)
 temporarily open `get_entry`; dedicated views remain future work. The same route
 builder serves native links, selections, banners, search and recommendations.
 Unknown/conflicting explicit types and incomplete targets are non-openable;
@@ -585,12 +585,16 @@ after its lazy image loads, with a darker treatment. They use `--bg-surface-stro
 when artwork is unavailable. The layers do not add interactive elements or alter
 entry/live cards.
 
-Live catalog cards carry `request.channel`, an opaque source-owned channel or
-event identifier, and navigate independently of the channel list. They retain a
-separate live target instead of an entry-details URL. Optional catalog title,
-artwork, description and public URL survive reloads in the existing v1 live route.
-The player requests `get_live` immediately even if `list_lives` is pending, empty
-or fails; stale selections and stream resolutions cannot overwrite a newer route.
+Catalogue live videos from home, category, section, search, recommendation and
+banner responses use the ordinary video entry view and their `link` for `get_entry`.
+Rumble retains `video/live`; Twitch now emits `video/live` instead of
+`video/other/Live`. The Directs navigation entry still loads `list_lives` and
+opens the dedicated live view through `get_live`. Only that list and restored
+live routes create explicit live targets, using `request.channel` or the legacy
+opaque `link`. Optional title, artwork, description and public URL survive reloads
+in the existing v1 live route. Restored routes request `get_live` immediately even
+if `list_lives` is pending, empty or fails; stale responses cannot overwrite a
+newer route.
 France TV classifies `is_live` videos per card, keeps collection/category/event
 navigation in its rails, includes live and collection rails, and preserves card
 order. Its static `get_live` emits the existing live resolver without a catalogue

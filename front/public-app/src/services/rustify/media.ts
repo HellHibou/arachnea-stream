@@ -56,14 +56,13 @@ function normalizeMediaNavigation(
     console.warn('Unsupported or conflicting media types', { source: media.source, mediaTypes: media.mediaTypeValues })
     return media
   }
-  if (handler.operation === 'get_entry') return media
   const request = readStringParamMap(record.request)
-  if (handler.operation === 'get_live') {
+  if (options.liveTarget) {
     const channel = firstNonEmptyString([request.channel, record.link])
     if (!media.source || !channel) return { ...media, entryUrl: null }
     const item: MediaItem = {
       ...media,
-      entryUrl: options.preserveLiveEntryUrl ? channel : null,
+      entryUrl: channel,
       durationLabel: null,
       price: null,
       live: {
@@ -117,8 +116,8 @@ interface NormalizeMediaItemOptions {
    * @default true
    */
   includeMediaTypeInMetaLine?: boolean
-  /** Keeps the opaque live link used internally by the existing live-details page. @default false */
-  preserveLiveEntryUrl?: boolean
+  /** Builds an explicit live target for the Directs view or a restored live route. @default false */
+  liveTarget?: boolean
 }
 
 /**

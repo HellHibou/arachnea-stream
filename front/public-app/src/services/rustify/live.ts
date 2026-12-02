@@ -21,7 +21,7 @@ export async function listLiveMediaItems(): Promise<MediaItem[]> {
 
   // Every live catalog entry is a live channel, so its media-type label is redundant in the list.
   return response.map((entry, index) =>
-    normalizeMediaItem(entry, index, null, { includeMediaTypeInMetaLine: false, preserveLiveEntryUrl: true }),
+    normalizeMediaItem(entry, index, null, { includeMediaTypeInMetaLine: false, liveTarget: true }),
   )
 }
 
@@ -57,7 +57,7 @@ export function liveTargetMediaItem(target: LiveSelectionTarget): MediaItem {
       'web-link': target.webUrl,
       'img/url': { link: target.imageUrl },
       'media-type': 'video/live',
-    }, 0, target.source),
+    }, 0, target.source, { liveTarget: true }),
     id: `live:${JSON.stringify([target.source, target.channel])}`,
     entryUrl: target.channel,
   }
