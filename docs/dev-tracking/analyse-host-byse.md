@@ -1,6 +1,14 @@
-# Analyse du hoster Byse (lukefirst.lol)
+# Analyse du hoster Byse et migration du moteur JavaScript
 
-**URL analysée :** https://lukefirst.lol/e/ztwuh0ypemxk
+**Mise à jour :** 2 décembre 2026.
+
+**URL de l’analyse initiale :** https://lukefirst.lol/e/ztwuh0ypemxk
+
+**Lien qualifié lors de l’ajout du résolveur :** https://kaydendown.lol/e/3k36rt11sl5l
+
+Le résolveur actuel fournit un flux HLS natif ; la difficulté restante est son
+temps de calcul dans Boa. Les métadonnées et noms de bundles relevés ci-dessous
+sont des observations de l’analyse initiale, pas des constantes de configuration.
 
 ## Plateforme
 
@@ -68,7 +76,7 @@
 - La lecture nécessite un captcha (preuve de travail) **et** une attestation d'empreinte
   navigateur avant d'obtenir la configuration de lecture.
 - Les en-têtes `X-Embed-Origin`, `X-Embed-Referer` et `X-Embed-Parent` sont envoyés pour
-  l'anti-leech (non obligatoires pour un simple client).
+  l'anti-leech ; leur nécessité dépend de la politique du domaine et de la vidéo.
 - Les événements de vue sont chiffrés en AES-GCM avec un jeton d'attestation d'empreinte.
 - La reCAPTCHA est activée pour les téléchargements (clé de site fournie par le serveur).
 - Le téléchargement passe par un countdown + token : `di(code, { quality, countdownToken })`
@@ -122,8 +130,8 @@ côté serveur** (tests effectués) :
 Le flux est obtenu en mode embed via `/api/videos/{code}/embed/...`. Tous les appels
 envoient `credentials: include` (cookies de session). En mode embed, le frontend ajoute
 les en-têtes `X-Embed-Origin`, `X-Embed-Referer`, `X-Embed-Parent` (origine de la page
-parente, pour l'anti-leech) — non obligatoires pour un simple client mais reflètent le
-comportement du site.
+parente, pour l'anti-leech). Leur nécessité dépend de la politique du domaine
+et de la vidéo ; leur absence ne doit pas être supposée acceptable partout.
 
 ### Appel 1 — Métadonnées de la vidéo
 
@@ -273,36 +281,42 @@ Si le PoW échoue (3 essais max), le site bascule sur un captcha d'images :
    (`Z.current`) ; le global `window.__jw8` n'est posé que conditionnellement
    (`Ce && (window.__jw8 = B)`), pas garanti.
 
-### Contraintes du format YAML (`exec_js` / `boa_engine`)
+### État actuel du format YAML (`exec_js` / `boa_engine`)
 
-`exec_js` exécute du JS dans **`boa_engine`** (moteur ECMAScript pur, en Rust, sandboxé) :
+Le moteur utilise `boa_engine` 0.21. L'action `exec_js` crée un contexte isolé
+avec un objet `window` minimal et un objet `document` fournissant `write` et
+`writeln`. Elle expose les variables numériques globales sous forme `Name=Value`
+et les chaînes écrites sous forme `document_write=<contenu>`. Il est donc possible
+de récupérer un JSON déchiffré ou une URL dans le pipeline YAML.
 
-- **Pas d'environnement hôte** : pas de `window`/`document`, pas de `fetch`, pas de
-  WebCrypto (`crypto.subtle`), pas de Node `crypto`.
-- **Sortie limitée aux variables numériques globales** : le JS ne « rend » que des lignes
-  `Name=Valeur` (lues via `extract_variables`). Impossible de faire ressortir une chaîne
-  (le JSON déchiffré / l'URL m3u8).
-- **Budget d'instructions** : `timeout_ms` (défaut 500) borne via `loop_iteration_limit` ;
-  une implémentation JS pure d'AES-GCM (ou un PoW long) serait coupée.
-- **Attestation** : aucune action du format ne fait de crypto ; la signature ECDSA P-256
-  est **validée par le serveur** → non exprimable en YAML.
-- **PoW** : l'algo vit dans `pow-DEJGtdh2.js` (script externe), pas en inline → non
-  injectable via `inject_html_scripts`.
+Le contexte actuel ne fournit ni `fetch`, ni Web Crypto (`crypto.subtle`), ni
+les API d'un navigateur complet. Le résolveur contourne cette limite avec des
+helpers JavaScript pour l'attestation P-256, le PoW et AES-GCM ; l'orchestration
+HTTP reste dans les sous-requêtes YAML. L'absence d'action crypto dédiée ne rend
+pas ces opérations inexprimables dans ce format.
 
-Conséquence : **AES-GCM est inaccessible** — pas d'API pour chiffrer/déchiffrer, et même
-en le réimplémentant en JS pur, la sortie string serait perdue et le budget dépassé.
+`inject_html_scripts` récupère seulement les scripts inline, sans télécharger
+les fichiers externes. Le code Byse est actuellement adapté dans `scripts` ;
+sa récupération dynamique demanderait de découvrir les bundles et leurs dépendances.
+
+Le champ `timeout_ms` est converti en budget de boucles, pas en délai mural :
+`max(timeout_ms × 20 000, 10 000 000)`. Le résolveur accorde 60 000 à ce paramètre
+pour le PoW ; cela ne borne pas le calcul à 60 secondes réelles. La lenteur du
+PoW dans Boa est le motif de la migration étudiée ci-dessous.
 
 ### Modes navigateur du moteur (`page_navigate` / `page_click` / `page_fetch`)
 
-Le mode navigateur exécute réellement le JS de la page (attestation + PoW + captcha +
-playback + déchiffrement), mais :
+Les modes `page_navigate` et `page_click` exécutent le JavaScript de la page
+et renvoient son HTML rendu ; `page_fetch` renvoie la réponse d'un `fetch` dans
+la page. Le lecteur peut néanmoins garder son URL HLS en mémoire et une URL
+`blob:` dans le DOM. Ces modes ne garantissent donc pas l'extraction du flux.
 
-- il ne renvoie que le **HTML rendu** ;
-- le m3u8 n'y est pas (point 3 ci-dessus : URL `blob:` + état en mémoire JS).
-
-**Conclusion :** le résolveur YAML (`byse.yaml`) ne peut pas émettre de `stream_url`
-native. Le moteur retombe donc sur `{ "embed-link": "<url>" }` et la lecture se fait en
-iframe — le navigateur de l'utilisateur déroule toute la chaîne de protection.
+**Conclusion actualisée :** le [résolveur de production](../../server/services/arachnea-stream-hoster/byse.yaml)
+déroule déjà le protocole et émet `streams[].url`, `streams[].type` et la qualité,
+avec les en-têtes média attendus. Le lien Kaydendown a produit un HLS 1080p,
+avec vérification du manifeste et d'un segment. Le délai de plusieurs minutes
+rend souhaitable un moteur de calcul plus rapide ou une voie navigateur mieux
+instrumentée ; un repli iframe n'est pas l'unique solution.
 
 ## Solutions pour récupérer le m3u8 (voie navigateur)
 
@@ -327,9 +341,185 @@ Stratégies d'extraction :
 3. **Hooker `crypto.subtle.decrypt`** : injecter un wrapper au tout début de la page pour
    enregistrer le texte clair (équivalent d'un devtools Snippet).
 
-`boa_engine`, `rquickjs`, `deno_core` ou `rusty_v8` ne suffisent **pas** : ce sont des
-moteurs JS sans le contexte page (il faudrait réimplémenter fetch, fingerprint, tokens,
-etc.).
+Un moteur JS embarqué ne recrée pas à lui seul le contexte de page. Il peut
+cependant exécuter les blocs autonomes du protocole avec les API hôtes nécessaires ;
+les appels HTTP et les jetons peuvent rester orchestrés par le YAML. Les options
+avec Web Crypto et/ou JIT sont comparées dans la section suivante.
+
+
+## Migration du moteur JavaScript — étude du 2 décembre 2026
+
+### Objectif et état de la décision
+
+Réduire le temps de résolution de Byse tout en conservant la reconnaissance, les
+appels HTTP et la mise en forme des résultats dans le YAML. Le moteur de calcul
+relève de `arachnea-scrapyfy` ; les sessions navigateur relèvent de
+`arachnea-http`. Cette analyse prépare une migration : aucun nouveau moteur,
+paramètre YAML ou backend de navigateur n'est implémenté par cette mise à jour.
+Le choix final doit suivre une comparaison du PoW réel et une qualification des
+plateformes de livraison.
+
+La préférence initiale était de ne pas modifier Rust. La solution Boa respecte
+cette préférence, mais son délai de plusieurs minutes justifie d'étudier une
+extension générique Rust. Une migration effective du moteur est un changement
+notable qui devra faire l'objet d'une validation avant implémentation.
+
+### Deux besoins distincts : Web Crypto et performances du JavaScript
+
+- **Web Crypto** fournit notamment la génération de clés et la signature
+  ECDSA P-256, ainsi que le déchiffrement authentifié AES-GCM. Il peut remplacer
+  les réimplémentations cryptographiques présentes dans le YAML.
+- **Le PoW de Byse reste du JavaScript personnalisé.** L'implémentation observée
+  effectue des mélanges de mots de 32 bits et des accès mémoire ; elle n'appelle
+  pas simplement `crypto.subtle.digest`. Ajouter Web Crypto ne suffit donc pas
+  à accélérer cette étape. Le libellé d'algorithme renvoyé par l'API ne permet pas
+  de substituer un SHA-256 standard au calcul effectivement attendu.
+- **Un moteur JS et un navigateur ont des périmètres différents.** Un moteur
+  avec Web Crypto peut exécuter les blocs autonomes du protocole ; il ne fournit
+  pas automatiquement React, le DOM, IndexedDB, les iframes ou JW Player.
+
+Le délai de 6,12 minutes signalé par l'utilisateur est une observation d'usage,
+pas un benchmark contrôlé. La difficulté, le nonce et le processeur influencent
+le nombre de candidats et la durée. Aucun facteur d'accélération des moteurs
+ci-dessous n'a encore été mesuré dans Arachnea.
+
+### Possibilités à comparer
+
+| Possibilité | Web Crypto / environnement | Intérêt pour Byse | Compromis et points à vérifier |
+|-------------|---------------------------|------------------|-------------------------------|
+| Conserver Boa et exposer des primitives Rust | API crypto à ajouter ou actions natives ciblées | Préserve le moteur actuel ; accélère la signature et AES-GCM | Le PoW reste interprété, sauf ajout d'une primitive native pour ce calcul ; cette dernière impose de maintenir l'algorithme du site |
+| V8 via `deno_core` et `deno_crypto` | Web Crypto par extension ; promesses et boucle d'événements à intégrer | Candidat prioritaire pour les longues boucles grâce au JIT et pour réutiliser les blocs JS du site | Dépendances natives, compilation et distribution plus complexes ; sélectionner explicitement les extensions nécessaires ; aucune page navigateur complète |
+| QuickJS / QuickJS-NG via `rquickjs`, avec modules crypto LLRT compatibles | `rquickjs` seul ne fournit pas les API Web ; modules supplémentaires requis | Candidat plus compact à mesurer pour l'embarqué | Vérifier les versions compatibles et les algorithmes crypto requis ; le QuickJS classique reste sans JIT, aucun gain suffisant sur le PoW n'est garanti |
+| `quickjs-jit` et `quickjs-jit-stdlib` | La bibliothèque standard propose `crypto` / `crypto.subtle` ; le JIT demande son runtime dédié | Combine moteur embarqué, compilation JIT et crypto native | Qualification séparée de l'interpréteur et du JIT ; versions des crates à aligner strictement ; couverture CPU/OS et chaînes de compilation à valider |
+| Chrome via `chaser-cf` | API navigateur, Web Crypto et moteur JS de Chrome | Laisse le site effectuer le protocole et conserve son contexte de page | Processus navigateur, coût mémoire/démarrage ; ajouter une capacité de récupération du résultat ou de capture réseau, actuellement absente du contrat YAML |
+| Processus externe Node.js ou Deno | Runtime JS avec Web Crypto ; moteur V8 | Référence de mesure et prototype sans embarquer immédiatement V8 dans le binaire Rust | Exécutable supplémentaire à distribuer, IPC, arrêt du processus, limites de ressources et gestion des mises à jour ; ce n'est pas une solution sans intégration Rust |
+
+Le projet LLRT indique lui-même que son absence de JIT pénalise les calculs
+comportant des centaines de milliers ou des millions d'itérations. Sa crypto
+native est pertinente, mais ne suffit pas à en faire le choix de performance
+pour le PoW. Les appréciations de poids et de complexité du tableau sont des
+critères d'évaluation ; elles doivent être confirmées sur nos artefacts.
+
+`rusty_v8` seul demanderait de construire les API hôtes nécessaires ; l'association
+`deno_core` / `deno_crypto` évite une partie de ce travail. `web-sys` est une couche
+de bindings pour du Rust/Wasm exécuté dans un navigateur : elle ne fournit ni
+Web Crypto au backend natif, ni un moteur de remplacement à Boa.
+
+### Récupérer et exécuter le JavaScript original du site
+
+Cette voie peut réduire la duplication du code Byse dans le YAML, indépendamment
+du choix du moteur :
+
+1. Découvrir les bundles depuis le HTML et leurs imports ; ne pas figer les noms
+   versionnés `index-*.js`, `videoPagesBundle-*.js` et `pow-*.js`.
+2. Récupérer les scripts via le client HTTP partagé, avec son routage proxy,
+   ses règles DNS, ses cookies et ses limites de réponse.
+3. Extraire un bloc autonome et ses dépendances, ou charger un module dont les
+   imports sont explicitement pris en charge. Une expression régulière liée à
+   des noms de fonctions minifiés sera fragile lors d'un redéploiement.
+4. Fournir les seules API nécessaires : Web Crypto, conversions de texte et
+   base64, promesses et temporisateurs pour les blocs qui les utilisent.
+5. Attendre la fin du calcul et récupérer une valeur sérialisable pour le pipeline
+   YAML, sans dépendre de l'état React ou d'une URL `blob:` du DOM.
+
+Exécuter le module complet implique beaucoup plus que le PoW : dépendances React,
+stockage navigateur et appels réseau. Le prototype doit commencer par le bloc
+PoW réellement servi et les opérations crypto, puis mesurer le coût de leur
+adaptation. Une extraction exécutée dans Boa conserve le coût du calcul dans Boa.
+
+### Contrat de migration proposé pour `exec_js`
+
+La migration doit rester générique et conserver les YAML existants. L'actuel
+contrat fournit des sources `scripts`, l'injection optionnelle des scripts HTML
+inline, les valeurs courantes exécutées comme JavaScript, les sorties numériques
+`Name=Value` et la chaîne `document_write=...`. Ces comportements, leur ordre
+et les erreurs contextualisées doivent rester compatibles.
+
+Les extensions suivantes sont à concevoir et à valider, et ne sont pas des
+options YAML déjà disponibles :
+
+- **Sélection du moteur** : backend compilé/configuré explicitement ; erreur
+  contextualisée s'il est indisponible. Garder Boa comme référence pendant la
+  qualification et éviter un repli silencieux qui relancerait un PoW coûteux.
+- **Asynchronisme** : attente bornée des promesses et pilotage de la boucle
+  d'événements ; définir le résultat d'une promesse rejetée ou non terminée.
+- **Résultats** : préserver `document.write` pour les sources existantes ; décider
+  séparément si une sortie JSON structurée supplémentaire est nécessaire.
+- **Temps et annulation** : distinguer le budget d'instructions historique d'un
+  vrai délai mural. Un timeout Tokio autour d'un calcul synchrone ne garantit
+  pas son interruption ; prévoir les mécanismes d'arrêt du moteur, y compris
+  pour une opération crypto native, et limiter la concurrence des calculs CPU.
+- **Isolation** : contextes séparés par exécution, limites mémoire et taille de
+  sortie, aucun accès implicite au disque ou aux commandes système. Si `fetch`
+  est exposé, il doit passer par `arachnea-http` et respecter les routes et
+  délais de la requête ; les secrets de session ne doivent pas apparaître dans
+  les journaux d'exécution des scripts.
+
+Les changements doivent rester dans les crates partagés concernés et ne pas
+introduire de dépendance de `arachnea-scrapyfy` vers l'application
+`arachnea-stream`. Les ajustements d'actions, de configuration ou de sémantique
+seront à reporter dans les deux spécifications `arachnea-scrapyfy-*.md` lors de
+l'implémentation effective.
+
+### Plan de qualification et de migration
+
+1. **Établir la référence** : exécuter en mode release les mêmes nonces et
+   difficultés avec Boa, V8/Deno et QuickJS ; comparer le JS original et le JS
+   adapté actuel, puis mesurer le JIT QuickJS s'il est disponible. Vérifier
+   l'égalité des solutions, sans changer de défi entre moteurs.
+2. **Mesurer séparément** : démarrage à froid, réutilisation d'un runtime,
+   signature P-256, PoW, déchiffrement AES-GCM, appels HTTP et résolution complète.
+   Relever médiane et valeurs hautes, CPU, mémoire maximale, compilation et taille
+   des binaires. Définir un objectif de latence avant le choix final.
+3. **Vérifier Web Crypto et l'arrêt** : génération/signature P-256, formats JWK
+   et `r‖s`, AES-GCM avec vérification du tag, base64url, aléatoire du runtime,
+   promesses, limite mémoire, dépassement du délai et annulation d'une boucle.
+   La réussite d'AES-GCM seule ne valide pas le protocole ni le PoW.
+4. **Qualifier les livraisons** : Linux, macOS et Windows, chacun en x86_64 et
+   ARM64 selon les cibles du projet ; vérifier le moteur, ses modules crypto,
+   le JIT, les dépendances natives et les builds croisés séparément. La présence
+   de bindings pour une cible ne prouve pas que le JIT y fonctionne.
+5. **Comparer à Chrome** : réaliser le même parcours avec le navigateur partagé
+   de `chaser-cf`, en incluant son démarrage et l'extraction effective du résultat.
+   Une simple navigation retournant du HTML ne valide pas la récupération HLS.
+6. **Proposer le choix** : retenir un moteur sur les mesures et la compatibilité,
+   puis faire valider l'analyse de changement avant de modifier le moteur Rust.
+7. **Migrer progressivement** : intégrer l'abstraction générique, vérifier les
+   scénarios existants d'`exec_js`, migrer Byse puis vérifier les autres YAML
+   consommateurs. Les nouveaux tests ne seront ajoutés que sur demande explicite.
+   Conserver une possibilité de retour au backend précédent pendant le déploiement.
+
+La réutilisation des attestations et clearances est une optimisation distincte.
+Elle doit respecter les expirations et être séparée par origine, identité de
+session et route proxy ; une erreur de cache ne doit pas partager des jetons
+entre contextes. Elle ne remplace pas l'évaluation du coût d'une résolution froide.
+
+### Orientation proposée et travail restant
+
+Comparer en priorité **V8/Deno** et **QuickJS avec JIT** sur le PoW réel, avec
+QuickJS classique comme point de comparaison plus léger. Conserver **Chrome via
+`chaser-cf`** comme option lorsque le protocole dépend réellement d'une page
+vivante. Les primitives Rust ciblées restent une alternative si les contraintes
+de distribution empêchent de retenir un nouveau moteur.
+
+Le remplacement de Boa, l'ajout de Web Crypto, la récupération dynamique des
+bundles, la capture dans Chrome et le cache de sessions restent à réaliser et
+ne sont pas déclarés livrés dans cette analyse. Aucun résultat de performance
+n'est extrapolé à partir des benchmarks publiés par les projets tiers.
+
+### Sources techniques
+
+Sources consultées le 2 décembre 2026 ; vérifier les versions compatibles au
+moment du prototype plutôt que reprendre des versions de crates isolément.
+
+- [deno_core : runtime V8 et boucle d'événements](https://docs.rs/deno_core/latest/deno_core/).
+- [deno_crypto : implémentation Web Cryptography](https://docs.rs/crate/deno_crypto/latest).
+- [rquickjs : moteur embarqué, asynchronisme et API hôtes à fournir](https://docs.rs/crate/rquickjs/latest).
+- [LLRT : absence de JIT et limites des calculs intensifs](https://github.com/awslabs/llrt#limitations).
+- [quickjs-jit : runtime JIT, bibliothèque standard et alignement des versions](https://github.com/longbridge/quickjs-jit).
+- [web-sys : bindings Web pour wasm-bindgen](https://wasm-bindgen.github.io/wasm-bindgen/web-sys/index.html).
+- [Contrat local `exec_js`](../specifications/arachnea-scrapyfy-en.md#exec_js)
+  et [sessions navigateur locales](../../server/crates/arachnea-http/README.md).
 
 
 ## Implémentation de référence (`fetch_stream.py`)
@@ -803,129 +993,16 @@ if __name__ == "__main__":
         sys.exit(1)
 ```
 
-## Résolveur YAML (`byse.yaml`)
+## Résolveur YAML de production (`byse.yaml`)
 
-Structure calquée sur `doodstream.yaml` (racine `id/title/description/http/queries`).
-Limité à la détection + métadonnées publiques ; la résolution native du flux y est
-documentée mais non exprimable (voir sections précédentes).
+La source de référence est le [fichier de production](../../server/services/arachnea-stream-hoster/byse.yaml),
+enregistré dans [le manifeste des hébergeurs](../../server/services/arachnea-stream-hoster/services.json).
+Il reconnaît Kaydendown par URL et les miroirs par la signature Byse Frontend,
+suit l'origine de l'iframe puis réalise l'attestation, le PoW, la vérification du
+captcha et le déchiffrement. Il expose les flux et les pistes de sous-titres,
+puis supprime les champs temporaires de session.
 
-```yaml
-id: byse
-title: Byse
-description:
-  en: "Resolver for Byse embed pages (lukefirst.lol and mirror hosts)"
-http:
-  mode: auto
-
-# --------------------------------------------------------------------------
-# Attention : résolution native du flux NON exprimable en YAML pur.
-#
-# Le lecteur SPA de Byse (route /e/:code, bundles /assets/index-*.js et
-# videoPagesBundle-*.js) protège la lecture derrière une chaîne de crypto qui
-# s'exécute exclusivement dans le navigateur (voir fetch_stream.py pour le
-# flux complet implémenté en Python) :
-#
-#   1. GET  {base}/api/videos/{code}/embed/details    -> métadonnées vidéo
-#   2. GET  {base}/api/videos/{code}/embed/settings   -> captcha_required, ...
-#   3. POST {base}/api/videos/access/challenge        -> nonce à signer
-#   4. POST {base}/api/videos/access/attest           -> fingerprint ECDSA P-256
-#        (signature r||s en base64url + JWK ; validée côté serveur)
-#   5. POST {base}/api/videos/{code}/embed/captcha    -> défi PoW
-#        {pow_nonce, pow_difficulty, pow_token} ; hash à `difficulty` bits
-#        de tête à zéro, résolu en local (script C/JS compilé à la volée)
-#   6. POST {base}/api/videos/{code}/embed/captcha/verify -> clearance token
-#        (envoyé ensuite dans le header X-Captcha-Token)
-#   7. POST {base}/api/videos/{code}/embed/playback   -> payload AES-GCM
-#        (clé = concat des key_parts sélectionnés par la version via la table
-#        [n, 31-n] 1-based, iv 12 octets, pas d'AAD) -> sources[] {url,label,
-#        height,mime_type,bitrate_kbps,size_bytes} + tracks[] (sous-titres)
-#
-# Contraintes d'expression en YAML :
-#   - attestation : ECDSA P-256 sur nonce -> aucun action crypto dans le
-#     format (exec_js s'exécute dans boa_engine, sans WebCrypto ; il ne
-#     retourne que des variables numériques). Le serveur VALIDE réellement la
-#     signature (testé : empreinte non signée / clé publique absente ->
-#     400 "signature required" / "public key required").
-#   - PoW : implémentation JS personnalisée (pow-DEJGtdh2.js) non présente
-#     en inline dans le HTML, injectable uniquement via scripts[] hardcodés.
-#   - déchiffrement : AES-GCM indisponible dans le moteur d'actions.
-#
-# => La résolution native du flux doit passer par le navigateur
-#    (http.execution: page_navigate / page_click) où le JS de la page
-#    exécute attestation + PoW + playback + déchiffrement. Le m3u8 résolu
-#    reste en mémoire JS (player JW8 + hls.js -> <video>.src = blob), il
-#    n'apparaît PAS dans le DOM ; une extraction sélecteur native est donc
-#    impossible. Comportement attendu du moteur : aucun stream_url n'étant
-#    émis, get_stream retombe sur { "embed-link": "<url>" } et la lecture se
-#    fait en iframe (le navigateur de l'utilisateur déroule toute la chaîne
-#    de protection). Les métadonnées (titre, poster, description) restent
-#    récupérables via l'API publique /embed/details, sans authentification.
-# --------------------------------------------------------------------------
-
-queries:
-  # ------------------------------------------------------------------------
-  # can_resolve_html — reconnaissance de la page embed Byse
-  #
-  # La page brute (SPA React) ne contient que le shell : <div id="root">,
-  # le bootstrap video-embed-mode et le <title>Byse Frontend</title>. On
-  # détecte ces marqueurs sur le HTML pré-fetched ({html}) ainsi que sur
-  # l'origine ({origine}) pour accepter lukefirst.lol et ses miroirs
-  # (ex. le frame CDN dismz4n3wp6xnr3.org qui sert la même application).
-  # ------------------------------------------------------------------------
-  - name: can_resolve_html
-    scraper_type: static
-    entries:
-      - name: resolver
-        type: string
-        value: "{html}"
-        actions:
-          - type: regex_find_all
-            pattern: '(?i)(<title>Byse Frontend</title>|video-embed-mode|dismz4n3wp6xnr3\.org|/assets/index-[A-Za-z0-9_-]+\.js)'
-            format: "{service_id}"
-
-  # ------------------------------------------------------------------------
-  # resolve_stream — extraction des métadonnées via l'API publique.
-  #
-  # La valeur de l'entrée porteuse (details_url) est construite à partir du
-  # code vidéo extrait de l'URL d'entrée, puis servie comme URL de requête
-  # de la sous-requête JSON. Les champs extraits (title, poster, description)
-  # sont fusionnés à la racine. Aucun stream_url n'est émis volontairement :
-  # voir le commentaire de tête pour la justification (crypto navigateur).
-  # ------------------------------------------------------------------------
-  - name: resolve_stream
-    scraper_type: html
-    base_url: "{url}"
-    query_url: "{url}"
-    input_html: "{html}"
-    row_selector: "html"
-    entries:
-      # Code vidéo extrait de l'URL : /e/{code}, /api/videos/{code}/..., ...
-      - name: code
-        type: string
-        value: "{url}"
-        actions:
-          - type: regex_find_all
-            pattern: '(?:/e/|/api/videos/)([A-Za-z0-9]+)'
-            format: "{1}"
-      # Porteuse : transforme le code en URL d'API, puis sous-requête JSON.
-      - name: details_url
-        type: string
-        value: "{url}"
-        actions:
-          - type: regex_find_all
-            pattern: '(?:/e/|/api/videos/)([A-Za-z0-9]+)'
-            format: "{origine}/api/videos/{1}/embed/details"
-        sub_queries:
-          - scraper_type: json
-            row_pointer: "/"
-            entries:
-              - name: title
-                type: string
-                pointer: "/title"
-              - name: image/title > link
-                type: string
-                pointer: "/poster_url"
-              - name: description
-                type: string
-                pointer: "/description"
-```
+L'ancien exemple de ce document, limité aux métadonnées et au repli iframe,
+a été retiré : il reposait sur une description obsolète d'`exec_js` et ne doit
+pas remplacer le résolveur actuel. La migration du moteur doit préserver les
+contrats `streams`, `subtitles` et les en-têtes du proxy média.

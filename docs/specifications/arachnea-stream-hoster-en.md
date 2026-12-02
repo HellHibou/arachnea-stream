@@ -310,3 +310,23 @@ with `base_url: "{url}"`, `query_url: "{url}"`, `input_html: "{html}"`, a precis
    optional-field absence behind a terminal error.
 8. Validate YAML loading, extracted JSON and actual playback independently.
    A syntax/schema pass cannot establish that an upstream host still works.
+
+## 8. Byse / Kaydendown
+
+`byse.yaml` recognizes `kaydendown.lol/e/<code>` directly and Byse mirrors by
+`<title>Byse Frontend</title>`. It reads `/api/videos/<code>/embed/details`, uses
+`embed_frame_url` to select the playback origin when present, then performs the
+player's P-256 session attestation, memory-hard proof and authenticated AES-GCM
+playback decoding. The implementation uses existing YAML sub-queries and
+sandboxed `exec_js` actions; it requires no Rust extension or browser session.
+Attestation keys and tokens are created per resolution and are not persisted.
+
+The proof accepts difficulty 0–20 and tries at most 1,048,576 candidates within
+Scrapyfy's JavaScript loop budget. Unsupported difficulty, an exhausted budget
+or an invalid AES-GCM tag fails resolution. Proof execution in Boa can take
+several minutes on a cold resolution, depending on the challenge and CPU.
+Interactive image-CAPTCHA fallback is not implemented. Hosts that require a distinct authorized embedding parent
+can reject the request: the resolver only has the supplied embed URL as parent
+context. External subtitle tracks are exposed through the application proxy;
+streams retain their upstream quality and format, with the playback origin as
+Referer and Origin. Session and proof fields are removed from the output.

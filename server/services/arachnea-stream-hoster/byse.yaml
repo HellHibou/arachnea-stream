@@ -1,0 +1,655 @@
+id: byse
+title: Byse
+description:
+  en: "Resolver for Byse embeds, including kaydendown.lol"
+http:
+  mode: auto
+
+shared:
+  # The public player protocol uses P-256 attestation, a bounded memory-hard
+  # proof and authenticated AES-GCM playback. Keep these helpers in the JS sandbox.
+  crypto: &byse_crypto
+    - |-
+      function byseBytes(text) {
+        var encoded = encodeURIComponent(text), out = [];
+        for (var i = 0; i < encoded.length; i++) {
+          if (encoded[i] === '%') { out.push(parseInt(encoded.slice(i + 1, i + 3), 16)); i += 2; }
+          else out.push(encoded.charCodeAt(i));
+        }
+        return out;
+      }
+      function byseText(bytes) {
+        return decodeURIComponent(bytes.map(function(b) { return '%' + b.toString(16).padStart(2, '0'); }).join(''));
+      }
+      function byseBase64(bytes) {
+        var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', out = '', bits = 0, value = 0;
+        bytes.forEach(function(b) {
+          value = (value << 8) | b; bits += 8;
+          while (bits >= 6) { bits -= 6; out += alphabet[(value >>> bits) & 63]; }
+        });
+        if (bits) out += alphabet[(value << (6 - bits)) & 63];
+        return out;
+      }
+      function byseUnbase64(text) {
+        var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', out = [], bits = 0, value = 0;
+        text.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '').split('').forEach(function(c) {
+          var digit = alphabet.indexOf(c);
+          if (digit < 0) throw new Error('Byse: invalid base64 payload');
+          value = (value << 6) | digit; bits += 6;
+          if (bits >= 8) { bits -= 8; out.push((value >>> bits) & 255); }
+        });
+        return out;
+      }
+      function byseSha256(bytes) {
+        var h = [], constants = [], candidate = 2;
+        while (constants.length < 64) {
+          var prime = true;
+          for (var divisor = 2; divisor * divisor <= candidate; divisor++) if (candidate % divisor === 0) { prime = false; break; }
+          if (prime) {
+            if (h.length < 8) h.push((Math.sqrt(candidate) % 1 * 4294967296) | 0);
+            constants.push((Math.pow(candidate, 1 / 3) % 1 * 4294967296) | 0);
+          }
+          candidate++;
+        }
+        function rotate(x, n) { return (x >>> n) | (x << (32 - n)); }
+        var data = bytes.slice(), length = data.length * 8;
+        data.push(128); while (data.length % 64 !== 56) data.push(0);
+        for (var i = 7; i >= 0; i--) data.push(Math.floor(length / Math.pow(256, i)) & 255);
+        for (var offset = 0; offset < data.length; offset += 64) {
+          var w = [], v = h.slice();
+          for (i = 0; i < 64; i++) {
+            if (i < 16) w[i] = (data[offset + i * 4] << 24) | (data[offset + i * 4 + 1] << 16) | (data[offset + i * 4 + 2] << 8) | data[offset + i * 4 + 3];
+            else {
+              var x = w[i - 15], y = w[i - 2];
+              w[i] = (w[i - 16] + (rotate(x, 7) ^ rotate(x, 18) ^ (x >>> 3)) + w[i - 7] + (rotate(y, 17) ^ rotate(y, 19) ^ (y >>> 10))) | 0;
+            }
+            var t1 = (v[7] + (rotate(v[4], 6) ^ rotate(v[4], 11) ^ rotate(v[4], 25)) + ((v[4] & v[5]) ^ (~v[4] & v[6])) + constants[i] + w[i]) | 0;
+            var t2 = ((rotate(v[0], 2) ^ rotate(v[0], 13) ^ rotate(v[0], 22)) + ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]))) | 0;
+            v = [(t1 + t2) | 0, v[0], v[1], v[2], (v[3] + t1) | 0, v[4], v[5], v[6]];
+          }
+          h = h.map(function(x, n) { return (x + v[n]) | 0; });
+        }
+        var out = [];
+        h.forEach(function(x) { for (var n = 3; n >= 0; n--) out.push((x >>> (n * 8)) & 255); });
+        return out;
+      }
+      function byseAttest(challenge) {
+        var p = BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+        var order = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+        var generator = [BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'), BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')];
+        function mod(x, m) { return (x % m + m) % m; }
+        function inverse(x, m) {
+          var a = mod(x, m), b = m, u = 1n, v = 0n;
+          while (b) { var q = a / b, next = a - q * b; a = b; b = next; next = u - q * v; u = v; v = next; }
+          return mod(u, m);
+        }
+        function add(a, b) {
+          if (!a) return b; if (!b) return a;
+          if (a[0] === b[0] && mod(a[1] + b[1], p) === 0n) return null;
+          var slope = a[0] === b[0] ? mod((3n * a[0] * a[0] - 3n) * inverse(2n * a[1], p), p) : mod((b[1] - a[1]) * inverse(b[0] - a[0], p), p);
+          var x = mod(slope * slope - a[0] - b[0], p);
+          return [x, mod(slope * (a[0] - x) - a[1], p)];
+        }
+        function multiply(k) {
+          var result = null, point = generator;
+          while (k) { if (k & 1n) result = add(result, point); point = add(point, point); k >>= 1n; }
+          return result;
+        }
+        function integer(bytes) { return bytes.reduce(function(n, b) { return (n << 8n) | BigInt(b); }, 0n); }
+        function bytes(n) { var out = Array(32).fill(0); for (var i = 31; i >= 0; i--) { out[i] = Number(n & 255n); n >>= 8n; } return out; }
+        function scalar() {
+          var entropy = challenge.nonce + '|' + Math.random() + '|' + Math.random() + '|' + Math.random() + '|' + Math.random();
+          return integer(byseSha256(byseBytes(entropy))) % (order - 1n) + 1n;
+        }
+        var secret = scalar(), point = multiply(secret), hash = integer(byseSha256(byseBytes(challenge.nonce))), r = 0n, s = 0n;
+        while (!r || !s) { var k = scalar(); r = multiply(k)[0] % order; s = mod(inverse(k, order) * (hash + r * secret), order); }
+        return {
+          viewer_id: '', device_id: '', challenge_id: challenge.challenge_id, nonce: challenge.nonce,
+          signature: byseBase64(bytes(r).concat(bytes(s))),
+          public_key: {crv: 'P-256', ext: true, key_ops: ['verify'], kty: 'EC', x: byseBase64(bytes(point[0])), y: byseBase64(bytes(point[1]))},
+          client: {user_agent: 'Mozilla/5.0', languages: ['fr-FR'], timezone: 'Europe/Luxembourg'}, storage: {}, attributes: {entropy: 'low'}
+        };
+      }
+      function byseProof(challenge) {
+        function rotate(x, n) { return ((x << n) | (x >>> (32 - n))) >>> 0; }
+        var memory = new Uint32Array(512);
+        // Inline the mixing rounds to avoid millions of function calls in Boa.
+        function digest(text) {
+          var s0 = 1779033703, s1 = 3144134277, s2 = 1013904242, s3 = 2773480762, v, i, j;
+          for (i = 0; i < text.length; i++) {
+            s0 = rotate((s0 + text.charCodeAt(i)) >>> 0, 7);
+            s0 = (s0 + s1) >>> 0; v = s3 ^ s0; s3 = ((v << 16) | (v >>> 16)) >>> 0;
+            s2 = (s2 + s3) >>> 0; v = s1 ^ s2; s1 = ((v << 12) | (v >>> 20)) >>> 0;
+            s0 = (s0 + s1) >>> 0; v = s3 ^ s0; s3 = ((v << 8) | (v >>> 24)) >>> 0;
+            s2 = (s2 + s3) >>> 0; v = s1 ^ s2; s1 = ((v << 7) | (v >>> 25)) >>> 0;
+          }
+          for (i = 0; i < 8; i++) {
+            s0 = (s0 + s1) >>> 0; v = s3 ^ s0; s3 = ((v << 16) | (v >>> 16)) >>> 0;
+            s2 = (s2 + s3) >>> 0; v = s1 ^ s2; s1 = ((v << 12) | (v >>> 20)) >>> 0;
+            s0 = (s0 + s1) >>> 0; v = s3 ^ s0; s3 = ((v << 8) | (v >>> 24)) >>> 0;
+            s2 = (s2 + s3) >>> 0; v = s1 ^ s2; s1 = ((v << 7) | (v >>> 25)) >>> 0;
+          }
+          for (i = 0; i < 512; i++) {
+            s0 = (s0 + s1) >>> 0; v = s3 ^ s0; s3 = ((v << 16) | (v >>> 16)) >>> 0;
+            s2 = (s2 + s3) >>> 0; v = s1 ^ s2; s1 = ((v << 12) | (v >>> 20)) >>> 0;
+            s0 = (s0 + s1) >>> 0; v = s3 ^ s0; s3 = ((v << 8) | (v >>> 24)) >>> 0;
+            s2 = (s2 + s3) >>> 0; v = s1 ^ s2; s1 = ((v << 7) | (v >>> 25)) >>> 0;
+            memory[i] = (s0 ^ s2) >>> 0;
+          }
+          for (j = 0; j < 2; j++) for (i = 0; i < 512; i++) {
+            var value = rotate((memory[i] + memory[memory[i] & 511]) >>> 0, 13) ^ Math.imul(memory[(i + 1) & 511], 2654435761);
+            memory[i] = value >>> 0; s0 = (s0 ^ value) >>> 0;
+            s0 = (s0 + s1) >>> 0; v = s3 ^ s0; s3 = ((v << 16) | (v >>> 16)) >>> 0;
+            s2 = (s2 + s3) >>> 0; v = s1 ^ s2; s1 = ((v << 12) | (v >>> 20)) >>> 0;
+            s0 = (s0 + s1) >>> 0; v = s3 ^ s0; s3 = ((v << 8) | (v >>> 24)) >>> 0;
+            s2 = (s2 + s3) >>> 0; v = s1 ^ s2; s1 = ((v << 7) | (v >>> 25)) >>> 0;
+          }
+          var zeros = 0;
+          for (i = 0; i < 8; i++) {
+            s0 = (s0 + s1) >>> 0; v = s3 ^ s0; s3 = ((v << 16) | (v >>> 16)) >>> 0;
+            s2 = (s2 + s3) >>> 0; v = s1 ^ s2; s1 = ((v << 12) | (v >>> 20)) >>> 0;
+            s0 = (s0 + s1) >>> 0; v = s3 ^ s0; s3 = ((v << 8) | (v >>> 24)) >>> 0;
+            s2 = (s2 + s3) >>> 0; v = s1 ^ s2; s1 = ((v << 7) | (v >>> 25)) >>> 0;
+            var word = s0;
+            for (j = 0; j < 64; j++) {
+              var value = memory[i * 64 + j];
+              word = (rotate((word + value) >>> 0, 5) ^ Math.imul(value, 2246822519)) >>> 0;
+            }
+            word = (word ^ s2) >>> 0;
+            if (word) return zeros + Math.clz32(word);
+            zeros += 32;
+          }
+          return zeros;
+        }
+        if (!Number.isInteger(challenge.pow_difficulty) || challenge.pow_difficulty < 0 || challenge.pow_difficulty > 20) throw new Error('Byse: unsupported proof difficulty');
+        for (var n = 0; n < 1048576; n++) if (digest(challenge.pow_nonce + ':' + n) >= challenge.pow_difficulty) return {pow_token: challenge.pow_token, solution: String(n)};
+        throw new Error('Byse: proof search limit exceeded');
+      }
+      function byseDecrypt(payload) {
+        var parts = payload.key_parts, version = Number(payload.version);
+        if (Number.isInteger(version) && version >= 1 && version <= 20 && parts.length >= 31 - version && parts.length >= version) parts = [parts[version - 1], parts[30 - version]];
+        var key = [].concat.apply([], parts.map(byseUnbase64)), iv = byseUnbase64(payload.iv), sealed = byseUnbase64(payload.payload);
+        if (![16, 24, 32].includes(key.length) || iv.length !== 12 || sealed.length < 16) throw new Error('Byse: invalid AES-GCM configuration');
+        var sbox = [], i;
+        function multiply(a, b) { var r = 0; while (b) { if (b & 1) r ^= a; a = ((a << 1) ^ ((a & 128) ? 283 : 0)) & 255; b >>>= 1; } return r; }
+        function rotByte(x, n) { return ((x << n) | (x >>> (8 - n))) & 255; }
+        for (i = 0; i < 256; i++) {
+          var inverse = 0;
+          if (i) { inverse = 1; for (var j = 0; j < 254; j++) inverse = multiply(inverse, i); }
+          sbox[i] = inverse ^ rotByte(inverse, 1) ^ rotByte(inverse, 2) ^ rotByte(inverse, 3) ^ rotByte(inverse, 4) ^ 99;
+        }
+        var rounds = key.length / 4 + 6, expanded = key.slice(), rcon = 1;
+        while (expanded.length < 16 * (rounds + 1)) {
+          var t = expanded.slice(-4), size = expanded.length;
+          if (size % key.length === 0) { t.push(t.shift()); t = t.map(function(b) { return sbox[b]; }); t[0] ^= rcon; rcon = multiply(rcon, 2); }
+          else if (key.length === 32 && size % key.length === 16) t = t.map(function(b) { return sbox[b]; });
+          for (i = 0; i < 4; i++) expanded.push(expanded[expanded.length - key.length] ^ t[i]);
+        }
+        function encrypt(block) {
+          var state = block.map(function(b, n) { return b ^ expanded[n]; });
+          for (var round = 1; round <= rounds; round++) {
+            var previous = state.map(function(b) { return sbox[b]; });
+            for (var column = 0; column < 4; column++) for (var row = 0; row < 4; row++) state[column * 4 + row] = previous[((column + row) % 4) * 4 + row];
+            if (round < rounds) for (column = 0; column < 4; column++) {
+              var a = state.slice(column * 4, column * 4 + 4), total = a[0] ^ a[1] ^ a[2] ^ a[3];
+              for (row = 0; row < 4; row++) state[column * 4 + row] = a[row] ^ total ^ multiply(a[row] ^ a[(row + 1) % 4], 2);
+            }
+            state = state.map(function(b, n) { return b ^ expanded[round * 16 + n]; });
+          }
+          return state;
+        }
+        function integer(bytes) { return bytes.reduce(function(n, b) { return (n << 8n) | BigInt(b); }, 0n); }
+        function galois(a, b) {
+          var result = 0n;
+          for (var bit = 127n; bit >= 0n; bit--) {
+            if ((a >> bit) & 1n) result ^= b;
+            b = (b >> 1n) ^ ((b & 1n) ? BigInt('0xe1000000000000000000000000000000') : 0n);
+          }
+          return result;
+        }
+        var ciphertext = sealed.slice(0, -16), hash = 0n, h = integer(encrypt(Array(16).fill(0)));
+        for (i = 0; i < ciphertext.length; i += 16) {
+          var block = ciphertext.slice(i, i + 16); while (block.length < 16) block.push(0);
+          hash = galois(hash ^ integer(block), h);
+        }
+        hash = galois(hash ^ BigInt(ciphertext.length * 8), h);
+        var counter = iv.concat([0, 0, 0, 1]), tag = integer(encrypt(counter)) ^ hash;
+        if (tag !== integer(sealed.slice(-16))) throw new Error('Byse: invalid AES-GCM authentication tag');
+        var plaintext = [];
+        for (i = 0; i < ciphertext.length; i += 16) {
+          for (var digit = 15; digit >= 12; digit--) { counter[digit] = (counter[digit] + 1) & 255; if (counter[digit]) break; }
+          var pad = encrypt(counter);
+          for (j = 0; j < 16 && i + j < ciphertext.length; j++) plaintext.push(ciphertext[i + j] ^ pad[j]);
+        }
+        return JSON.parse(byseText(plaintext));
+      }
+
+  headers: &byse_headers
+    - name: "Content-Type"
+      actions:
+        - type: "format_text"
+          argument: "application/json"
+    - name: "User-Agent"
+      actions:
+        - type: "format_text"
+          argument: "Mozilla/5.0"
+    - name: "Referer"
+      actions:
+        - type: "format_text"
+          argument: "{request_url}"
+        - type: "regex_find_all"
+          pattern: "^(https?://[^/]+)/"
+          format: "{1}/"
+    - name: "Origin"
+      actions:
+        - type: "format_text"
+          argument: "{request_url}"
+        - type: "regex_find_all"
+          pattern: "^(https?://[^/]+)/"
+          format: "{1}"
+    - name: "X-Embed-Origin"
+      actions:
+        - type: "format_text"
+          argument: "{url}"
+        - type: "get_url_host"
+    - name: "X-Embed-Referer"
+      actions:
+        - type: "format_text"
+          argument: "{url}"
+    - name: "X-Embed-Parent"
+      actions:
+        - type: "format_text"
+          argument: "{url}"
+
+  playback_headers: &byse_playback_headers
+    - name: "Content-Type"
+      actions:
+        - type: "format_text"
+          argument: "application/json"
+    - name: "User-Agent"
+      actions:
+        - type: "format_text"
+          argument: "Mozilla/5.0"
+    - name: "Referer"
+      actions:
+        - type: "format_text"
+          argument: "{request_url}"
+        - type: "regex_find_all"
+          pattern: "^(https?://[^/]+)/"
+          format: "{1}/"
+    - name: "Origin"
+      actions:
+        - type: "format_text"
+          argument: "{request_url}"
+        - type: "regex_find_all"
+          pattern: "^(https?://[^/]+)/"
+          format: "{1}"
+    - name: "X-Embed-Origin"
+      actions:
+        - type: "format_text"
+          argument: "{url}"
+        - type: "get_url_host"
+    - name: "X-Embed-Referer"
+      actions:
+        - type: "format_text"
+          argument: "{url}"
+    - name: "X-Embed-Parent"
+      actions:
+        - type: "format_text"
+          argument: "{url}"
+    - name: "X-Captcha-Token"
+      actions:
+        - type: "format_text"
+          argument: "{_byse_captcha_token}"
+        - type: "replace_variables"
+
+queries:
+  - name: "can_resolve_url"
+    scraper_type: "static"
+    entries:
+      - name: "resolver"
+        type: "string"
+        value: "{url}"
+        actions:
+          - type: "regex_find_all"
+            pattern: "^https?://(?:www\\.)?kaydendown\\.lol/e/[A-Za-z0-9]+/?(?:[?#].*)?$"
+            format: "{service_id}"
+  - name: "can_resolve_html"
+    scraper_type: "static"
+    entries:
+      - name: "resolver"
+        type: "string"
+        value: "{html}"
+        actions:
+          - type: "regex_find_all"
+            pattern: "(?i)<title>\\s*Byse Frontend\\s*</title>"
+            format: "{service_id}"
+  - name: "resolve_stream"
+    scraper_type: "json"
+    base_url: "{origine}"
+    query_url: "{url}"
+    request_url_actions:
+      - type: "regex_find_all"
+        pattern: "^(https?://[^/]+)/(?:[^/?#]+/)?([A-Za-z0-9]+)/?(?:[?#].*)?$"
+        format: "{1}/api/videos/{2}/embed/details"
+    row_pointer: "/"
+    entries:
+      - name: "_byse_code"
+        type: "string"
+        pointer: "/"
+        select: "first"
+        actions:
+          - type: "format_text"
+            argument: "{url}"
+          - type: "regex_find_all"
+            pattern: "^https?://[^/]+/(?:[^/?#]+/)?([A-Za-z0-9]+)/?(?:[?#].*)?$"
+            format: "{1}"
+          - type: "extract_variables"
+            pattern: "(?s)^(.+)$"
+            name: "@byse_code"
+            value: "{1}"
+      - name: "title"
+        type: "string"
+        pointer: "/title"
+      - name: "image/title > link"
+        type: "string"
+        pointer: "/poster_url"
+        select: "first"
+        actions:
+          - type: "resolve_url"
+            proxy: true
+      - name: "_byse_origin"
+        type: "string"
+        pointer: "/"
+        select: "first"
+        actions:
+          - type: "json_extract_text"
+            path: "/embed_frame_url"
+          - type: "format_text"
+            argument: "{}|{url}"
+          - type: "regex_find_all"
+            pattern: "^(?:\\{\\}\\|)?(https?://[^/|]+)"
+            format: "{1}"
+          - type: "extract_variables"
+            pattern: "(?s)^(.+)$"
+            name: "@byse_origin"
+            value: "{1}"
+      - name: "_byse_access"
+        type: "string"
+        pointer: "/"
+        select: "first"
+        actions:
+          - type: "json_extract_text"
+            path: "/embed_frame_url"
+          - type: "format_text"
+            argument: "{}|{url}"
+          - type: "regex_find_all"
+            pattern: "^(?:\\{\\}\\|)?(https?://[^/|]+)"
+            format: "{1}"
+          - type: "regex_replace_all"
+            pattern: "$"
+            replacement: "/api/videos/access/challenge"
+        sub_queries:
+          - scraper_type: "json"
+            target: "parent"
+            request_pointer: "parent"
+            row_pointer: "/"
+            request_headers: *byse_headers
+            request_method: "post"
+            request_body_pointer: "/"
+            request_body_select: "first"
+            request_body_actions:
+              - type: "format_text"
+                argument: "{ }"
+              - type: "replace_variables"
+            entries:
+              - name: "_byse_attestation"
+                type: "string"
+                pointer: "/"
+                select: "first"
+                actions:
+                  - type: "format_text"
+                    argument: "document.write(JSON.stringify(byseAttest({})));"
+                  - type: "replace_variables"
+                  - type: "exec_js"
+                    timeout_ms: 5000
+                    scripts: *byse_crypto
+                  - type: "regex_find_all"
+                    pattern: "(?s)^document_write=(.+)$"
+                    format: "{1}"
+              - name: "_byse_attest"
+                type: "string"
+                pointer: "/"
+                select: "first"
+                actions:
+                  - type: "format_text"
+                    argument: "{@byse_origin}/api/videos/access/attest"
+                  - type: "replace_variables"
+                sub_queries:
+                  - scraper_type: "json"
+                    target: "parent"
+                    request_pointer: "parent"
+                    row_pointer: "/"
+                    request_headers: *byse_headers
+                    request_method: "post"
+                    request_body_pointer: "/"
+                    request_body_select: "first"
+                    request_body_actions:
+                      - type: "format_text"
+                        argument: "{_byse_attestation}"
+                      - type: "replace_variables"
+                    entries:
+                      - name: "_byse_fingerprint"
+                        type: "string"
+                        pointer: "/"
+                        select: "first"
+                        actions:
+                          - type: "format_text"
+                            argument: "var response={};document.write(JSON.stringify({token:response.token,viewer_id:response.viewer_id,device_id:response.device_id,confidence:response.confidence}));"
+                          - type: "exec_js"
+                          - type: "regex_find_all"
+                            pattern: "^document_write=(.+)$"
+                            format: "{1}"
+                          - type: "extract_variables"
+                            pattern: "(?s)^(.+)$"
+                            name: "@byse_fingerprint"
+                            value: "{1}"
+                      - name: "_byse_captcha"
+                        type: "string"
+                        pointer: "/"
+                        select: "first"
+                        actions:
+                          - type: "format_text"
+                            argument: "{@byse_origin}/api/videos/{@byse_code}/embed/captcha"
+                          - type: "replace_variables"
+                        sub_queries:
+                          - scraper_type: "json"
+                            target: "parent"
+                            request_pointer: "parent"
+                            row_pointer: "/"
+                            request_headers: *byse_headers
+                            request_method: "post"
+                            request_body_pointer: "/"
+                            request_body_select: "first"
+                            request_body_actions:
+                              - type: "format_text"
+                                argument: "{\"fingerprint\":{_byse_fingerprint}}"
+                              - type: "replace_variables"
+                            entries:
+                              - name: "_byse_proof"
+                                type: "string"
+                                pointer: "/"
+                                select: "first"
+                                actions:
+                                  - type: "format_text"
+                                    argument: "var proof=byseProof({});proof.fingerprint={@byse_fingerprint};document.write(JSON.stringify(proof));"
+                                  - type: "replace_variables"
+                                  - type: "exec_js"
+                                    timeout_ms: 60000
+                                    scripts: *byse_crypto
+                                  - type: "regex_find_all"
+                                    pattern: "(?s)^document_write=(.+)$"
+                                    format: "{1}"
+                              - name: "_byse_verify"
+                                type: "string"
+                                pointer: "/"
+                                select: "first"
+                                actions:
+                                  - type: "format_text"
+                                    argument: "{@byse_origin}/api/videos/{@byse_code}/embed/captcha/verify"
+                                  - type: "replace_variables"
+                                sub_queries:
+                                  - scraper_type: "json"
+                                    target: "parent"
+                                    request_pointer: "parent"
+                                    row_pointer: "/"
+                                    request_headers: *byse_headers
+                                    request_method: "post"
+                                    request_body_pointer: "/"
+                                    request_body_select: "first"
+                                    request_body_actions:
+                                      - type: "format_text"
+                                        argument: "{_byse_proof}"
+                                      - type: "replace_variables"
+                                    entries:
+                                      - name: "_byse_captcha_token"
+                                        type: "string"
+                                        pointer: "/token"
+                                        select: "first"
+                                        actions:
+                                          - type: "extract_variables"
+                                            pattern: "(?s)^(.+)$"
+                                            name: "@byse_captcha_token"
+                                            value: "{1}"
+                                      - name: "_byse_fingerprint"
+                                        type: "string"
+                                        pointer: "/"
+                                        select: "first"
+                                        actions:
+                                          - type: "format_text"
+                                            argument: "{@byse_fingerprint}"
+                                          - type: "replace_variables"
+                                      - name: "_byse_playback"
+                                        type: "string"
+                                        pointer: "/"
+                                        select: "first"
+                                        actions:
+                                          - type: "format_text"
+                                            argument: "{@byse_origin}/api/videos/{@byse_code}/embed/playback"
+                                          - type: "replace_variables"
+                                        sub_queries:
+                                          - scraper_type: "json"
+                                            target: "parent"
+                                            request_pointer: "parent"
+                                            row_pointer: "/"
+                                            request_headers: *byse_playback_headers
+                                            request_method: "post"
+                                            request_body_pointer: "/"
+                                            request_body_select: "first"
+                                            request_body_actions:
+                                              - type: "format_text"
+                                                argument: "{\"fingerprint\":{_byse_fingerprint}}"
+                                              - type: "replace_variables"
+                                            entries:
+                                              - name: "_byse_decoded"
+                                                type: "string"
+                                                pointer: "/playback"
+                                                select: "first"
+                                                actions:
+                                                  - type: "format_text"
+                                                    argument: |-
+                                                      var result=byseDecrypt({});
+                                                      (result.sources||[]).forEach(function(source){document.writeln("stream="+JSON.stringify(source));});
+                                                      (result.tracks||[]).forEach(function(track){if(!track.kind||track.kind==="subtitles"||track.kind==="captions")document.writeln("subtitle="+JSON.stringify(track));});
+                                                  - type: "replace_variables"
+                                                  - type: "exec_js"
+                                                    timeout_ms: 5000
+                                                    scripts: *byse_crypto
+                                                  - type: "regex_find_all"
+                                                    pattern: "(?s)^document_write=(.+)$"
+                                                    format: "{1}"
+    post_process:
+      - type: "extract_regex_items"
+        source: "_byse_decoded"
+        target: "streams"
+        pattern: "(?m)^stream=(.+)$"
+        entries:
+          - name: "url"
+            type: "string"
+            capture_group: 1
+            actions:
+              - type: "json_extract_text"
+                path: "/url"
+          - name: "quality"
+            type: "string"
+            capture_group: 1
+            actions:
+              - type: "json_extract_text"
+                path: "/label"
+          - name: "type"
+            type: "string"
+            capture_group: 1
+            actions:
+              - type: "json_extract_text"
+                path: "/mime_type"
+              - type: "map"
+                argument:
+                  application/vnd.apple.mpegurl: "hls"
+                  application/x-mpegURL: "hls"
+                  video/mp4: "mp4"
+                  video/webm: "webm"
+                  application/dash+xml: "dash"
+                default: "{}"
+          - name: "stream_headers > Referer"
+            type: "string"
+            capture_group: 1
+            actions:
+              - type: "format_text"
+                argument: "{@byse_origin}/"
+              - type: "replace_variables"
+          - name: "stream_headers > Origin"
+            type: "string"
+            capture_group: 1
+            actions:
+              - type: "format_text"
+                argument: "{@byse_origin}"
+              - type: "replace_variables"
+      - type: "extract_regex_items"
+        source: "_byse_decoded"
+        target: "subtitles"
+        pattern: "(?m)^subtitle=(.+)$"
+        entries:
+          - name: "link"
+            type: "string"
+            capture_group: 1
+            actions:
+              - type: "json_extract_text"
+                path: "/url"
+              - type: "resolve_url"
+                proxy: true
+          - name: "lang"
+            type: "string"
+            capture_group: 1
+            actions:
+              - type: "json_extract_text"
+                path: "/language"
+          - name: "label"
+            type: "string"
+            capture_group: 1
+            actions:
+              - type: "json_extract_text"
+                path: "/title"
+      - type: "remove_fields"
+        fields:
+          - "_byse_decoded"
+          - "_byse_code"
+          - "_byse_access"
+          - "_byse_attest"
+          - "_byse_captcha"
+          - "_byse_verify"
+          - "_byse_playback"
+          - "_byse_origin"
+          - "_byse_attestation"
+          - "_byse_fingerprint"
+          - "_byse_proof"
+          - "_byse_captcha_token"

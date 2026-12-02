@@ -395,6 +395,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Added a YAML-only Byse hoster resolver for `kaydendown.lol` and mirrors identified by their Byse frontend. It follows the playback iframe origin, signs ephemeral P-256 session attestations, solves the player proof, authenticates/decrypts AES-GCM playback and returns stream qualities and external subtitles without Rust changes.
+
 - Added the source-independent `storyboard_video` preview contract with an HTTP(S) URL and optional pixel dimensions. Generic YAML resolution validates and proxies the preview separately from playback alternatives, and Rumble exposes its timeline MP4 through this contract.
 
 - Stream now resolves the configured Chrome executable at startup and on administration updates, publishes the existing file to `chaser-cf`, and logs the `CHROME_BIN`/system-Chrome fallback when it is missing. Browser processes already started keep their executable until restart.
@@ -509,6 +511,8 @@ All notable changes to the server workspace are recorded here.
 - The Stream translation port now maps `ArachneaHttpError::HttpStatus` to normalized provider categories and injects a process-local budget shared by service identifier. Budgets are created on first use, so changing their catalog parameters requires a restart; consumed units are not refunded after a failed provider attempt.
 
 #### Changed
+
+- Updated the Byse analysis to reflect the working YAML resolver and document JavaScript engine migration options, Web Crypto/JIT tradeoffs, browser extraction alternatives, compatibility requirements and a staged qualification plan. Added the engine evaluation to the development TODO list; no runtime migration is implemented.
 
 - Twitch now emits the canonical `video/live` media type instead of `video/other/Live`.
 

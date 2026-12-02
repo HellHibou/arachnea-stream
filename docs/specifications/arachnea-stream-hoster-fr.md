@@ -329,3 +329,25 @@ Pour reconnaître le contenu avec des sélecteurs, utiliser une requête HTML av
    l'absence ordinaire d'un champ facultatif en erreur terminale.
 8. Valider séparément le chargement YAML, le JSON extrait et la lecture réelle.
    Une validation syntaxique ou de schéma ne prouve pas qu'un hébergeur fonctionne.
+
+## 8. Byse / Kaydendown
+
+`byse.yaml` reconnaît directement `kaydendown.lol/e/<code>` et les miroirs Byse
+par `<title>Byse Frontend</title>`. Il lit `/api/videos/<code>/embed/details`,
+utilise `embed_frame_url` pour choisir l’origine de lecture lorsqu’il est
+présent, puis réalise l’attestation de session P-256, la preuve de calcul à
+mémoire et le déchiffrement authentifié AES-GCM du lecteur. L’implémentation
+utilise les sous-requêtes YAML et les actions `exec_js` isolées existantes,
+sans extension Rust ni session navigateur. Les clés d’attestation et les
+jetons sont recréés à chaque résolution et ne sont pas persistés.
+
+La preuve accepte une difficulté de 0 à 20 et essaie au plus 1 048 576 candidats,
+dans la limite de boucles JavaScript de Scrapyfy. Une difficulté non prise en
+charge, un budget épuisé ou un tag AES-GCM invalide fait échouer la résolution.
+Le calcul dans Boa peut prendre plusieurs minutes lors d’une résolution initiale,
+selon le défi et le processeur. Le repli vers un CAPTCHA d’images interactif
+n’est pas implémenté. Les domaines qui exigent un parent d’intégration autorisé distinct peuvent refuser la requête :
+le résolveur ne dispose que de l’URL du lecteur fournie comme contexte parent.
+Les pistes de sous-titres externes passent par le proxy applicatif ; les flux
+conservent leur qualité et leur format, avec l’origine de lecture comme Referer
+et Origin. Les champs de session et de preuve sont retirés de la réponse.

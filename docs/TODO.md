@@ -3,6 +3,8 @@
 Ce fichier suit les tâches DNS, HTTP et proxy prévues qui restent pertinentes pour l'espace de travail serveur. Il doit être mis à jour lorsque des tâches sont ajoutées, terminées, déplacées vers un outil de suivi ou rendues obsolètes par des décisions de conception ultérieures.
 
 ## Streaming
+
+- Évaluer la migration du moteur JavaScript de Scrapyfy pour Byse : comparer Boa, V8/Deno avec Web Crypto, QuickJS avec modules crypto et QuickJS JIT, puis qualifier les plateformes et la voie Chrome/chaser-cf avant de choisir. Analyse et plan de migration : [analyse-host-byse.md](dev-tracking/analyse-host-byse.md).
 - Ajouter gestion du volume: Normalisation  + boost du volume
 - Ajouter gestion HDR
 - Ajouter des vues dédiées aux contenus `audio/*` et `images/*` ; leur routage vers `get_entry` reste temporaire : [migration media-type](dev-tracking/media-type-routing-migration-analysis.md).
