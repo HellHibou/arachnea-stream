@@ -129,6 +129,7 @@ pub(super) async fn execute(
                     vec![],
                     1,
                     Default::default(),
+                    vec![source.clone()],
                 )
                 .await?
                 .0,

@@ -108,7 +108,7 @@ function buildDownloadGroups(
     })
   }
 
-  if (source.storyboardVttUrl || (source.storyboard && duration > 0)) {
+  if (source.storyboardVttUrl || (source.storyboard && duration > 0) || source.storyboardVideo) {
     metadataItems.push({
       icon: 'image-multiple-outline',
       label: t('player.downloadMenu.storyboard'),
@@ -116,6 +116,15 @@ function buildDownloadGroups(
       errorOperationKey: 'errors.notifications.operations.storyboardExport',
       assembling: true,
       async run(signal) {
+        if (!source.storyboardVttUrl && !source.storyboard && source.storyboardVideo) {
+          const response = await fetch(source.storyboardVideo.url, { signal })
+          if (!response.ok) throw new Error(`Storyboard download failed (HTTP ${response.status})`)
+          const file = await response.blob()
+          signal.throwIfAborted()
+          const extension = file.type.includes('webm') ? 'webm' : file.type.includes('ogg') ? 'ogv' : 'mp4'
+          await downloadFile(file, `${baseName} - storyboard.${extension}`)
+          return
+        }
         const archive = await createStoryboardArchive(source, duration, signal)
         signal.throwIfAborted()
         await downloadFile(archive, `${baseName} - storyboard.zip`)

@@ -685,8 +685,18 @@ grid. Each sprite image is archived unchanged as `sprite-0001.jpg`,
 `storyboard.vtt` keeps every cue's `#xywh=` cell geometry but points to those
 local files, so sprites holding several thumbnails work without re-encoding.
 The archive is saved as `<video-name> - storyboard.zip`. The option stays hidden
-when neither a storyboard VTT nor a usable sprite template with a finite
-duration is available. The same menu group also exports the source chapters as
+when neither an image storyboard nor a preview video is available.
+Sources may also declare a generic `storyboard_video` object (`url`, optional
+`width` and `height`). Its frames use the content timestamps in seconds. The
+existing hover tooltip seeks this separate muted video and preserves the actual
+frame aspect ratio at every responsive size. Missing dimensions come from the
+file metadata. During pointer movement, each completed seek updates the preview
+before the next seek starts; the last decoded frame stays visible and follows
+the pointer while the next frame is loading. Image/VTT previews retain priority. A video-only storyboard is
+downloaded as its original media file instead of a sprite ZIP. Pending seeks and
+media resources are released on source replacement and player disposal. Once
+preview dimensions are known, the tooltip keeps the same vertical position while
+images load or preview video seeks are pending. The same menu group also exports the source chapters as
 `<video-name> - chapters.vtt` when chapters are available; untitled chapters use
 their localized type label (`Intro`, `Ad`, ...). Sprite images must be readable
 by the browser, like any cross-origin download. Failures are only queued in the

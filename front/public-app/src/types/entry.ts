@@ -130,6 +130,16 @@ export interface EntryStreamSource {
   licenseHeaders: Record<string, string>
 }
 
+/** Seekable muted storyboard video sharing the content's timestamps in seconds. */
+export interface EntryPlayerVideoStoryboard {
+  /** URL of the preview video, independent from playback alternatives. */
+  url: string
+  /** Optional frame width in pixels; omitted dimensions are inferred from the file. */
+  width?: number
+  /** Optional frame height in pixels. */
+  height?: number
+}
+
 /** Video alternatives and metadata sharing one content timeline. */
 export interface EntryResolvedPlayerStream {
   /** Optional suggested filename for downloads of this content. */
@@ -144,6 +154,8 @@ export interface EntryResolvedPlayerStream {
   storyboardVttUrl: string | null
   /** Sprite preview metadata shared by all variants. */
   storyboard: EntryPlayerStoryboard | null
+  /** Optional video preview, used when image storyboards are unavailable. */
+  storyboardVideo?: EntryPlayerVideoStoryboard | null
   /** Chapters shared by all variants. */
   chapters: EntryPlayerChapter[] | null
   /** External subtitles shared by all variants. */

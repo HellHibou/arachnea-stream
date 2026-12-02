@@ -893,7 +893,7 @@ d’affichage, et non des codes de lecteur, indépendants de ces champs du lecte
 Un player fournit un tableau `streams` directement lisible ou un descripteur
 `{ resolver, target }` à résoudre côté backend. Les hébergeurs distincts restent des
 players séparés ; formats, qualités et langues interchangeables appartiennent à
-`streams`. Les champs communs `storyboard_vtt_url`, `storyboard`, `chapters` et `subtitles`
+`streams`. Les champs communs `storyboard_vtt_url`, `storyboard`, `storyboard_video`, `chapters` et `subtitles`
 sont voisins de `streams` sur le lecteur, ou à la racine des réponses `get_stream`
 et `resolve_stream`. Aucune rétrocompatibilité du schéma vidéo : l’ancien objet
 `stream`, `direct-link`, `stream_url` et `manifest_type` ne sont plus lus ni produits. Déployer serveur et
@@ -964,6 +964,7 @@ une réponse de type union exclusive :
 | `streams > license_headers` | `object` | En-têtes de licence propres à cette variante |
 | `storyboard_vtt_url` | `string` | URL WebVTT des miniatures communes |
 | `storyboard` | `object` | Métadonnées du sprite commun |
+| `storyboard_video` | `object` | Vidéo de prévisualisation navigable : `url` HTTP(S), `width` et `height` positifs facultatifs en pixels |
 | `chapters` | `object[]` | Chapitres de la chronologie commune |
 | `subtitles` | `object[]` | Pistes WebVTT externes communes |
 | `title`, `image/title > link` | `string` | Titre/image facultatifs du player |

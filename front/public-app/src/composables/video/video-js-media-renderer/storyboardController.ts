@@ -1,6 +1,7 @@
 import { computed, shallowRef } from 'vue'
 import type { ResolvedVideoMediaSource } from '@/services/players'
 import type { VideoJsPlayer, VideoJsSpriteThumbnailsPlugin } from './types'
+import { createVideoStoryboardController } from './videoStoryboard'
 import {
   STORYBOARD_PREVIEW_WIDTH,
   STORYBOARD_PREVIEW_HEIGHT,
@@ -25,18 +26,20 @@ export function createStoryboardController(options: StoryboardControllerOptions)
   const { getPlayer, getSource, hasControls } = options
   let spriteThumbnailsPlugin: VideoJsSpriteThumbnailsPlugin | null = null
   let storyboardVttCues: StoryboardVttCue[] = []
+  let resizeObserver: ResizeObserver | null = null
+  const playerWidth = shallowRef(0)
+  const videoDimensions = shallowRef<{ width: number; height: number } | null>(null)
   const vttStoryboardGrid = shallowRef<{
     width: number; height: number; columns: number; rows: number
   } | null>(null)
   const storyboardPreviewSize = computed(() => {
     // Read the player width so the preview follows the plugin responsive factor
     // applied below 600 px wide players.
-    const playerWidth = getPlayer()?.currentWidth() ?? 0
     const grid = vttStoryboardGrid.value
     const storyboard = getSource().storyboard
-    const cellWidth = grid?.width ?? storyboard?.width
-    const cellHeight = grid?.height ?? storyboard?.height
-    const columns = grid?.columns ?? storyboard?.columns ?? 0
+    const cellWidth = videoDimensions.value?.width ?? grid?.width ?? storyboard?.width
+    const cellHeight = videoDimensions.value?.height ?? grid?.height ?? storyboard?.height
+    const columns = videoDimensions.value ? 0 : grid?.columns ?? storyboard?.columns ?? 0
 
     if (!cellWidth || !cellHeight) {
       return null
@@ -48,8 +51,8 @@ export function createStoryboardController(options: StoryboardControllerOptions)
       STORYBOARD_PREVIEW_WIDTH / cellWidth,
       STORYBOARD_PREVIEW_HEIGHT / cellHeight,
     )
-    const responsiveScale = playerWidth > 0 && playerWidth < STORYBOARD_RESPONSIVE_WIDTH
-      ? playerWidth / STORYBOARD_RESPONSIVE_WIDTH
+    const responsiveScale = playerWidth.value > 0 && playerWidth.value < STORYBOARD_RESPONSIVE_WIDTH
+      ? playerWidth.value / STORYBOARD_RESPONSIVE_WIDTH
       : 1
     const scale = fitScale * responsiveScale
 
@@ -62,6 +65,11 @@ export function createStoryboardController(options: StoryboardControllerOptions)
       displayToSourceScale: scale,
     }
   })
+  const videoStoryboard = createVideoStoryboardController({
+    getPlayer,
+    getPreviewSize: () => storyboardPreviewSize.value,
+    onDimensions: value => { videoDimensions.value = value },
+  })
 
   /**
    * Attaches the plugin and cue override once the player is ready.
@@ -72,10 +80,22 @@ export function createStoryboardController(options: StoryboardControllerOptions)
       spriteThumbnailsPlugin = player.spriteThumbnails({}) ?? null
     }
     installStoryboardVttCueOverride(player, () => storyboardPreviewSize.value, () => storyboardVttCues)
+    if (hasControls()) videoStoryboard.attach(player)
+    const element = player.el()
+    resizeObserver?.disconnect()
+    if (element) {
+      resizeObserver = new ResizeObserver(() => {
+        playerWidth.value = player.currentWidth() ?? element.getBoundingClientRect().width
+        videoStoryboard.render()
+      })
+      resizeObserver.observe(element)
+      playerWidth.value = player.currentWidth() ?? element.getBoundingClientRect().width
+    }
   }
 
   /** Clears metadata belonging to the preceding source. */
   function reset() {
+    videoStoryboard.reset()
     storyboardVttCues = []
     vttStoryboardGrid.value = null
   }
@@ -83,9 +103,12 @@ export function createStoryboardController(options: StoryboardControllerOptions)
   /**
    * Publishes resolved geometry after the source controller rejects stale loads.
    * @param resolved Storyboard options and cues for the current source.
+   * @param source Source carrying an optional seekable video storyboard.
    */
-  function configure(resolved: ResolvedSpriteThumbnailOptions) {
+  function configure(resolved: ResolvedSpriteThumbnailOptions, source: ResolvedVideoMediaSource) {
+    videoStoryboard.configure(Object.keys(resolved.options).length === 0 ? source.storyboardVideo ?? null : null)
     storyboardVttCues = resolved.cues
+    vttStoryboardGrid.value = null
     const optWidth = resolved.options.width as number | undefined
     const optHeight = resolved.options.height as number | undefined
     const optColumns = resolved.options.columns as number | undefined
@@ -115,6 +138,9 @@ export function createStoryboardController(options: StoryboardControllerOptions)
   /** Releases metadata and the plugin handle after the player is disposed. */
   function dispose() {
     reset()
+    videoStoryboard.dispose()
+    resizeObserver?.disconnect()
+    resizeObserver = null
     spriteThumbnailsPlugin = null
   }
 
@@ -163,7 +189,7 @@ function installStoryboardVttCueOverride(
     queueMicrotask(() => {
       const previewSize = getPreviewSize()
       const tooltip = playerElement.querySelector<HTMLElement>('.vjs-mouse-display .vjs-time-tooltip')
-      if (!previewSize || !tooltip) {
+      if (!previewSize || !tooltip || tooltip.classList.contains('vjs-video-storyboard-tooltip')) {
         return
       }
 

@@ -4,6 +4,7 @@ import type {
   EntryStreamSource,
   EntryPlayerChapter,
   EntryPlayerStoryboard,
+  EntryPlayerVideoStoryboard,
   EntryResolvedPlayerStream,
   GetStreamResponse,
   ResolvedPlayerSubtitle,
@@ -73,6 +74,7 @@ export function normalizePlayerStream(payload: unknown): EntryResolvedPlayerStre
     streams, imageTitleLink: firstNonEmptyString([readPath(payload, 'image/title', 'link')]),
     storyboardVttUrl: firstNonEmptyString([payload.storyboard_vtt_url]),
     storyboard: normalizeRustifyStoryboard(payload.storyboard),
+    storyboardVideo: normalizeVideoStoryboard(payload.storyboard_video),
     chapters: normalizeRustifyChapters(payload.chapters),
     subtitles: normalizeResolvedPlayerSubtitles(payload.subtitles),
   }
@@ -170,6 +172,21 @@ export function normalizeRustifyChapters(value: unknown): EntryPlayerChapter[] |
 
   return chapters.length > 0 ? chapters : null
 }
+/**
+ * Reads optional video storyboard metadata without imposing a fixed frame size.
+ * @param value Source-owned preview URL and optional positive pixel dimensions.
+ */
+function normalizeVideoStoryboard(value: unknown): EntryPlayerVideoStoryboard | null {
+  if (!isJsonRecord(value)) return null
+  const url = firstNonEmptyString([value.url])
+  if (!url) return null
+  return {
+    url,
+    width: toPositiveInteger(firstNumber(value.width)) ?? undefined,
+    height: toPositiveInteger(firstNumber(value.height)) ?? undefined,
+  }
+}
+
 function normalizeRustifyStoryboard(value: unknown): EntryPlayerStoryboard | null {
   if (!isJsonRecord(value)) {
     return null

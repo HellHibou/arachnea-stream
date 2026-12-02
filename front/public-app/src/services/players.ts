@@ -1,4 +1,4 @@
-import type { ResolvedPlayerSubtitle, EntryResolvedPlayerStream } from '@/types/entry'
+import type { ResolvedPlayerSubtitle, EntryResolvedPlayerStream, EntryPlayerVideoStoryboard } from '@/types/entry'
 
 /**
  * Resolved media source for iframe-based player rendering.
@@ -90,6 +90,8 @@ export interface ResolvedVideoMediaSource {
   storyboard: ResolvedVideoSpriteThumbnails | null
   /** Optional WebVTT URL, preferred over sprite thumbnail metadata for previews. */
   storyboardVttUrl?: string | null
+  /** Seekable muted storyboard video; omitted dimensions come from its metadata. */
+  storyboardVideo?: EntryPlayerVideoStoryboard | null
   /** Optional ordered list of chapters extracted from the player metadata. */
   chapters: ResolvedVideoChapter[] | null
   /** Subtitle tracks available for the media source. */
@@ -454,6 +456,8 @@ export function resolveBackendStreamMediaSource(stream: EntryResolvedPlayerStrea
     renderer: 'video', ...first, sources,
     fileName: stream.fileName, title: stream.title,
     storyboard: stream.storyboard, storyboardVttUrl: resolveAbsoluteUrl(stream.storyboardVttUrl),
+    storyboardVideo: stream.storyboardVideo && resolveAbsoluteUrl(stream.storyboardVideo.url)
+      ? { ...stream.storyboardVideo, url: resolveAbsoluteUrl(stream.storyboardVideo.url)! } : null,
     chapters: stream.chapters,
     subtitles: stream.subtitles.flatMap((subtitle) => {
       const link = resolveAbsoluteUrl(subtitle.link)

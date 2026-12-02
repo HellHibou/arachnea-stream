@@ -88,6 +88,9 @@ function normalizeEntryPlayer(
   if (stream) {
     if (stream.storyboard) stream.storyboard.url = resolveAssetUrl(stream.storyboard.url, source) ?? stream.storyboard.url
     stream.storyboardVttUrl = resolveAssetUrl(stream.storyboardVttUrl, source)
+    if (stream.storyboardVideo) {
+      stream.storyboardVideo.url = resolveAssetUrl(stream.storyboardVideo.url, source) ?? stream.storyboardVideo.url
+    }
     stream.streams = stream.streams.flatMap((variant) => {
       const url = resolveEntryUrl(variant.url, source)
       return url ? [{ ...variant, url }] : []

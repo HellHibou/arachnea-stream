@@ -1,0 +1,1399 @@
+id: rumble
+title: Rumble
+logo: "https://rumble.com/i/favicon-v4.png"
+description:
+  en: "Browse Rumble videos, categories, channels and live streams."
+  fr: "Parcourez les vidéos, catégories, chaînes et directs de Rumble."
+
+http:
+  mode: auto
+  user_agent_profile: chrome
+
+constants:
+  - name: base_url
+    value: "https://rumble.com"
+
+shared:
+  media_types_rumble: &media_types_rumble
+    - video
+    - video/live
+
+  source: &source
+    name: source
+    type: string
+    actions:
+      - type: format_text
+        argument: "{source}"
+
+  json_api_http: &json_api_http
+    mode: direct
+    # Public JSON endpoints can reject the catalogue's browser User-Agent.
+    user_agent: Arachnea
+    error_on_statuses: [403]
+
+  grid_items: &grid_items
+    name: _grid_items
+    type: string[]
+    select: all
+    selector: "main rum-videos-grid script[type='application/json']"
+    actions:
+      - type: get_text
+      - type: format_text
+        argument: >-
+          (function(data) {
+            document.write((data.items || [])
+              .filter(item => item && item.title && (item.url || item.relative_url))
+              .map(item => JSON.stringify(item)).join("\n"));
+          })({});
+      - type: exec_js
+      - type: regex_find_all
+        pattern: '(?s)^document_write=(.+)$'
+        format: "{1}"
+
+  grid_card_entries: &grid_card_entries
+    - name: source
+      type: string
+      actions:
+        - type: format_text
+          argument: "{source}"
+    - name: title
+      type: string
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/title"
+    - name: link
+      type: string
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/relative_url"
+        - type: resolve_url
+    - name: web-link
+      type: string
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/relative_url"
+        - type: resolve_url
+    - name: channel > name
+      type: string
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/by/name"
+    - name: channel > request > query_url
+      type: string
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/by/relative_url"
+        - type: resolve_url
+    - name: channel > logo
+      type: string
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/by/thumb"
+    - name: duration
+      type: number
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/duration"
+    - name: img/landscape > link
+      type: string
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/thumb"
+    - name: img/poster > link
+      type: string
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/thumb"
+    - name: release-date
+      type: string
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/upload_date"
+        - type: get_date
+          format: yyyy_mm_dd
+    - name: media-type
+      type: string
+      capture_group: 1
+      actions:
+        - type: json_extract_text
+          path: "/live"
+        - type: map
+          argument:
+            "true": video/live
+            "false": video
+          default: video
+
+  grid_cards: &grid_cards
+    type: extract_regex_items
+    source: _grid_items
+    target: entries
+    pattern: '(?m)^(\{[^\r\n]+\})$'
+    entries: *grid_card_entries
+
+  categories_items: &categories_items
+    - key: all
+      label: All videos
+      link: "{base_url}/videos"
+      request > query_url: "{base_url}/videos"
+      request > source: "{source}"
+    - key: live-news
+      label: Live news
+      link: "{base_url}/category/news"
+      request > query_url: "{base_url}/category/news"
+      request > source: "{source}"
+    - key: news
+      label: News
+      link: "{base_url}/category/news/videos"
+      request > query_url: "{base_url}/category/news/videos"
+      request > source: "{source}"
+    - key: politics
+      label: Politics
+      link: "{base_url}/category/politics/videos"
+      request > query_url: "{base_url}/category/politics/videos"
+      request > source: "{source}"
+    - key: sports
+      label: Sports
+      link: "{base_url}/category/sports/videos"
+      request > query_url: "{base_url}/category/sports/videos"
+      request > source: "{source}"
+    - key: gaming
+      label: Gaming
+      link: "{base_url}/category/gaming/videos"
+      request > query_url: "{base_url}/category/gaming/videos"
+      request > source: "{source}"
+    - key: music
+      label: Music
+      link: "{base_url}/category/music/videos"
+      request > query_url: "{base_url}/category/music/videos"
+      request > source: "{source}"
+
+  html_card_entries: &html_card_entries
+    - name: title
+      type: string
+      select: first
+      selector: "h3.video-item--title"
+      actions:
+        - type: get_text
+    - name: link
+      type: string
+      select: first
+      selector: "a.video-item--a[href]"
+      actions:
+        - type: get_attribut
+          argument: href
+        - type: resolve_url
+    - name: web-link
+      type: string
+      select: first
+      selector: "a.video-item--a[href]"
+      actions:
+        - type: get_attribut
+          argument: href
+        - type: resolve_url
+    - name: release-date
+      type: string
+      select: first
+      selector: "time.video-item--time[datetime]"
+      actions:
+        - type: get_attribut
+          argument: datetime
+        - type: get_date
+          format: yyyy_mm_dd
+    - name: duration
+      type: number
+      select: first
+      selector: "span.video-item--duration"
+      actions:
+        - type: get_attribut
+          argument: data-value
+        - type: normalize_duration
+        - type: map
+          argument:
+            "": null
+    - name: title/alt
+      type: string
+      select: first
+      selector: "img.video-item--img"
+      actions:
+        - type: get_attribut
+          argument: alt
+        - type: map
+          argument:
+            "": null
+    - name: img/landscape > link
+      type: string
+      select: first
+      selector: "img.video-item--img"
+      actions:
+        - type: get_attribut
+          argument: src
+        - type: resolve_url
+        - type: map
+          argument:
+            "": null
+    - name: img/poster > link
+      type: string
+      select: first
+      selector: "img.video-item--img"
+      actions:
+        - type: get_attribut
+          argument: src
+        - type: resolve_url
+        - type: map
+          argument:
+            "": null
+    - name: channel > name
+      type: string
+      select: first
+      selector: "address.video-item--by div.ellipsis-1"
+      actions:
+        - type: get_text
+        - type: regex_replace_all
+          pattern: '\s*Verified$'
+          replacement: ""
+        - type: map
+          argument:
+            "": null
+    - name: channel > request > query_url
+      type: string
+      select: first
+      selector: "address.video-item--by a[rel=author]"
+      actions:
+        - type: get_attribut
+          argument: href
+        - type: resolve_url
+        - type: map
+          argument:
+            "": null
+    - name: media-type
+      type: string
+      select: first
+      actions:
+        - type: format_text
+          argument: video
+    - name: media-type
+      type: string
+      select: first
+      selector: "span.video-item--live[data-value='LIVE']"
+      actions:
+        - type: format_text
+          argument: video/live
+    - name: tags
+      type: string[]
+      select: first
+      selector: "span.video-item--live[data-value='LIVE']"
+      actions:
+        - type: format_text
+          argument: Live
+
+  listing_entries: &listing_entries
+    - *source
+    - *grid_items
+    - name: current_page
+      type: number
+      select: first
+      selector: "nav a.is-selected"
+      actions:
+        - type: get_text
+    - name: have_more
+      type: boolean
+      actions:
+        - type: format_text
+          argument: "false"
+    - name: _next_page
+      type: string
+      select: first
+      selector: "nav a.group:last-child[href*='page='], a[rel='next'], head link[rel='next']"
+      actions:
+        - type: get_attribut
+          argument: href
+        - type: regex_find_all
+          pattern: '[?&]page=([0-9]+)'
+          format: "{1}"
+    - name: entries
+      type: object[]
+      selector: "main li.video-listing-entry"
+      select: all
+      entries: *html_card_entries
+
+  listing_post_process: &listing_post_process
+    - *grid_cards
+    - type: merge_items_by_field
+      source: entries
+      field: link
+    - type: derive_pagination
+      next_value_field: _next_page
+      next_param: page
+      remove_fields: [current_page, _next_page]
+    - type: remove_fields
+      fields: [_grid_items]
+
+  listing_url_actions: &listing_url_actions
+    - type: build_json
+      fields:
+        url: {string_parameter: query_url}
+        page: {string_parameter: page}
+    - type: format_text
+      argument: >-
+        (function(data) {
+          const parts = data.url.split("#")[0].split("?");
+          const params = (parts[1] || "").split("&")
+            .filter(value => value && !/^page=/.test(value));
+          params.push("page=" + encodeURIComponent(data.page));
+          document.write(parts[0] + "?" + params.join("&"));
+        })({});
+    - type: exec_js
+    - type: regex_find_all
+      pattern: '^document_write=(https?://.+)$'
+      format: "{1}"
+
+  exec_js: &exec_js
+    type: exec_js
+  document_write: &document_write
+    type: regex_find_all
+    pattern: '(?s)^document_write=(.+)$'
+    format: "{1}"
+  json_lines: &json_lines
+    type: regex_find_all
+    pattern: '(?m)^(.+)$'
+    format: "{1}"
+  json_scalar: &json_scalar
+    type: json_extract_text
+    path: ""
+
+  # Keep empty values aligned until zip_fields materializes each grid card.
+  home_grid_entries: &home_grid_entries
+    - name: source
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify("{source}")).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: title
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify(item.title || "")).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: link
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify(item.url || ("{base_url}" + item.relative_url))).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: web-link
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify(item.url || ("{base_url}" + item.relative_url))).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: channel > name
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify(item.by && item.by.name || "")).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: channel > request > query_url
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify(item.by && (item.by.url || (item.by.relative_url ? "{base_url}" + item.by.relative_url : "")) || "")).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: channel > logo
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify(item.by && item.by.thumb || "")).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: duration
+      type: number
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify(item.live ? "" : item.duration || "")).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: img/landscape > link
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify(item.thumb || "")).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: img/poster > link
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify(item.thumb || "")).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: release-date
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify((item.upload_date || "").slice(0, 10))).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+    - name: media-type
+      type: string
+      select: all
+      selector: "script[type='application/json']"
+      actions:
+        - type: get_text
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write((data.items || [])
+                .filter(item => item && item.title && (item.url || item.relative_url))
+                .map(item => JSON.stringify(item.live ? "video/live" : "video")).join("\n"));
+            })({});
+        - *exec_js
+        - *document_write
+        - *json_lines
+        - *json_scalar
+  home_listing_entries: &home_listing_entries
+    - name: current_page
+      type: number
+      select: first
+      selector: "nav a.is-selected"
+      actions:
+        - type: get_text
+    - name: have_more
+      type: boolean
+      actions:
+        - type: format_text
+          argument: "false"
+    - name: _next_page
+      type: string
+      select: first
+      selector: "nav a.group:last-child[href*='page='], a[rel='next'], head link[rel='next']"
+      actions:
+        - type: get_attribut
+          argument: href
+        - type: regex_find_all
+          pattern: '[?&]page=([0-9]+)'
+          format: "{1}"
+    - name: entries
+      type: object[]
+      selector: "main li.video-listing-entry"
+      select: all
+      entries: *html_card_entries
+
+    - name: entries
+      type: object[]
+      selector: "main rum-videos-grid"
+      select: all
+      entries: *home_grid_entries
+
+queries:
+  - name: service_stream_metadata
+    scraper_type: static
+    media_types: *media_types_rumble
+    entries:
+      - name: metadata
+        type: object
+        value: "{service_metadata}"
+      - name: id
+        type: string
+        value: "{service_id}"
+      - name: title
+        type: string
+        value: "{service_title}"
+      - name: logo
+        type: string
+        value: "{service_logo}"
+      - name: description
+        type: object
+        value: "{service_description}"
+
+  # Public feeds form independent rails, each with its own continuation page.
+  - name: load_home
+    scraper_type: html
+    base_url: "{base_url}"
+    query_url: "{base_url}/"
+    input_html: >-
+      <html><body>
+      <a data-rail="today" href="{base_url}/videos?date=today">Today</a>
+      <a data-rail="news" href="{base_url}/category/news/videos">News</a>
+      <a data-rail="sports" href="{base_url}/category/sports/videos">Sports</a>
+      <a data-rail="gaming" href="{base_url}/category/gaming/videos">Gaming</a>
+      </body></html>
+    media_types: *media_types_rumble
+    row_selector: html
+    entries:
+      - *source
+      - name: sections
+        type: object[]
+        select: all
+        selector: "a[data-rail]"
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: get_attribut
+                argument: data-rail
+              - type: format_text
+                argument: "rail:{}"
+          - name: label
+            type: string
+            actions:
+              - type: get_text
+          - name: link
+            type: string
+            select: first
+            actions:
+              - type: get_attribut
+                argument: href
+            sub_queries:
+              - scraper_type: html
+                target: parent
+                row_selector: html
+                entries: *home_listing_entries
+    post_process:
+      - type: zip_fields
+        source: sections > entries
+        values_field: link
+      - type: derive_pagination
+        source: sections
+        next_value_field: _next_page
+        next_param: page
+        remove_fields: [current_page, _next_page]
+      - type: append_static_items
+        target: categories
+        unique_field: key
+        items: *categories_items
+
+  - name: get_category
+    scraper_type: html
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions: *listing_url_actions
+    media_types: *media_types_rumble
+    row_selector: html
+    entries:
+      - *source
+      - *grid_items
+      - name: channel
+        type: object
+        select: first
+        selector: .channel-header--container
+        entries:
+          - name: name
+            type: string
+            select: first
+            selector: .channel-header--title h1
+            actions:
+              - type: get_text
+          - name: logo
+            type: string
+            select: first
+            selector: img.channel-header--img
+            actions:
+              - type: get_attribut
+                argument: src
+              - type: resolve_url
+      - name: banners > entries
+        type: object[]
+        selector: main:has(.channel-header--container)
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: get_request_url
+          - name: title
+            type: string
+            select: first
+            selector: .channel-header--title h1
+            actions:
+              - type: get_text
+          - name: image
+            type: string
+            select: first
+            selector: img.channel-header--backsplash-img
+            actions:
+              - type: get_attribut
+                argument: src
+              - type: resolve_url
+          - name: logo
+            type: string
+            select: first
+            selector: img.channel-header--img
+            actions:
+              - type: get_attribut
+                argument: src
+              - type: resolve_url
+          - name: subtitle
+            type: string
+            select: first
+            selector: .videostream--featured .thumbnail__title
+            actions:
+              - type: get_text
+          - name: link
+            type: string
+            select: first
+            selector: .videostream--featured a.videostream__link[href]
+            actions: &featured_link
+              - type: get_attribut
+                argument: href
+              - type: resolve_url
+          - name: web-link
+            type: string
+            select: first
+            selector: .videostream--featured a.videostream__link[href]
+            actions: *featured_link
+          - name: media-type
+            type: string
+            select: first
+            selector: .videostream--featured
+            actions:
+              - type: format_text
+                argument: video
+          - name: video-kind > kind
+            type: string
+            select: first
+            selector: .videostream--featured
+            actions:
+              - type: format_text
+                argument: video
+          - name: video-kind > image
+            type: string
+            select: first
+            selector: .videostream--featured img.thumbnail__image
+            actions:
+              - type: get_attribut
+                argument: src
+              - type: resolve_url
+          - name: players
+            type: object[]
+            selector: .videostream--featured[data-video-id]
+            entries:
+              - name: name
+                type: string
+                actions:
+                  - type: format_text
+                    argument: Rumble
+              - name: resolver
+                type: object
+                select: first
+                entries:
+                  - name: kind
+                    type: string
+                    actions:
+                      - type: format_text
+                        argument: scraper-query
+                  - *source
+                  - name: target_id
+                    type: string
+                    select: first
+                    actions:
+                      - type: get_attribut
+                        argument: data-video-id
+                      - type: regex_find_all
+                        pattern: '^([0-9]+)$'
+                        format: '{1}'
+                      # Rumble encodes the numeric video ID in base 36 for its player.
+                      - &numeric_player_url
+                        type: format_text
+                        argument: >-
+                          document.write("{base_url}/embedJS/u3/?request=video&ver=2&v=v" + Number("{}").toString(36));
+                      - *exec_js
+                      - *document_write
+      - name: categories
+        type: object[]
+        select: all
+        selector: ".channel-subheader--menu-item[href]:not([href$='/about']):not([href$='/playlists']):not([href$='/reposts']), .category-header .links__title[href]"
+        entries:
+          - name: key
+            type: string
+            actions: &category_tab_link
+              - type: get_attribut
+                argument: href
+              - type: resolve_url
+          - name: label
+            type: string
+            actions:
+              - type: get_text
+          - name: link
+            type: string
+            actions: *category_tab_link
+          - name: request > query_url
+            type: string
+            actions: *category_tab_link
+          - name: request > source
+            type: string
+            actions:
+              - type: format_text
+                argument: "{source}"
+      - name: sections
+        type: object[]
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: get_request_url
+          - name: label
+            type: string
+            select: first
+            selector: "body:not(:has(.channel-header--container)) h1, .channel-subheader--menu-item.active"
+            actions:
+              - type: get_text
+          - name: link
+            type: string
+            actions:
+              - type: get_request_url
+          - name: current_page
+            type: number
+            select: first
+            selector: "nav a.is-selected"
+            actions:
+              - type: get_text
+          - name: have_more
+            type: boolean
+            actions:
+              - type: format_text
+                argument: "false"
+          - name: _next_page
+            type: string
+            select: first
+            selector: "nav a.group:last-child[href*='page='], a[rel='next'], head link[rel='next']"
+            actions:
+              - type: get_attribut
+                argument: href
+              - type: regex_find_all
+                pattern: '[?&]page=([0-9]+)'
+                format: "{1}"
+          - name: entries
+            type: object[]
+            selector: "main li.video-listing-entry"
+            select: all
+            entries: *html_card_entries
+    post_process:
+      - type: extract_regex_items
+        source: _grid_items
+        target: sections
+        target_field: entries
+        pattern: '(?m)^(\{[^\r\n]+\})$'
+        entries: *grid_card_entries
+      - type: derive_pagination
+        source: sections
+        next_value_field: _next_page
+        next_param: page
+        remove_fields: [current_page, _next_page]
+      - type: remove_fields
+        fields: [_grid_items]
+
+  - name: get_section
+    scraper_type: html
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions: *listing_url_actions
+    media_types: *media_types_rumble
+    row_selector: html
+    entries: *listing_entries
+    post_process: *listing_post_process
+
+  - name: search
+    scraper_type: html
+    base_url: "{base_url}"
+    query_url: "{base_url}/search/video?q={search_terms}&page={page}"
+    media_types: *media_types_rumble
+    row_selector: html
+    entries: *listing_entries
+    post_process: *listing_post_process
+
+  - name: get_entry
+    scraper_type: html
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    media_types: *media_types_rumble
+    row_selector: "html"
+    entries:
+      - name: source
+        type: string
+        actions:
+          - type: format_text
+            argument: "{source}"
+      - name: title
+        type: string
+        select: first
+        selector: "h1"
+        actions:
+          - type: get_text
+      - name: title
+        type: string
+        select: first
+        selector: "meta[property='og:title']"
+        actions:
+          - type: get_attribut
+            argument: content
+      - name: description
+        type: string
+        select: first
+        selector: "meta[property='og:description']"
+        actions:
+          - type: get_attribut
+            argument: content
+      - name: description
+        type: string
+        select: first
+        selector: "[data-js='media_long_description_container']"
+        actions:
+          - type: get_html
+          - type: regex_replace_all
+            pattern: '(?is)<button\b[^>]*>.*?</button>'
+            replacement: ""
+          - type: map
+            argument:
+              "": null
+      - name: release-date
+        type: string
+        select: first
+        selector: "script[type='application/ld+json']"
+        actions:
+          - type: get_text
+          - type: regex_find_all
+            pattern: '"uploadDate"\s*:\s*"([^"]+)"'
+            format: "{1}"
+          - type: get_date
+            format: yyyy_mm_dd
+      - name: duration
+        type: number
+        select: first
+        selector: "script[type='application/ld+json']"
+        actions:
+          - type: get_text
+          - type: regex_find_all
+            pattern: '"duration"\s*:\s*"PT(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+)S)?"'
+            format: "{1} h {2} min {3} s"
+          - type: normalize_duration
+      - name: link
+        type: string
+        actions:
+          - type: get_request_url
+      - name: web-link
+        type: string
+        actions:
+          - type: get_request_url
+      - name: img/landscape > link
+        type: string
+        select: first
+        selector: "meta[property='og:image']"
+        actions:
+          - type: get_attribut
+            argument: content
+          - type: resolve_url
+      - name: img/poster > link
+        type: string
+        select: first
+        selector: "meta[property='og:image']"
+        actions:
+          - type: get_attribut
+            argument: content
+          - type: resolve_url
+      - name: channel > name
+        type: string
+        select: first
+        selector: ".media-heading-name"
+        actions:
+          - type: get_text
+          - type: regex_replace_all
+            pattern: '\s*Verified$'
+            replacement: ""
+          - type: map
+            argument:
+              "": null
+      - name: channel > request > query_url
+        type: string
+        select: first
+        selector: ".media-by--a[href]"
+        actions:
+          - type: get_attribut
+            argument: href
+          - type: resolve_url
+          - type: map
+            argument:
+              "": null
+      # Standard video pages store the author logo as a CSS background image.
+      - name: channel > logo
+        type: string
+        select: first
+        selector: head style
+        actions:
+          - type: get_text
+          - type: regex_find_all
+            pattern: 'i\.user-image--img--id-[a-f0-9]+\s*\{[^}]*background-image:\s*url\(["'']?([^)"''\s]+)'
+            format: '{1}'
+          - type: resolve_url
+      - name: video-kind > kind
+        type: string
+        actions:
+          - type: format_text
+            argument: video
+      - name: duration
+        type: number
+        select: first
+        selector: &shorts_data_selector "rum-shorts > script[type='application/json']"
+        actions:
+          - type: get_text
+          - type: json_extract_text
+            path: /items/0/duration
+      - name: description
+        type: string
+        select: first
+        selector: *shorts_data_selector
+        actions:
+          - type: get_text
+          - type: json_extract_text
+            path: /items/0/processed_description
+          - type: map
+            argument:
+              "": null
+      - name: release-date
+        type: string
+        select: first
+        selector: *shorts_data_selector
+        actions:
+          - type: get_text
+          - type: json_extract_text
+            path: /items/0/upload_date
+          - type: get_date
+            format: yyyy_mm_dd
+      - name: channel > name
+        type: string
+        select: first
+        selector: *shorts_data_selector
+        actions:
+          - type: get_text
+          - type: json_extract_text
+            path: /items/0/by/name
+      - name: channel > logo
+        type: string
+        select: first
+        selector: *shorts_data_selector
+        actions:
+          - type: get_text
+          - type: json_extract_text
+            path: /items/0/by/thumb
+      - name: channel > request > query_url
+        type: string
+        select: first
+        selector: *shorts_data_selector
+        actions:
+          - type: get_text
+          - type: json_extract_text
+            path: /items/0/by/url
+      - name: recommendations > link
+        type: string
+        select: first
+        selector: "rum-videos-grid[collection='video.autoplay'][video-id]"
+        actions:
+          - type: get_attribut
+            argument: video-id
+          - type: regex_find_all
+            pattern: '^([0-9]+)$'
+            format: "{base_url}/service.php?api=7&name=video.autoplay&video_id={1}&options=video.full&limit=12&offset=0"
+      - name: _short_recommendations
+        type: string[]
+        select: first
+        selector: *shorts_data_selector
+        actions:
+          - type: get_text
+          - type: format_text
+            argument: >-
+              (function(data) {
+                document.write((data.items || []).slice(1)
+                  .filter(item => item && item.object_type === "video" && item.title && (item.url || item.relative_url))
+                  .map(item => JSON.stringify(item)).join("\n"));
+              })({});
+          - *exec_js
+          - *document_write
+      - name: recommendations > have_more
+        type: boolean
+        select: first
+        selector: *shorts_data_selector
+        actions:
+          - type: format_text
+            argument: "false"
+      - name: media-type
+        type: string
+        actions:
+          - type: format_text
+            argument: video
+      - name: media-type
+        type: string
+        select: first
+        selector: .video-header-live-info
+        actions:
+          - type: format_text
+            argument: video/live
+      - name: players
+        type: object[]
+        entries:
+          - name: name
+            type: string
+            actions:
+              - type: format_text
+                argument: "Rumble"
+          - name: resolver
+            type: object
+            select: first
+            entries:
+              - name: kind
+                type: string
+                actions:
+                  - type: format_text
+                    argument: "scraper-query"
+              - name: source
+                type: string
+                actions:
+                  - type: format_text
+                    argument: "{source}"
+              - name: target_id
+                type: string
+                select: first
+                actions:
+                  - type: get_response_body
+                  - type: regex_find_all
+                    pattern: '(?:"embedUrl"\s*:\s*"https://rumble\.com/embed/|Rumble\("play",[^;]*?"video"\s*:\s*")(v[a-z0-9]+)'
+                    format: "{base_url}/embedJS/u3/?request=video&ver=2&v={1}"
+              - name: target_id
+                type: string
+                select: first
+                selector: *shorts_data_selector
+                actions:
+                  - type: get_text
+                  - type: json_extract_text
+                    path: /items/0/id
+                  - *numeric_player_url
+                  - *exec_js
+                  - *document_write
+    post_process:
+      - type: apply_actions_to_field
+        source: description
+        target: description
+        output_type: string
+        actions:
+          - type: html_to_text
+      - type: extract_regex_items
+        source: _short_recommendations
+        target: recommendations > entries
+        pattern: '(?m)^(\{[^\r\n]+\})$'
+        entries: *grid_card_entries
+      - type: remove_fields
+        fields: [_short_recommendations]
+
+  - name: get_recommendations
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    media_types: *media_types_rumble
+    http: *json_api_http
+    request_headers:
+      - name: Referer
+        actions:
+          - type: format_text
+            argument: "{base_url}/"
+    row_pointer: /
+    entries:
+      - *source
+      - name: _grid_items
+        type: string[]
+        select: first
+        actions:
+          - type: extract_field
+            path: /data
+          - type: format_text
+            argument: >-
+              (function(data) {
+                document.write((data.items || data.videos || [])
+                  .filter(item => item && item.object_type === "video" && item.title && (item.url || item.relative_url))
+                  .map(item => JSON.stringify(item)).join("\n"));
+              })({});
+          - *exec_js
+          - *document_write
+      - name: current_page
+        type: number
+        actions:
+          - type: format_text
+            argument: "1"
+      - name: have_more
+        type: boolean
+        actions:
+          - type: format_text
+            argument: "false"
+    post_process:
+      - *grid_cards
+      - type: merge_items_by_field
+        source: entries
+        field: link
+      - type: remove_fields
+        fields: [_grid_items]
+
+  - name: resolve_stream
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    http: *json_api_http
+    request_headers:
+      - name: Referer
+        actions:
+          - type: format_text
+            argument: "{base_url}/"
+      - name: Origin
+        actions:
+          - type: format_text
+            argument: "{base_url}"
+    row_pointer: /
+    entries:
+      - name: _streams
+        type: string[]
+        select: first
+        actions:
+          - type: extract_field
+            path: ""
+          - type: format_text
+            argument: >-
+              (function(data) {
+                const streams = [];
+                const seen = new Set();
+                const add = (value, type, quality) => {
+                  if (!value || !/^https?:\/\//.test(value.url || "") || seen.has(value.url)) return;
+                  seen.add(value.url);
+                  streams.push({url: value.url, type, quality: String(quality || "Auto")});
+                };
+                const variants = data.ua || Object.create(null);
+                add(variants.hls && variants.hls.auto, "hls", "Auto");
+                add(data.u && data.u.hls, "hls", "Auto");
+                if (!streams.length) {
+                  Object.entries(variants.hls || Object.create(null))
+                    .sort((a, b) => Number(b[0]) - Number(a[0]))
+                    .forEach(([quality, value]) => add(value, "hls", quality + "p"));
+                }
+                for (const type of ["mp4", "webm"]) {
+                  Object.entries(variants[type] || Object.create(null))
+                    .sort((a, b) => Number(b[0]) - Number(a[0]))
+                    .forEach(([quality, value]) => add(value, type, quality + "p"));
+                  add(data.u && data.u[type], type, "Auto");
+                }
+                document.write(streams.map(value => JSON.stringify(value)).join("\n"));
+              })({});
+          - type: exec_js
+          - type: regex_find_all
+            pattern: '(?s)^document_write=(.+)$'
+            format: "{1}"
+      - name: title
+        type: string
+        pointer: /title
+        select: first
+      - name: image/title > link
+        type: string
+        pointer: /i
+        select: first
+      - name: storyboard_video
+        type: object
+        select: first
+        pointer: /u/timeline
+        entries:
+          - name: url
+            type: string
+            pointer: /url
+          - name: width
+            type: number
+            pointer: /meta/w
+          - name: height
+            type: number
+            pointer: /meta/h
+      - name: _subtitles
+        type: string[]
+        select: first
+        actions:
+          - type: extract_field
+            path: /cc
+          - type: format_text
+            argument: >-
+              (function(tracks) {
+                document.write(Object.entries(tracks || Object.create(null))
+                  .filter(([code, track]) => track && /^https?:\/\//.test(track.path || ""))
+                  .map(([code, track]) => JSON.stringify({
+                    lang: code.replace(/-auto$/i, "").replace(/_/g, "-"),
+                    label: track.language || code,
+                    link: track.path
+                  })).join("\n"));
+              })({});
+          - *exec_js
+          - *document_write
+    post_process:
+      - type: extract_regex_items
+        source: _streams
+        target: streams
+        pattern: '(?m)^(\{[^\r\n]+\})$'
+        entries:
+          - name: url
+            type: string
+            capture_group: 1
+            actions:
+              - type: json_extract_text
+                path: /url
+          - name: type
+            type: string
+            capture_group: 1
+            actions:
+              - type: json_extract_text
+                path: /type
+          - name: quality
+            type: string
+            capture_group: 1
+            actions:
+              - type: json_extract_text
+                path: /quality
+      - type: extract_regex_items
+        source: _subtitles
+        target: subtitles
+        pattern: '(?m)^(\{[^\r\n]+\})$'
+        entries:
+          - name: lang
+            type: string
+            capture_group: 1
+            actions:
+              - type: json_extract_text
+                path: /lang
+          - name: label
+            type: string
+            capture_group: 1
+            actions:
+              - type: json_extract_text
+                path: /label
+          - name: link
+            type: string
+            capture_group: 1
+            actions:
+              - type: json_extract_text
+                path: /link
+      - type: remove_fields
+        fields: [_streams, _subtitles]

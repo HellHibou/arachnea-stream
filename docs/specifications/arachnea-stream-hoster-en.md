@@ -101,7 +101,7 @@ and proxies the result. Use the exact underscore spellings shown.
 | `streams > quality`, `streams > lang` | `string` | Optional quality label and language |
 | `streams > stream_headers` | `object` | Internal per-variant upstream headers |
 | `streams > license_url`, `streams > license_headers` | `string`, `object` | Optional per-variant DRM endpoint and headers |
-| `storyboard_vtt_url`, `storyboard` | `string`, `object` | Shared preview metadata |
+| `storyboard_vtt_url`, `storyboard`, `storyboard_video` | `string`, `object` | Shared preview metadata |
 | `chapters`, `subtitles` | `object[]` | Shared chapters and external subtitle tracks |
 | `title`, `image/title > link` | `string` | Optional player title/image |
 | `error_message` | `string` | Optional terminal business error, overriding a stream |
@@ -146,6 +146,48 @@ to be ignored. Preserve literal `{index}` for the player; it is not a service
 parameter. Without `interval`, the player derives it from duration and grid size.
 `storyboard_vtt_url` is preferred; sprite metadata is the fallback if VTT loading or
 parsing fails. The current VTT renderer supports a single sprite with uniform cells.
+
+### Video storyboard metadata
+
+`storyboard_video` is a source-independent object shared by all playback variants:
+
+| Child | Type | Rules |
+|---|---|---|
+| `url` | `string` | Required HTTP(S) URL of a browser-decodable, seekable preview video |
+| `width`, `height` | `number` | Optional positive integer frame dimensions in pixels; no fixed resolution is assumed |
+
+The preview video shares the main content's timestamp scale in seconds. Its
+frames are sought, never played or unmuted. VTT/image storyboards retain priority;
+the video is used when neither supplies usable image metadata. Omitted dimensions
+come from `videoWidth`/`videoHeight`; one declared dimension is completed using
+the file's aspect ratio. Preview frames fit the existing responsive tooltip with
+a uniform scale and containment, without cropping or distortion, including when
+declared dimensions differ from the actual media ratio. Seeking clamps at the
+preview duration and coalesces rapid hover updates. Source replacement and player
+disposal cancel pending work, detach listeners and release the preview resource.
+Video-only storyboard downloads preserve the original preview file.
+
+YAML resolvers return this object alongside `streams`, never as a playable
+variant. The generic resolver proxies the preview with the first variant's
+headers, geographic routing and TLS policy, without HLS text rewriting. Invalid
+preview URLs are ignored; invalid optional dimensions are omitted for inference.
+
+```yaml
+- name: storyboard_video
+  type: object
+  select: first
+  pointer: /preview
+  entries:
+    - name: url
+      type: string
+      pointer: /url
+    - name: width
+      type: number
+      pointer: /width
+    - name: height
+      type: number
+      pointer: /height
+```
 
 ### External subtitles
 

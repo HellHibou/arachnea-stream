@@ -867,7 +867,7 @@ codes, and are independent of these player fields.
 A player supplies either `streams` for direct video or a `{ resolver, target }`
 descriptor resolved by the backend. Distinct providers remain separate players;
 interchangeable formats, quality labels and languages belong to `streams`.
-Shared `storyboard_vtt_url`, `storyboard`, `chapters` and `subtitles` are siblings
+Shared `storyboard_vtt_url`, `storyboard`, `storyboard_video`, `chapters` and `subtitles` are siblings
 of `streams` on the player, or at the root of `get_stream` / `resolve_stream` responses.
 The video schema has no backward compatibility: the former `stream` wrapper,
 `direct-link`, `stream_url` and `manifest_type` are no longer read or produced.
@@ -937,6 +937,7 @@ The `get_stream` backend command receives `{ resolver, target }` and returns an 
 | `streams > license_headers` | `object` | DRM request headers for this variant only |
 | `storyboard_vtt_url` | `string` | Shared thumbnail WebVTT URL |
 | `storyboard` | `object` | Shared sprite metadata |
+| `storyboard_video` | `object` | Seekable preview video: HTTP(S) `url`, optional positive pixel `width` and `height` |
 | `chapters` | `object[]` | Shared timeline chapters |
 | `subtitles` | `object[]` | Shared external WebVTT tracks |
 | `title`, `image/title > link` | `string` | Optional player title/image metadata |

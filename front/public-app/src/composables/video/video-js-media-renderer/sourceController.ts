@@ -218,7 +218,7 @@ export function createSourceController(options: SourceControllerOptions) {
     const resolved = await resolveSpriteThumbnailOptions(source)
     if (!isCurrent()) return
     const trackSelectionConfig = getTrackSelectionConfig?.() ?? undefined
-    storyboard.configure(resolved)
+    storyboard.configure(resolved, source)
     const spriteThumbnailOptions = resolved.options
     currentSpriteThumbnailOptions = spriteThumbnailOptions
     trackOwner = player

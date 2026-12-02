@@ -1,4 +1,5 @@
 [
   { "path": "odysee.yaml", "enabled": true },
-  { "path": "twitch.yaml", "enabled": false }
+  { "path": "twitch.yaml", "enabled": true },
+  { "path": "rumble.yaml", "enabled": true }
 ]

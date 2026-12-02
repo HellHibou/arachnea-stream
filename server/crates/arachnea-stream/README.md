@@ -14,6 +14,10 @@ Video players and `get_stream` use `streams[]`: each source contains
 chapters and subtitles are siblings of `streams` on the player or resolution
 response. All checked-in YAML and Rust producers use this contract; old
 direct-link/URL-array payloads and the former `stream` wrapper are unsupported.
+The optional `storyboard_video` object carries a seekable preview URL and optional
+frame dimensions. YAML conversion validates it and proxies the video with the
+first variant's headers and routing; clients infer omitted dimensions from the
+file and contain its frames without changing their aspect ratio.
 Deploy the public frontend and server together. YAML changes already invalidate
 affected server response caches through their YAML hash.
 

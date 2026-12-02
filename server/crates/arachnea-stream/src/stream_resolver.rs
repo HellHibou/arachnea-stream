@@ -10,7 +10,7 @@ use url::Url;
 
 use crate::services::player_resolver::{
     Chapter, PlayerResolverEndpoints, ResolvedPlayerImageTitle, ResolvedPlayerStream,
-    ResolvedPlayerSubtitle, SpriteThumbnail,
+    ResolvedPlayerSubtitle, SpriteThumbnail, VideoStoryboard,
 };
 
 use crate::STREAM_RESOLVER_MAX_EMBED_HTML_BYTES as MAX_EMBED_HTML_BYTES;
@@ -546,6 +546,28 @@ fn proxy_resolved_stream(
             &actions,
             &headers,
             is_insecure_tls_host(&source.url, insecure_tls_hosts),
+        );
+    }
+    if let Some(preview) = &mut stream.stream.storyboard_video {
+        let headers: Vec<(&str, &str)> = stream
+            .stream
+            .streams
+            .first()
+            .map(|source| {
+                source
+                    .stream_headers
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.as_str()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        preview.url = proxied_url_with_countries_and_insecure_tls(
+            &preview.url,
+            Some(proxy_path),
+            proxy_countries,
+            &[],
+            &headers,
+            is_insecure_tls_host(&preview.url, insecure_tls_hosts),
         );
     }
 }

@@ -70,6 +70,19 @@ pub(crate) struct SpriteThumbnail {
     pub interval: Option<f64>,
 }
 
+/// A muted preview video sharing the main content's timestamp scale in seconds.
+#[derive(Serialize, serde::Deserialize)]
+pub(crate) struct VideoStoryboard {
+    /// HTTP(S) URL of the seekable preview video, separate from playback variants.
+    pub url: String,
+    /// Optional frame width in pixels; the client infers omitted dimensions from the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    /// Optional frame height in pixels; the client preserves the file's aspect ratio.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+}
+
 /// Link metadata for one resolved player image.
 #[derive(Serialize, serde::Deserialize)]
 pub(crate) struct ResolvedPlayerImageTitle {
@@ -118,6 +131,9 @@ pub(crate) struct PlayerStream {
     /// Optional sprite storyboard metadata.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storyboard: Option<SpriteThumbnail>,
+    /// Optional seekable video preview used when no image storyboard is available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storyboard_video: Option<VideoStoryboard>,
     /// Optional ordered list of chapters extracted from the player metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapters: Option<Vec<Chapter>>,

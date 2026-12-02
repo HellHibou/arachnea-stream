@@ -8,6 +8,7 @@ import {
 } from '@/composables/video/useVideoJsMediaRenderer'
 import { markImageUrlFailed, resolveImageUrl } from '@/composables/media/useFailedImageUrls'
 import { useI18n } from '@/i18n'
+import { STORYBOARD_TOOLTIP_GAP } from '@/composables/video/video-js-media-renderer/storyboard'
 
 import MediaCardDetailsContent from '@/components/media-card/MediaCardDetailsContent.vue'
 import ServerActionsOverlay from '@/components/media/video-js/ServerActionsOverlay.vue'
@@ -148,9 +149,10 @@ const mergedAttrs = computed(() => ({
  * renderer composable instead of CSS-scaled so Video.js measures the displayed size
  * when clamping the tooltip inside the player near the seek bar edges.
  *
- * `storyboardTooltipStyle` exposes the fixed preview size as CSS variables so the
- * layout box is correct synchronously, and counter-scales the time text so it keeps
- * its intended size whatever the source cell dimensions.
+ * `storyboardTooltipStyle` shares the contained, responsive geometry between sprite,
+ * VTT and video previews. Dimensions come from source metadata or the decoded asset;
+ * the vertical position follows those dimensions even while the preview is loading;
+ * the time label keeps its intended size independently from that frame geometry.
  */
 const storyboardTooltipStyle = computed(() => {
   const previewSize = storyboardPreviewSize.value
@@ -162,6 +164,7 @@ const storyboardTooltipStyle = computed(() => {
   return {
     '--storyboard-preview-width': `${previewSize.displayWidth}px`,
     '--storyboard-preview-height': `${previewSize.displayHeight}px`,
+    '--storyboard-preview-top': `${-(previewSize.displayHeight + STORYBOARD_TOOLTIP_GAP)}px`,
     '--storyboard-preview-background-width': previewSize.columns > 0
       ? `${previewSize.displayWidth * previewSize.columns}px`
       : undefined,

@@ -44,6 +44,7 @@ pub(super) fn convert_resolver_entry_to_stream(
             .collect(),
         storyboard_vtt_url: extract_first_string(entry, "storyboard_vtt_url"),
         storyboard: extract_storyboard(entry),
+        storyboard_video: extract_video_storyboard(entry),
         chapters: extract_chapters(entry),
         subtitles: extract_subtitles(entry),
     };
@@ -177,6 +178,34 @@ pub(super) fn extract_storyboard(
         first_page_index,
         index_padding,
         interval,
+    })
+}
+
+/// Extracts a source-independent video storyboard without assuming a frame resolution.
+///
+/// # Arguments
+/// * `entry` - Resolver response fields, optionally containing `storyboard_video`.
+///
+/// # Returns
+/// Valid HTTP(S) preview metadata; invalid optional dimensions are omitted for inference.
+pub(super) fn extract_video_storyboard(
+    entry: &HashMap<String, ScraperDataNode>,
+) -> Option<VideoStoryboard> {
+    let node = entry.get("storyboard_video")?;
+    let url = node.first_child_value("url")?.trim();
+    let parsed = Url::parse(url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return None;
+    }
+    let dimension = |name| {
+        node.first_child_value(name)
+            .and_then(|value| value.parse::<u32>().ok())
+            .filter(|value| *value > 0)
+    };
+    Some(VideoStoryboard {
+        url: url.to_string(),
+        width: dimension("width"),
+        height: dimension("height"),
     })
 }
 

@@ -395,6 +395,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Added the source-independent `storyboard_video` preview contract with an HTTP(S) URL and optional pixel dimensions. Generic YAML resolution validates and proxies the preview separately from playback alternatives, and Rumble exposes its timeline MP4 through this contract.
+
 - Stream now resolves the configured Chrome executable at startup and on administration updates, publishes the existing file to `chaser-cf`, and logs the `CHROME_BIN`/system-Chrome fallback when it is missing. Browser processes already started keep their executable until restart.
 
 - Added the Twitch social streaming source with category sections, channel pages and search, and on-demand HLS playback in the native player. Broadcast dates use `YYYY-MM-DD`.
@@ -554,6 +556,18 @@ All notable changes to the server workspace are recorded here.
 
 
 #### Fixed
+
+- Reimplemented the disabled Rumble YAML source with four independently paginated home feeds, complete embedded-JSON card extraction, next-button pagination that preserves filters, and an object-shaped player resolver. Video resolution now supports HLS master/fallback playlists, available MP4/WebM alternatives and captions. The source remains absent from the production manifest; its behavior and validation limits are documented in the social-stream README.
+
+- Rumble video resolution now uses direct HTTP with an explicit `Arachnea` User-Agent for the public `embedJS` JSON endpoint. Browser User-Agent strings could receive a Cloudflare 403 and trigger Chrome through the inherited `auto` mode. Remaining 403 responses now produce a contextual HTTP error without launching a browser; catalogue requests retain their existing HTTP policy.
+
+- Rumble subtitles now publish their real language code and original label, including automatic captions such as `en-auto` normalized to `en`. Channel pages expose their logo, cover and pinned-video banner player, and use their own content tabs with the original labels instead of global Rumble categories. Shorts now extract their metadata and player ID from the embedded short-video data. Verified full MP4 alternatives remain available when published; video-only timeline previews are excluded.
+
+- Rumble `get_entry` now includes the channel logo on standard video and live pages, extracted from the author's CSS background image alongside the existing Shorts thumbnail extraction.
+
+- Rumble detail descriptions now include the full expanded text instead of only the first paragraph. Paragraph and line breaks are preserved, expand/collapse controls are excluded, and Shorts use their full embedded description with Open Graph text as a fallback.
+
+- Rumble detail pages now expose deferred recommendations from the source's `video.autoplay` collection through `get_recommendations`. Shorts include the other videos from their embedded feed inline. Recommendation cards retain channel attribution and do not invent pagination or substitute category/search results; public JSON recommendation requests use direct HTTP without launching Chrome.
 
 - PapaDuStream v2 now proxies all poster images and the service logo with the source Referer. Catalogue and player languages map VF/vf to French audio without subtitles, VO/vo to original audio without subtitles, and VOSTFR/vostfr to original audio with embedded French subtitles; other language labels are preserved.
 
@@ -749,6 +763,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- The existing storyboard tooltip now supports seekable preview videos after image/VTT fallback, infers omitted dimensions from the media, contains frames without distortion, and resizes with the player. Hover seeks are coalesced and released on source changes/disposal; the storyboard download menu preserves a video-only preview file.
+
 - The player control bar now collapses its secondary group (episode autoplay, chapters, playback speed, audio, subtitles, quality, servers, downloads, cinema and picture-in-picture) into a vertical-dots button as soon as the expanded controls overflow the available width, keeping the fullscreen control visible to the right of that button. The button's popup uses the existing control-bar menu styling and lists only the tools available in the expanded toolbar with their icon and localized label — a single audio track or a hidden quality menu is not offered. Selecting one runs its action or opens its popup menu without showing the matching button in the bar; that popup grows to fit its single-line labels up to the full player width and scrolls horizontally beyond that limit. The decision is recomputed on load and source changes with a 100px safety margin so the first control is never clipped, and a `ResizeObserver` restores the full toolbar as soon as the controls fit again.
 
 - The video player control bar now offers a server picker listing every server of the current entry in a three-column popup: server name, compact audio language (audio-track icon header) and embedded-subtitle languages (subtitles icon header), each shown as a flag with its two-letter code (`🌐 VO` for the original version, `—` when unknown or absent). Rows share the same grid columns so the values stay aligned even with multiple subtitles or a dash placeholder, and are ordered by audio language, then subtitle language, then server name. Selecting a row activates that server, aligns the audio/subtitle filters with its languages and keeps the current timecode and playing state across the source switch. The audio-language, subtitle and player selects below the player were removed along with their props, events, handlers, styles and unused translation key; only the "Source video" action remains there. Before the first playback starts (loading or paused with the large play overlay), the same picker is reachable from a floating bottom-right action bar (cinema layout toggle and server picker) that stays hidden once the player has started, including during seeking; the playback speed control now sits immediately left of the audio track control.
@@ -772,6 +788,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- Storyboard preview frames now keep their vertical position while images load or MP4 preview seeks are pending, preventing the empty frame from appearing below its loaded position.
+- MP4 storyboard previews now display every completed seek before requesting the latest pointer position and retain the last decoded frame during pending seeks, so continuous pointer movement no longer postpones previews until the pointer stops.
 - Updated Vite to 6.4.6 and refreshed `shell-quote`, `source-map-js` and `fast-uri` to patched releases. Overrode the prebuilt Video.js theme's `postcss-inline-svg` dependency to version 6, removing vulnerable PostCSS 7 and `nth-check` 1 dependencies.
 - Updated the public frontend's transitive `cross-spawn` dependency from 7.0.6 to 7.1.2 to address the Dependabot security alert.
 

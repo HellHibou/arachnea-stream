@@ -40,6 +40,12 @@ queries:
           - url: "https://cdn.test/first.m3u8"
             type: hls
             quality: HD
+      - name: storyboard_video
+        type: object
+        value:
+          url: "https://cdn.test/preview.mp4"
+          width: 640
+          height: 360
 "#;
 
     let second_valid = r#"
@@ -88,6 +94,12 @@ queries:
             let public_value = serde_json::to_value(&stream).expect("stream should serialize");
             assert_eq!(public_value["streams"][0]["quality"], "HD");
             assert!(public_value["streams"][0].get("label").is_none());
+            assert_eq!(
+                public_value["storyboard_video"]["url"],
+                "https://cdn.test/preview.mp4"
+            );
+            assert_eq!(public_value["storyboard_video"]["width"], 640);
+            assert_eq!(public_value["storyboard_video"]["height"], 360);
         }
         ResolvedStream::EmbedLink { .. } => panic!("expected first valid stream"),
     }
@@ -152,6 +164,20 @@ queries:
             argument:
               m3u8: hls
               mp4: mp4
+      - name: storyboard_video
+        type: object
+        select: first
+        entries:
+          - name: url
+            type: string
+            actions:
+              - type: format_text
+                argument: "https://cdn.test/preview.mp4"
+          - name: width
+            type: number
+            actions:
+              - type: format_text
+                argument: "0"
     post_process:
       - type: zip_fields
         source: "** > streams"
@@ -181,6 +207,20 @@ queries:
             assert!(stream.stream.streams[0]
                 .url
                 .contains("/https://cdn.test/fallback.m3u8"));
+            let preview = stream
+                .stream
+                .storyboard_video
+                .as_ref()
+                .expect("video storyboard");
+            assert!(preview.url.starts_with("/api/proxy/opts_"));
+            assert!(preview.url.ends_with("/https://cdn.test/preview.mp4"));
+            assert!(preview.width.is_none());
+            assert!(preview.height.is_none());
+            let preview_opts = decode_proxy_opts(&preview.url);
+            assert_eq!(
+                preview_opts["headers"],
+                serde_json::json!([["Referer", "https://embed.test/source"]])
+            );
             let opts = decode_proxy_opts(&stream.stream.streams[0].url);
             assert_eq!(
                 opts["headers"],

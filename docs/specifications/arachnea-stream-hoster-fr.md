@@ -111,7 +111,7 @@ les noms avec soulignements indiqués.
 | `streams > quality`, `streams > lang` | `string` | Qualité et langue facultatives |
 | `streams > stream_headers` | `object` | En-têtes amont internes propres à la variante |
 | `streams > license_url`, `streams > license_headers` | `string`, `object` | Licence et en-têtes DRM facultatifs propres à la variante |
-| `storyboard_vtt_url`, `storyboard` | `string`, `object` | Métadonnées communes des miniatures |
+| `storyboard_vtt_url`, `storyboard`, `storyboard_video` | `string`, `object` | Métadonnées communes des miniatures |
 | `chapters`, `subtitles` | `object[]` | Chapitres et sous-titres externes communs |
 | `title`, `image/title > link` | `string` | Titre/image facultatifs du player |
 | `error_message` | `string` | Erreur métier terminale facultative, prioritaire sur le flux |
@@ -160,6 +160,50 @@ n'est pas un paramètre du service. Sans `interval`, le lecteur le déduit de la
 durée et de la grille. `storyboard_vtt_url` est prioritaire ; les métadonnées de
 sprite servent de repli si le chargement ou l'analyse VTT échoue. Le rendu VTT
 actuel prend en charge un sprite unique avec des cellules uniformes.
+
+### Métadonnées de storyboard vidéo
+
+`storyboard_video` est un objet générique commun aux variantes de lecture :
+
+| Enfant | Type | Règles |
+|---|---|---|
+| `url` | `string` | URL HTTP(S) obligatoire d'une vidéo de prévisualisation navigable et décodable par le navigateur |
+| `width`, `height` | `number` | Dimensions entières positives facultatives en pixels ; aucune résolution fixe |
+
+La vidéo de prévisualisation partage les positions temporelles du contenu en
+secondes. Le lecteur recherche les images sans lire la vidéo ni activer son son.
+Les storyboards VTT/images restent prioritaires ; la vidéo sert si aucune
+métadonnée d'image exploitable n'est disponible. Les dimensions absentes sont
+lues dans `videoWidth`/`videoHeight` ; une dimension déclarée seule est complétée
+selon le ratio réel du fichier. Les images sont contenues dans l'aperçu adaptatif
+existant avec une échelle uniforme, sans recadrage ni déformation, même si les
+dimensions déclarées diffèrent du ratio réel. La recherche est bornée à la durée
+de l'aperçu et les déplacements rapides sont regroupés. Le changement de source
+et la destruction du lecteur annulent les opérations et libèrent les ressources.
+Le téléchargement d'un storyboard vidéo seul conserve son fichier original.
+
+Le YAML expose cet objet à côté de `streams`, jamais comme variante de lecture.
+Le résolveur générique applique le proxy avec les en-têtes de la première
+variante, sa localisation et sa politique TLS, sans réécriture HLS. Une URL
+invalide est ignorée ; les dimensions facultatives invalides sont omises pour
+permettre leur déduction depuis le fichier.
+
+```yaml
+- name: storyboard_video
+  type: object
+  select: first
+  pointer: /preview
+  entries:
+    - name: url
+      type: string
+      pointer: /url
+    - name: width
+      type: number
+      pointer: /width
+    - name: height
+      type: number
+      pointer: /height
+```
 
 ### Sous-titres externes
 
