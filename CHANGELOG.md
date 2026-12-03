@@ -395,6 +395,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Twitch now exposes Browse, Games, IRL, Music, Creative and Esports as navigation categories, discovers the homepage and directory rails from Twitch's website operations, and loads the featured live carousel through deferred banners. Collection links use their upstream listings; public results paginate in bounded local windows because Twitch rejects unauthenticated cursor continuation.
+
 - Added a YAML-only Byse hoster resolver for `kaydendown.lol` and mirrors identified by their Byse frontend. It follows the playback iframe origin, signs ephemeral P-256 session attestations, solves the player proof, authenticates/decrypts AES-GCM playback and returns stream qualities and external subtitles without Rust changes.
 
 - Added the source-independent `storyboard_video` preview contract with an HTTP(S) URL and optional pixel dimensions. Generic YAML resolution validates and proxies the preview separately from playback alternatives, and Rumble exposes its timeline MP4 through this contract.

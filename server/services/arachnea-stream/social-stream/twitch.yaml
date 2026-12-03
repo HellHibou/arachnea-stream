@@ -8,6 +8,19 @@ description:
 http:
   mode: direct
 
+parameters:
+  - name: language
+    value: fr
+    label: Language
+    description: Language used for Twitch discovery and featured streams.
+    editor:
+      type: select
+      options:
+        - value: fr
+          label: Français
+        - value: en
+          label: English
+
 constants:
   - name: base_url
     value: "https://www.twitch.tv"
@@ -38,6 +51,35 @@ constants:
     value: "100"
     description: Maximum number of results requested in the public listing without a Twitch cursor.
 
+  - name: directory_requests
+    description: Public Twitch website operations and directory identifiers.
+    value: >-
+      const persisted = (operationName, sha256Hash, variables) =>
+        ({operationName, variables, extensions: {persistedQuery: {version: 1, sha256Hash}}});
+      const verticals = {
+        gaming: "a5edf59d-ddf5-496f-8836-9a0cacd38601",
+        irl: "d9ce9921-628b-47fd-b22b-b087aa0f7f15",
+        music: "ce911a20-0d48-452b-87a5-5fcfbcf8c60b",
+        creative: "5d1cfc4d-4679-410b-83ce-36b284bef4a1",
+        esports: "8f3299c1-ff8d-4cfd-b6a2-3bc10d7bc68d"
+      };
+      const directoryRequest = (path, limit) => {
+        if (path === "directory") return persisted("BrowsePage_AllDirectories",
+          "2f67f71ba89f3c0ed26a141ec00da1defecb2303595f5cda4298169549783d9e",
+          {limit,
+           options: {recommendationsContext: {platform: "web"}, sort: "RELEVANCE", tags: []}});
+        const vertical = verticals[path.split("/")[1]];
+        if (vertical) return persisted("BrowseVerticalDirectory",
+          "bcdcbf3f317c1f64727bc83ac052dfdda936f6c52295f437cf6127604aa56c69",
+          {id: vertical, imageWidth: 300, recommendationsContext: {platform: "web"},
+           contentMin: 4, contentMax: 6, includeCostreaming: false});
+        if (/^directory\/collection\/[a-z0-9_-]+$/.test(path)) return persisted("DirectoryCollection_BrowsableCollection",
+          "84f2e63bd4308ec30b48028574a5b4b5134d19fc29072f62441ec5f089b6fba7",
+          {slug: path.split("/")[2], limit, imageWidth: 300,
+           options: {recommendationsContext: {platform: "web"}}, includeCostreaming: false});
+        if (path === "directory/all") return {query: "query { streams(first: " + Math.min(limit, 30) + ") { edges { node { {live_fields} } } } }"};
+      };
+
 shared:
   live_types: &live_types
     - video
@@ -56,9 +98,37 @@ shared:
         - type: format_text
           argument: "text/plain; charset=UTF-8"
 
+  discovery_headers: &discovery_headers
+    - name: Client-ID
+      actions:
+        - type: format_text
+          argument: "{web_client_id}"
+    - name: Content-Type
+      actions:
+        - type: format_text
+          argument: "text/plain; charset=UTF-8"
+    - name: Accept-Language
+      actions:
+        - type: format_text
+          argument: "{language}"
+    - name: X-Device-Id
+      actions:
+        - type: format_text
+          argument: >-
+            document.write(Array.from({length: 32}, () => Math.floor(Math.random() * 16).toString(16)).join(""));
+        - type: exec_js
+        - type: regex_find_all
+          pattern: '^document_write=([a-f0-9]{32})$'
+          format: "{1}"
+
   live_cards: &live_cards
     - name: title
       type: string
+      select: first
+      pointer: /broadcaster/broadcastSettings/title
+    - name: title
+      type: string
+      select: first
       pointer: /title
     - name: title/alt
       type: string
@@ -274,18 +344,38 @@ shared:
               type: number
               pointer: /interval
 
+  script_actions: &script_actions
+    - &exec_js
+      type: exec_js
+    - &unwrap_js
+      type: regex_find_all
+      pattern: '^document_write=(.+)$'
+      format: "{1}"
+
   recent_game_cards: &recent_game_cards
     - name: title
       type: string
       pointer: /displayName
     - name: request > query_url
       type: string
-      pointer: /slug
+      select: first
+      pointer: /categorySlug
       actions: &game_link
         - type: format_text
           argument: "{base_url}/directory/category/{}"
+    - name: request > query_url
+      type: string
+      select: first
+      pointer: /slug
+      actions: *game_link
     - name: web-link
       type: string
+      select: first
+      pointer: /categorySlug
+      actions: *game_link
+    - name: web-link
+      type: string
+      select: first
       pointer: /slug
       actions: *game_link
     - name: media-type
@@ -295,6 +385,11 @@ shared:
           argument: collection
     - name: img/poster > link
       type: string
+      select: first
+      pointer: /avatarURL
+    - name: img/poster > link
+      type: string
+      select: first
       pointer: /boxArtURL
 
   channel_cards: &channel_cards
@@ -318,6 +413,74 @@ shared:
       type: string
       pointer: /profileImageURL
 
+  navigation_items: &navigation_items
+    - key: browse
+      label: Parcourir
+      request > query_url: "{base_url}/directory"
+      request > source: "{source}"
+    - key: gaming
+      label: Jeux
+      request > query_url: "{base_url}/directory/gaming"
+      request > source: "{source}"
+    - key: irl
+      label: IRL
+      request > query_url: "{base_url}/directory/irl"
+      request > source: "{source}"
+    - key: music
+      label: Musique
+      request > query_url: "{base_url}/directory/music"
+      request > source: "{source}"
+    - key: creative
+      label: Créatif
+      request > query_url: "{base_url}/directory/creative"
+      request > source: "{source}"
+    - key: esports
+      label: Esport
+      request > query_url: "{base_url}/directory/esports"
+      request > source: "{source}"
+
+  shelf_entries: &shelf_entries
+    - name: key
+      type: string
+      pointer: /id
+      actions:
+        - type: format_text
+          argument: "rail:{}"
+    - name: label
+      type: string
+      pointer: /title
+      actions:
+        - type: format_text
+          argument: >-
+            const title = {};
+            const tokens = (title.localizedTitleTokens || []).map(edge => edge.node).filter(Boolean);
+            document.write(tokens.map(token => token.text || token.collectionName?.fallbackLocalizedTitle || token.displayName || "").join("") ||
+              title.fallbackLocalizedTitle || "");
+        - *exec_js
+        - *unwrap_js
+    - name: link
+      type: string
+      pointer: /title
+      actions:
+        - type: format_text
+          argument: >-
+            const title = {};
+            const tokens = (title.localizedTitleTokens || []).map(edge => edge.node).filter(Boolean);
+            const collection = tokens.find(token => token.__typename === "BrowsableCollection" && token.slug);
+            const location = tokens.find(token => token.location === "STREAMS_DIRECTORY" || token.location === "CATEGORIES_DIRECTORY");
+            if (collection) document.write("{base_url}/directory/collection/" + collection.slug);
+            else if (location) document.write("{base_url}/directory" + (location.location === "STREAMS_DIRECTORY" ? "/all" : ""));
+        - *exec_js
+        - *unwrap_js
+    - name: entries
+      type: object[]
+      pointer: /content/edges/*[node/__typename=Stream]/node
+      entries: *live_cards
+    - name: entries
+      type: object[]
+      pointer: /content/edges/*[node/__typename=Game]/node
+      entries: *recent_game_cards
+
 queries:
   - name: service_stream_metadata
     scraper_type: static
@@ -338,132 +501,194 @@ queries:
         type: string[]
         value:
           - '^https://www\.twitch\.tv/[a-zA-Z0-9_]+(?:/(?:home|clips|videos))?/?$'
+          - '^https://www\.twitch\.tv/directory(?:/(?:gaming|irl|music|creative|esports)|/category/[a-z0-9_-]+(?:/(?:videos|clips))?)?/?$'
 
   - name: load_home
     scraper_type: json
     base_url: "{base_url}"
     query_url: "{graphql_url}"
     request_method: post
-    request_headers: *live_headers
+    request_headers: *discovery_headers
     request_body_actions:
       - type: format_text
         argument: >-
-          {"query":"query { streams(first: 24) { edges { node { {live_fields} } } }
-          games(first: 12) { edges { node { id displayName slug } } } }"}
+          const requestID = Array.from({length: 32}, () => Math.floor(Math.random() * 16).toString(16)).join("");
+          document.write(JSON.stringify({operationName: "Shelves", variables: {
+            imageWidth: 300, itemsPerRow: 6, langWeightedCCU: true, platform: "web", limit: 30,
+            requestID, includeCostreaming: false,
+            context: {clientApp: "twilight", location: "home", referrerDomain: "", viewportHeight: 720, viewportWidth: 1280},
+            verbose: false}, extensions: {persistedQuery: {version: 1,
+              sha256Hash: "e563ef7d38b54b509d6744a01f65a9ad9e761209d561908d3d46628fa32a06b5"}}}));
+      - *exec_js
+      - *unwrap_js
     media_types: *catalogue_types
     row_pointer: /data
     entries:
+      - name: banners > link
+        type: string
+        actions:
+          - type: format_text
+            argument: "{base_url}/"
       - name: sections
         type: object[]
+        pointer: /shelves/edges/*/node
+        entries: *shelf_entries
+    post_process:
+      - type: append_static_items
+        target: categories
+        unique_field: key
+        items: *navigation_items
+      - type: filter_fields
+        source: sections
+        field: link
+        pattern: '.+'
+        remove: [entries]
+      - type: filter_items
+        source: sections
+        field: label
+        pattern: '.+'
+
+  - name: get_banners
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{graphql_url}"
+    request_method: post
+    request_headers: *discovery_headers
+    media_types: *live_types
+    request_body_actions:
+      - type: build_json
+        fields:
+          language: {string_parameter: language}
+      - type: format_text
+        argument: >-
+          const variables = {};
+          variables.first = 8;
+          variables.acceptedMature = true;
+          document.write(JSON.stringify({operationName: "FeaturedContentCarouselStreams", variables,
+            extensions: {persistedQuery: {version: 1,
+              sha256Hash: "4c96356ae0f580a65a4b16fc131e95434e3a2f631b4a325b7e1c4059487f6f15"}}}));
+      - *exec_js
+      - *unwrap_js
+    row_pointer: /data
+    entries:
+      - name: banners
+        type: object[]
+        pointer: /featuredStreams/*
         entries:
           - name: key
             type: string
-            actions:
-              - type: format_text
-                argument: "rail:all"
-          - name: label
+            pointer: /stream/id
+          - name: title
             type: string
-            actions:
-              - type: format_text
-                argument: Twitch Live
-          - name: entries
-            type: object[]
-            pointer: /streams/edges/*/node
-            entries: *live_cards
-      - name: sections
-        type: object[]
-        entries:
-          - name: key
+            select: first
+            pointer: /stream/broadcaster/displayName
+          - name: subtitle
             type: string
-            actions:
-              - type: format_text
-                argument: "rail:channels"
-          - name: label
+            pointer: /stream/game/displayName
+          - name: description
             type: string
-            actions:
-              - type: format_text
-                argument: Twitch Channels
-          - name: entries
-            type: object[]
-            pointer: /streams/edges/*/node/broadcaster
-            entries: *channel_cards
-      - name: sections
-        type: object[]
-        pointer: /games/edges/*/node
-        entries:
-          - name: key
+            pointer: /description
+          - name: image
             type: string
-            pointer: /id
-            actions:
-              - type: format_text
-                argument: "rail:{}"
-          - name: label
-            type: string
-            pointer: /displayName
+            pointer: /stream/previewImageURL
           - name: link
             type: string
-            pointer: /slug
+            pointer: /stream/broadcaster/login
+            actions: *channel_link
+          - name: web-link
+            type: string
+            pointer: /stream/broadcaster/login
+            actions: *channel_link
+          - name: media-type
+            type: string
+            actions: *live_media_type
+          - name: video-kind > kind
+            type: string
             actions:
               - type: format_text
-                argument: "{base_url}/directory/category/{}"
+                argument: video
+          - name: players
+            type: object[]
+            entries:
+              - name: resolver > kind
+                type: string
+                actions:
+                  - type: format_text
+                    argument: scraper-query
+              - name: resolver > source
+                type: string
+                actions:
+                  - type: format_text
+                    argument: "{source}"
+              - name: resolver > target_id
+                type: string
+                pointer: /stream/broadcaster/login
+                actions: *channel_link
+              - name: resolver > proxy > rewrite_manifest_urls
+                type: boolean
+                actions:
+                  - type: format_text
+                    argument: "true"
 
   - name: get_section
     scraper_type: json
     base_url: "{base_url}"
     query_url: "{graphql_url}"
     request_method: post
-    request_headers: *live_headers
+    request_headers: *discovery_headers
     media_types: *catalogue_types
     request_body_actions:
-      - type: format_text
-        argument: "{query_url}"
-      - type: regex_find_all
-        pattern: '^https://www\.twitch\.tv/(directory/category/[a-z0-9_-]+(?:/(?:videos|clips))?|[a-z0-9_]+/(?:home(?:\?section=recent-categories)?|clips(?:\?range=(?:24hr|7d|30d))?|videos(?:\?filter=(?:archives|highlights|uploads))?))/?$'
-        format: "{1}"
+      - type: build_json
+        fields:
+          url: {string_parameter: query_url}
       - type: format_text
         argument: >-
-          const [pathname, filter] = "{}".split("?");
-          const path = pathname.split("/");
-          let query;
-          let variables;
-          if (path[0] === "directory") {
-            const tab = path[3];
-            let selection;
-            if (tab === "videos") {
-              selection = "videos(first: {section_window_size}, sort: VIEWS) { edges { node { {vod_fields} } } }";
-            } else if (tab === "clips") {
-              selection = "clips(first: {section_window_size}, criteria: {period: ALL_TIME}) { edges { node { {clip_fields} } } }";
-            } else {
-              selection = "streams(first: {section_window_size}) { edges { node { {live_fields} } } }";
-            }
-            query = "query($slug: String!) { listing: game(slug: $slug) { " + selection + " } }";
-            variables = {slug: path[2]};
+          const input = {};
+          {directory_requests}
+          const match = input.url.match(/^https:\/\/www\.twitch\.tv\/(directory(?:\/(?:all|collection\/[a-z0-9_-]+|category\/[a-z0-9_-]+(?:\/(?:videos|clips))?))?|[a-z0-9_]+\/(?:home(?:\?section=recent-categories)?|clips(?:\?range=(?:24hr|7d|30d))?|videos(?:\?filter=(?:archives|highlights|uploads))?))\/?$/);
+          const [pathname, filter] = (match ? match[1] : "").split("?");
+          const directory = directoryRequest(pathname, {section_window_size});
+          if (directory) {
+            document.write(JSON.stringify(directory));
           } else {
-            const tab = path[1];
-            variables = {login: path[0]};
-            if (tab === "clips") {
-              const periods = {"range=24hr": "LAST_DAY", "range=7d": "LAST_WEEK", "range=30d": "LAST_MONTH"};
-              const period = periods[filter] || "ALL_TIME";
-              query = "query($login: String!) { listing: user(login: $login) { clips(first: {section_window_size}, criteria: {period: " +
-                period + "}) { edges { node { {clip_fields} } } } } }";
-            } else if (tab === "home" && filter === "section=recent-categories") {
-              query = "query($login: String!) { listing: user(login: $login) { recent: videos(first: 24, types: [ARCHIVE])" +
-                " { edges { node { status game { {game_fields} } } } } } }";
-            } else if (tab === "home" || tab === "videos") {
-              const types = {"filter=archives": "ARCHIVE", "filter=highlights": "HIGHLIGHT", "filter=uploads": "UPLOAD"};
-              const type = tab === "home" ? "ARCHIVE" : types[filter];
-              const scope = type ? ", types: [" + type + "]" : "";
-              query = "query($login: String!) { listing: user(login: $login) { videos(first: {section_window_size}" +
-                scope + ") { edges { node { {vod_fields} } } } } }";
+            const path = pathname.split("/");
+            let query;
+            let variables;
+            if (path[0] === "directory") {
+              const tab = path[3];
+              let selection;
+              if (tab === "videos") {
+                selection = "videos(first: {section_window_size}, sort: VIEWS) { edges { node { {vod_fields} } } }";
+              } else if (tab === "clips") {
+                selection = "clips(first: {section_window_size}, criteria: {period: ALL_TIME}) { edges { node { {clip_fields} } } }";
+              } else {
+                selection = "streams(first: {section_window_size}) { edges { node { {live_fields} } } }";
+              }
+              query = "query($slug: String!) { listing: game(slug: $slug) { " + selection + " } }";
+              variables = {slug: path[2]};
+            } else {
+              const tab = path[1];
+              variables = {login: path[0]};
+              if (tab === "clips") {
+                const periods = {"range=24hr": "LAST_DAY", "range=7d": "LAST_WEEK", "range=30d": "LAST_MONTH"};
+                const period = periods[filter] || "ALL_TIME";
+                query = "query($login: String!) { listing: user(login: $login) { clips(first: {section_window_size}, criteria: {period: " +
+                  period + "}) { edges { node { {clip_fields} } } } } }";
+              } else if (tab === "home" && filter === "section=recent-categories") {
+                query = "query($login: String!) { listing: user(login: $login) { recent: videos(first: 24, types: [ARCHIVE])" +
+                  " { edges { node { status game { {game_fields} } } } } } }";
+              } else if (tab === "home" || tab === "videos") {
+                const types = {"filter=archives": "ARCHIVE", "filter=highlights": "HIGHLIGHT", "filter=uploads": "UPLOAD"};
+                const type = tab === "home" ? "ARCHIVE" : types[filter];
+                const scope = type ? ", types: [" + type + "]" : "";
+                query = "query($login: String!) { listing: user(login: $login) { videos(first: {section_window_size}" +
+                  scope + ") { edges { node { {vod_fields} } } } } }";
+              }
             }
+            if (query) document.write(JSON.stringify({query, variables}));
           }
-          if (query) document.write(JSON.stringify({query, variables}));
-      - &exec_js
-        type: exec_js
-      - &unwrap_js
-        type: regex_find_all
-        pattern: '^document_write=(.+)$'
-        format: "{1}"
+      - *exec_js
+      - *unwrap_js
     row_pointer: /data
     entries:
       - &current_page
@@ -472,7 +697,7 @@ queries:
         actions:
           - type: format_text
             argument: "{page}"
-      # Keep the original item extractors and select the links that belong to this page.
+      # Upstream cursors require Twitch client integrity; page within the public result window.
       - name: _page_selection
         type: string
         pointer: /
@@ -499,6 +724,11 @@ queries:
                 links = recorded(listing.recent).map(video => video.game?.slug)
                   .filter(Boolean).map(slug => "{base_url}/directory/category/" + slug);
               }
+              const remote = data.directoriesWithTags || data.collection?.streams || data.streams;
+              if (remote) {
+                links = candidates(remote).map(node => node.broadcaster?.login ? "{base_url}/" + node.broadcaster.login :
+                  node.slug ? "{base_url}/directory/category/" + node.slug : "").filter(Boolean);
+              }
               const unique = [...new Set(links)];
               const size = {section_page_size};
               const start = (page - 1) * size;
@@ -521,6 +751,18 @@ queries:
         type: object[]
         pointer: /listing/recent/edges/*[node/status=RECORDED]/node/game
         entries: *recent_game_cards
+      - name: entries
+        type: object[]
+        pointer: /directoriesWithTags/edges/*/node
+        entries: *recent_game_cards
+      - name: entries
+        type: object[]
+        pointer: /collection/streams/edges/*/node
+        entries: *live_cards
+      - name: entries
+        type: object[]
+        pointer: /streams/edges/*/node
+        entries: *live_cards
     post_process:
       - type: extract_regex_items
         source: _page_selection
@@ -564,34 +806,40 @@ queries:
     base_url: "{base_url}"
     query_url: "{graphql_url}"
     request_method: post
-    request_headers: *live_headers
+    request_headers: *discovery_headers
     media_types: *catalogue_types
     request_body_actions:
       - type: format_text
         argument: "{query_url}"
       - type: regex_find_all
-        pattern: '^https://www\.twitch\.tv/(directory/category/[a-z0-9_-]+(?:/(?:videos|clips))?|[a-zA-Z0-9_]+(?:/(?:home|clips|videos))?)/?$'
+        pattern: '^https://www\.twitch\.tv/(directory(?:/(?:gaming|irl|music|creative|esports)|/category/[a-z0-9_-]+(?:/(?:videos|clips))?)?|[a-zA-Z0-9_]+(?:/(?:home|clips|videos))?)/?$'
         format: "{1}"
       - type: format_text
         argument: >-
-          const [login, tab, slug, gameTab] = "{}".split("/");
-          let query;
-          let variables;
-          if (login === "directory" && slug) {
-            const selected = gameTab === "videos" ? "gameVideosTab" :
-              gameTab === "clips" ? "gameClipsTab" : "gameLiveTab";
-            query = "query($slug: String!) { game(slug: $slug) { gameSlug: slug displayName" +
-              " bannerImageURL: boxArtURL(width: 570, height: 760) " + selected + ": slug } }";
-            variables = {slug};
-          } else if (/^[a-zA-Z0-9_]+$/.test(login)) {
-            query = "query($login: String!, $home: Boolean!, $clips: Boolean!, $videos: Boolean!) { user(login: $login) {" +
-              " {channel_fields} channelName: displayName description bannerImageURL stream { {live_fields} }" +
-              " videos(first: 5) { edges { node { {vod_fields} } } }" +
-              " homeTab: login @include(if: $home) clipsTab: login @include(if: $clips)" +
-              " videosTab: login @include(if: $videos) } }";
-            variables = {login, home: !tab || tab === "home", clips: tab === "clips", videos: tab === "videos"};
+          const pathname = "{}";
+          {directory_requests}
+          const directory = directoryRequest(pathname, {section_page_size});
+          if (directory) document.write(JSON.stringify(directory));
+          else {
+            const [login, tab, slug, gameTab] = pathname.split("/");
+            let query;
+            let variables;
+            if (login === "directory" && slug) {
+              const selected = gameTab === "videos" ? "gameVideosTab" :
+                gameTab === "clips" ? "gameClipsTab" : "gameLiveTab";
+              query = "query($slug: String!) { game(slug: $slug) { gameSlug: slug displayName" +
+                " bannerImageURL: boxArtURL(width: 570, height: 760) " + selected + ": slug } }";
+              variables = {slug};
+            } else if (/^[a-zA-Z0-9_]+$/.test(login)) {
+              query = "query($login: String!, $home: Boolean!, $clips: Boolean!, $videos: Boolean!) { user(login: $login) {" +
+                " {channel_fields} channelName: displayName description bannerImageURL stream { {live_fields} }" +
+                " videos(first: 5) { edges { node { {vod_fields} } } }" +
+                " homeTab: login @include(if: $home) clipsTab: login @include(if: $clips)" +
+                " videosTab: login @include(if: $videos) } }";
+              variables = {login, home: !tab || tab === "home", clips: tab === "clips", videos: tab === "videos"};
+            }
+            if (query) document.write(JSON.stringify({query, variables}));
           }
-          if (query) document.write(JSON.stringify({query, variables}));
       - *exec_js
       - *unwrap_js
     row_pointer: /data/*
@@ -1067,7 +1315,202 @@ queries:
           - name: link
             type: string
             actions: *game_clips_link
+      - name: categories
+        type: object[]
+        pointer: /__typename
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: browse
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "Parcourir"
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/directory"
+          - name: request > source
+            type: string
+            actions:
+              - type: format_text
+                argument: "{source}"
+      - name: categories
+        type: object[]
+        pointer: /__typename
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: gaming
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "Jeux"
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/directory/gaming"
+          - name: request > source
+            type: string
+            actions:
+              - type: format_text
+                argument: "{source}"
+      - name: categories
+        type: object[]
+        pointer: /__typename
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: irl
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "IRL"
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/directory/irl"
+          - name: request > source
+            type: string
+            actions:
+              - type: format_text
+                argument: "{source}"
+      - name: categories
+        type: object[]
+        pointer: /__typename
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: music
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "Musique"
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/directory/music"
+          - name: request > source
+            type: string
+            actions:
+              - type: format_text
+                argument: "{source}"
+      - name: categories
+        type: object[]
+        pointer: /__typename
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: creative
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "Créatif"
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/directory/creative"
+          - name: request > source
+            type: string
+            actions:
+              - type: format_text
+                argument: "{source}"
+      - name: categories
+        type: object[]
+        pointer: /__typename
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: esports
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "Esport"
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/directory/esports"
+          - name: request > source
+            type: string
+            actions:
+              - type: format_text
+                argument: "{source}"
+      - name: sections
+        type: object[]
+        pointer: /shelfGroups/*/shelves/*
+        entries: *shelf_entries
+      - name: sections
+        type: object[]
+        pointer: /pageInfo
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: "rail:browse-categories"
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "Catégories"
+          - name: link
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/directory"
+      - name: sections
+        type: object[]
+        pointer: /pageInfo
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: "rail:browse-live"
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "Chaînes live"
+          - name: link
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/directory/all"
     post_process:
+      - type: filter_fields
+        source: sections
+        field: link
+        pattern: '.+'
+        remove: [entries]
+      - type: filter_items
+        source: banners > entries
+        field: title
+        pattern: '.+'
       - type: filter_items
         source: categories
         field: key

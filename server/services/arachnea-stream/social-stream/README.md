@@ -1,5 +1,39 @@
 # Social stream sources
 
+## Twitch
+
+`twitch.yaml` discovers the public homepage through Twitch's `Shelves` operation.
+It exposes Browse, Games, IRL, Music, Creative and Esports as navigation
+categories. Homepage rails retain their provider IDs and localized titles,
+including titles assembled from text, category and collection tokens. The
+`language` setting supports French (default) and English.
+
+The featured carousel is advertised through `banners.link` and fetched separately
+by `get_banners`, using `FeaturedContentCarouselStreams`. Its live banners use the
+existing scraper-query playback resolver. No carousel is synthesized on Browse
+or the five directory category pages.
+
+Directory category pages discover their own rails through
+`BrowseVerticalDirectory`. Rails with an upstream listing URL expose a deferred
+`get_section` link; recommendation rails without one keep the cards already
+returned by Twitch. Browse exposes category and live-channel listings.
+`/directory/collection/<slug>` links load the actual collection's streams.
+Existing channel pages and category Live/Videos/Clips tabs remain supported.
+
+Discovery uses the public web client ID and a fresh anonymous device ID per
+request; it does not require a Twitch account or retain browser identifiers.
+Website persisted-query hashes and the five directory IDs are provider-owned
+and may need updating when Twitch changes its website operations.
+
+Sections paginate locally in pages of 24 within the first 100 upstream results.
+The global live-channel endpoint accepts at most 30 results, so its public
+window is smaller. `have_more` describes remaining items in that window, not the
+entire Twitch catalogue. Upstream cursor continuation returned
+`IntegrityCheckFailed` during validation and is not advertised. Homepage
+discovery requests at most 30 rails, and recommendation rails without a listing
+URL contain only their supplied preview cards. Rankings can change between
+requests; local pages are not a snapshot of the catalogue.
+
 ## Rumble
 
 `rumble.yaml` is registered in `services.json`. Its `enabled` flag controls
