@@ -209,7 +209,7 @@
     "ariaLabel": "Parametres",
     "administration": "Administration",
     "openAdministration": "Ouvrir l’administration",
-    "general": "Affichage general",
+    "general": "Affichage",
     "language": {
       "panel": "Langue de l'interface",
       "label": "Langue de l'interface",
@@ -282,19 +282,19 @@
       }
     },
     "browserSubtitleTranslation": "Autoriser la traduction des sous-titres par le navigateur",
-    "cinemaModeByDefault": "Lecteur étendue par défaut (cet appareil)",
+    "cinemaModeByDefault": "Lecteur étendu par défaut",
     "useAudioDescriptionIfAvailable": "Utiliser l'audio description si disponible",
-    "subtitleLanguagesTitle": "Langues de sous-titres",
+    "preferredAudioLanguages": "Langues audio préférées",
+    "subtitleLanguagesTitle": "Langues de sous-titres préférés",
     "subtitleLanguages": {
       "chooseLanguage": "Choisir une langue",
       "addLanguage": "Ajouter une langue",
       "removeLanguage": "Retirer la langue {code}",
-      "moveLanguageUp": "Monter {code}",
-      "moveLanguageDown": "Descendre {code}",
       "generateTranslation": "Générer par traduction",
       "generateTranslationFor": "Générer les sous-titres {language} par traduction si absents",
       "generateTranslationHint": "Autorise le lecteur à demander des sous-titres {language} par traduction lorsqu’aucune piste n’existe."
     },
+    "reorderPriority": "Déplacer la priorité {index} : glisser-déposer ou flèches haut/bas au clavier",
     "addAudioProfile": "Ajouter un profil audio",
     "removeAudioProfile": "Supprimer ce profil audio",
     "autoskip": {

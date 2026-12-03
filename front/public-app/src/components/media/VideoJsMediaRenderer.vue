@@ -13,6 +13,7 @@ import { STORYBOARD_TOOLTIP_GAP } from '@/composables/video/video-js-media-rende
 import MediaCardDetailsContent from '@/components/media-card/MediaCardDetailsContent.vue'
 import ServerActionsOverlay from '@/components/media/video-js/ServerActionsOverlay.vue'
 import SubtitleParametersDialog from '@/components/media/video-js/SubtitleParametersDialog.vue'
+import AudioParametersDialog from '@/components/media/video-js/AudioParametersDialog.vue'
 
 defineOptions({
   inheritAttrs: false,
@@ -95,6 +96,7 @@ const {
   /** Cancels the request and removes the translated track. */
   resetSubtitleTranslation,
   subtitleSettingsOpen,
+  audioSettingsOpen,
   subtitleAppearance,
   updateSubtitleAppearance,
   setPlaybackPaused,
@@ -234,6 +236,11 @@ const previewedNavigationImageUrl = computed(() => {
     class="videojs-media-host"
     :style="storyboardTooltipStyle"
   >
+    <AudioParametersDialog
+      v-if="audioSettingsOpen && hostElement"
+      :attach="hostElement"
+      @close="audioSettingsOpen = false"
+    />
     <SubtitleParametersDialog
       v-if="subtitleSettingsOpen && hostElement"
       :attach="hostElement"

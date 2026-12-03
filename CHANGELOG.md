@@ -771,6 +771,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Added Settings at the top of the player audio-track menu with a separator below it. It opens the shared Preferred audio languages block in a fullscreen-compatible dialog, with immediate profile persistence and track preference application. The same controlled audio section remains part of the main Settings draft. The native audio menu stays accessible with a single track.
+
 - Added a shared Vue Subtitles section in Settings and the integrated player's subtitle settings dialog, replacing the native Video.js appearance screen. It combines all existing appearance options and their reset with browser translation permission and ordered subtitle languages, moved out of the Player section. Settings retain Save/Cancel drafts; player edits apply immediately with existing profile/device persistence. The browser permission label no longer includes “(this device)”, and the dialog stays inside the fullscreen player host.
 
 - Added the Player setting “Allow browser subtitle translation (this device)”, enabled by default and saved through the existing device-local Save/Cancel draft. The saved value updates active HTML subtitle displays without restarting playback or changing tracks; Video.js controls remain translatable. No backend preference field was added. The switch is placed directly below the Subtitle languages block.
@@ -787,6 +789,30 @@ All notable changes to the server workspace are recorded here.
 - The server picker now tracks and displays the last opening result of each server in a new unlabelled first column: empty while the server has never been tried, ✅ (green square with a check) once its media source resolved, and ❌ (red square with a cross) when opening it failed, including an explicitly selected server that cannot fall back, and ⚠️ permanently once a server's resolver confirms an embedded (iframe) source: servers with a resolver stay untested until it answers, so a hoster that resolves to a direct video is not flagged, and each flag carries a localized tooltip. Results stay in memory per server for the whole lifetime of the player list: audio/subtitle filter changes and explicit server switches keep the flags, which are dropped only when the player list itself is replaced (another entry, episode or live item, or deferred players finishing loading). Both the control bar popup and the pre-playback floating picker show the column, and live server pickers follow the same convention. The floating action bar now keeps its cinema layout toggle even when a single server is available; only the "Servers" action is hidden in that case. The floating server/cinema action bar is now shared between the native renderer and the embedded placeholder, so both buttons stay reachable when an embed is blocked by the secure mode, awaits the "Load embedded player" confirmation, or fails with an error message that hides the player.
 
 #### Changed
+
+- Placed Settings above Delay in the player subtitle menu and added a separator below Delay.
+
+- Removed button borders from audio and subtitle language drag handles.
+
+- Removed top, bottom and left padding from language-table rows and the gap between drag handles and language selectors. Shortened the Expanded player default label by removing the device qualifier; the preference remains device-local.
+
+- Moved the audio-description preference above the audio language table in Preferred audio languages.
+
+- Positioned the audio-language table’s Subtitles label to the left of its switch.
+
+- Display, Background and Player settings now show two controls per row when space permits. Added visible language-table borders and row separators, full-height drag handles, centered audio-row subtitle switches and right-aligned audio actions. Placed browser subtitle translation permission beside Text outline in the subtitle appearance grid.
+
+- Increased the maximum width of audio and subtitle language selectors to 360px and applied the same limit to the interface language selector.
+
+- Grouped audio profiles and audio-description preference under Preferred audio languages, with a matching settings navigation entry. Renamed subtitle language selection to Preferred subtitle languages and capped both language selectors at 280px to give adjacent controls more room.
+
+- Audio profile and subtitle language priorities can now be reordered by dragging row handles with mouse or touch, with keyboard arrow support and drop-target feedback. Replaced the subtitle up/down buttons while preserving audio profile settings and per-language translation permissions. Removed underlining from settings navigation hover.
+
+- Enlarged the Settings navigation title, reduced the dialog maximum width to 1160px, and added accent-colored underlining on block-button hover and keyboard focus.
+
+- Moved the bold Settings title above the left navigation with the block headings' vertical accent marker. Navigation labels are bold with no border or background; the settings dialog now opens up to 1280px wide.
+
+- Settings now stack all blocks in a single vertically scrollable column with a sticky navigation list on the left. Renamed General display to Display and moved editing-button visibility into it, removing the empty Home block.
 
 - Subtitle text/background/window color dropdowns now show color swatches, and edge-style dropdown labels preview each effect, including the selected value, in Settings and the player dialog.
 
@@ -806,6 +832,8 @@ All notable changes to the server workspace are recorded here.
 - All control bar popup menus now share one height budget instead of the previous per-menu limits: a grown menu stops 10px below the top of the player and scrolls beyond that point. The budget is recomputed on player resize and fullscreen changes, so it follows the real player height in every layout. The popup's bottom spacing is fixed in pixels instead of being sized in `em` from each control's font size, so the playback rate menu opens at the same height as the other menus. Both server pickers — the control bar popup and the pre-playback action bar — are capped at 85% of the player width.
 
 #### Fixed
+
+- Restored audio-button hiding when at most one audio track is available, excluding Settings from that count. Audio menu icons, labels and popup sizing now use the same layout as the subtitle menu.
 
 - Restored subtitle appearance immediately when creating the player and before asynchronous source loading, preventing early player events or disposal from saving default appearance over existing preferences. Metadata readiness also preserves appearance edits made during loading.
 - Made integrated-player HTML subtitles eligible for native page translation by removing Video.js's player-wide translation exclusion and internal `arachnea` DOM language, preserving exclusions on other player components and original cue data. Newly added components receive the same policy with instance-scoped cleanup; text tracks explicitly use HTML rendering. Public type-check/build/CSS lint and real Video.js DOM checks with simulated translation mutations pass; live browser translation timing remains to be qualified.

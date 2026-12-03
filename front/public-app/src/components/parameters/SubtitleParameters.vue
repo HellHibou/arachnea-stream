@@ -125,21 +125,22 @@ function updateAppearance(key: string, event: Event): void {
           </option>
         </select>
       </ParametersPanel>
+      <ParametersPanel :title="t('settings.browserSubtitleTranslation')">
+        <ParameterSwitch
+          :input-id="`${id}-browser-translation`"
+          :leading-label="t('settings.inactive')"
+          :trailing-label="t('settings.active')"
+          :checked="allowBrowserTranslation"
+          @update:checked="emit('update:allowBrowserTranslation', $event)"
+        />
+      </ParametersPanel>
     </div>
     <ParametersPanel>
       <button type="button" class="subtitle-parameters__reset" @click="emit('update:appearance', null)">
         {{ t('settings.subtitleAppearance.reset') }}
       </button>
     </ParametersPanel>
-    <ParametersPanel :title="t('settings.browserSubtitleTranslation')">
-      <ParameterSwitch
-        :input-id="`${id}-browser-translation`"
-        :leading-label="t('settings.inactive')"
-        :trailing-label="t('settings.active')"
-        :checked="allowBrowserTranslation"
-        @update:checked="emit('update:allowBrowserTranslation', $event)"
-      />
-    </ParametersPanel>
+
     <ParametersPanel>
       <ParameterSubtitleLanguages
         :model-value="languages"

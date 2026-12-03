@@ -209,7 +209,7 @@
     "ariaLabel": "Settings",
     "administration": "Administration",
     "openAdministration": "Open administration",
-    "general": "General display",
+    "general": "Display",
     "language": {
       "panel": "Interface language",
       "label": "Interface language",
@@ -282,19 +282,19 @@
       }
     },
     "browserSubtitleTranslation": "Allow browser subtitle translation",
-    "cinemaModeByDefault": "Expanded player by default (this device)",
+    "cinemaModeByDefault": "Expanded player by default",
     "useAudioDescriptionIfAvailable": "Use audio description if available",
-    "subtitleLanguagesTitle": "Subtitle languages",
+    "preferredAudioLanguages": "Preferred audio languages",
+    "subtitleLanguagesTitle": "Preferred subtitle languages",
     "subtitleLanguages": {
       "chooseLanguage": "Choose a language",
       "addLanguage": "Add a language",
       "removeLanguage": "Remove language {code}",
-      "moveLanguageUp": "Move {code} up",
-      "moveLanguageDown": "Move {code} down",
       "generateTranslation": "Generate by translation",
       "generateTranslationFor": "Generate {language} subtitles by translation when absent",
       "generateTranslationHint": "Allows the player to request {language} subtitles by translation when no subtitle track exists."
     },
+    "reorderPriority": "Move priority {index}: drag and drop or use the keyboard up/down arrows",
     "addAudioProfile": "Add an audio profile",
     "removeAudioProfile": "Remove this profile",
     "autoskip": {

@@ -35,8 +35,9 @@ When the expanded control bar no longer fits, the whole secondary group
 (episode autoplay, chapters, playback speed, audio, subtitles, quality, servers,
 downloads, cinema and picture-in-picture) is replaced by a vertical dots button,
 with the fullscreen control kept visible to its right. Its popup lists the tools that are actually available in the
-expanded toolbar, with their icon and label, so options such as a single audio
-track or a hidden quality menu are not offered. Selecting one runs its action or
+expanded toolbar, with their icon and label; hidden controls such as an unavailable
+quality menu are not offered. The native audio button stays hidden when fewer than
+two audio tracks are available; the Settings action does not count as a track. Selecting one runs its action or
 opens its popup menu without showing the corresponding button in the bar. That
 popup grows to fit its labels on a single line, up to the full player width;
 beyond that limit the menu scrolls horizontally instead of wrapping. The layout
@@ -615,7 +616,19 @@ long entries to keep them readable.
 Translation targets remain visible while generation is in progress; activating
 the pending target again does not restart the request.
 
-At the top of the subtitle menu, the delay field accepts positive or negative seconds in
+When at least two audio tracks are available, the native audio-track menu starts
+with Settings, followed by a separator and the audio tracks. Its icon/text alignment,
+label wrapping and popup sizing match the subtitle menu. Settings opens only the Preferred audio languages block in a dialog
+attached to the player, including fullscreen. It shares the controlled
+`AudioParameters` component with Settings: audio description, ordered language
+profiles, per-profile subtitle activation, add/remove and drag ordering all use
+the same UI. Player edits apply and save immediately through the profile's existing
+serialized preference queue, clearing manual track overrides and applying the new
+rules to mounted players. The main Settings screen retains its Save/Cancel draft.
+Closing the player dialog restores focus to the audio menu button.
+
+The subtitle menu starts with Settings, followed by the delay field and a separator
+before subtitle choices. The delay field accepts positive or negative seconds in
 0.1-second increments. Positive values display subtitles later; negative values
 display them earlier. The delay applies to subtitle/caption cues, including newly
 loaded and translated tracks, for the lifetime of the player instance. It starts
@@ -795,17 +808,41 @@ are present. The draft stays available for review if server values differ. The
 user can load server values or reapply the changed fields to the latest snapshot
 before saving. Cancel discards the local draft after confirmation.
 
-The dialog fills the available height first and fits its width to the occupied
-columns, within the screen bounds. Settings groups are capped at 780px wide and
-shrink to fit narrower screens.
-Complete groups stack in one column when they fit; additional columns are opened
-only when needed and when at least 520px per column is available. If the groups
-still cannot fit, the dialog scrolls vertically, without splitting groups or
-adding horizontal scrolling. Layout is recalculated when the window or group
-contents change. The Expanded player default and the advertising autoskip switch
+Settings blocks stack in a single column inside a vertically scrollable dialog.
+A sticky navigation list on the left scrolls to each visible block, including
+Administration only in the desktop app. The Display block includes editing-button
+visibility, replacing the former separate Home block. The dialog is up to 1160px
+wide and shrinks to fit narrower screens. Its larger bold Settings title, with the same
+vertical accent marker as block headings, sits above the bold, borderless navigation
+buttons on a transparent background. Hovering or keyboard-focusing a navigation
+button displays its label in the theme accent color without underlining. The title stays with the sticky navigation;
+Save/Cancel actions stay outside the scrolling body. Display, Background and Player
+settings use two controls per row once their block has at least 640px of content
+width, and one column below that width.
+The Expanded player default and the advertising autoskip switch
 are separate device-only drafts: saving only those switches makes no server write.
 When other preferences also change, the local values are committed only after
 the server save succeeds; a failed save or Cancel leaves them intact.
+
+The Preferred audio languages block places the audio-description preference above
+the audio language profiles, with its own left navigation entry. Subtitle language
+selection is labeled Preferred subtitle languages. Interface, audio and subtitle
+language selectors are capped at 360px and shrink to fit the available space,
+leaving room for the associated subtitle switches,
+translation permission and row actions; translation labels use the remaining space.
+Both language lists have visible outer borders and row separators, with drag
+handles spanning the row height. Rows have no top, bottom or left padding, and
+language selectors directly adjoin their drag handles. Audio row actions align to the right, with
+subtitle controls centered in their column and their label to the left of the switch.
+Narrow lists stack secondary controls
+below the language selector while keeping drag handles and actions at the sides.
+Audio profiles and subtitle language rows are ordered from highest to lowest
+priority. Drag their handles with a mouse or touch pointer to reorder them;
+the focused handle also accepts the up/down arrow keys. Dropping outside the
+list cancels the move. Audio moves preserve the profile's subtitle setting,
+and subtitle translation permissions remain associated with their languages.
+These changes use the existing Save/Cancel draft; the player's shared subtitle
+dialog saves its changes immediately as before.
 
 ## Personal storage retirement (step 8)
 
@@ -819,7 +856,9 @@ family and size, text/background/window colors and opacity, edge style, an
 appearance-only reset, the browser translation permission and ordered subtitle
 languages with per-language translation permissions. Appearance controls use two
 columns when the section content is at least 560px wide and one column below
-that width, in both Settings and the player dialog. Text, background and window
+that width, in both Settings and the player dialog. The browser translation
+permission follows Text outline inside that grid, appearing to its right in the
+two-column layout. Text, background and window
 color dropdowns show color swatches next to their option labels and selected
 values. Edge-style labels preview the corresponding Video.js text shadow in
 both the dropdown and selected value. These language controls are

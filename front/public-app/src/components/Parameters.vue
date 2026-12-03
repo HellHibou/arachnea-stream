@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import { computed, useId, useTemplateRef } from 'vue'
-import { useParametersLayout } from '@/composables/useParametersLayout'
 
 import type { VideoJsTextTrackSettings, MediaCardCollectionMode } from '@/types/media'
-import {
-  LANGUAGES,
-  formatLanguageLabel,
-} from '@/services/languages'
 import {
   type HomePreferences,
   type Parameters as StorageParameters,
@@ -14,11 +9,11 @@ import {
 import { type SkipChapterType } from '@/composables/video/video-js-media-renderer/chapters'
 import { useI18n } from '@/i18n'
 import { isDesktopApp, openAdministrationWindow } from '@/services/rustify'
-import { MAX_TRACK_PROFILES } from '@/services/storage/sanitizers'
 
 import ParameterSegmented from './parameters/ParameterSegmented.vue'
 import ParameterSlider from './parameters/ParameterSlider.vue'
 import SubtitleParameters from './parameters/SubtitleParameters.vue'
+import AudioParameters from './parameters/AudioParameters.vue'
 import ParameterSwitch from './parameters/ParameterSwitch.vue'
 import ProfileCommonPreferences from './profiles/ProfileCommonPreferences.vue'
 import ParametersPanel from './parameters/ParametersPanel.vue'
@@ -37,13 +32,10 @@ const emit = defineEmits<{
   'update:subtitle-appearance': [value: VideoJsTextTrackSettings | null]
   /** Updates the detached device-only preference without writing to storage. */
   'update:cinema-mode-by-default': [enabled: boolean]
-  /** Reports the occupied columns' width, including dialog padding. */
-  'update:dialog-width': [width: number]
 }>()
 const { t } = useI18n()
-/** Container measured to pack complete settings groups into the available dialog height. */
+/** Settings root containing navigation targets. */
 const parametersRoot = useTemplateRef<HTMLElement>('parametersRoot')
-useParametersLayout(parametersRoot, (width) => emit('update:dialog-width', width))
 /** Unique component identifier for generating element IDs. */
 const componentId = useId()
 /** Unique ID for the thumbnail orientation switch. */
@@ -98,23 +90,40 @@ const backgroundImageFitOptions = computed<Array<{ value: 'cover' | 'contain'; l
   { value: 'cover', label: t('settings.cropped') },
   { value: 'contain', label: t('settings.complete') },
 ])
-/** Ordered track profiles applied to a new video source. */
-const trackProfiles = computed(() => parameters['videoPlayer.trackProfiles'].value)
-/** Whether audio-description tracks may be selected as a last resort. */
-const allowAudioDescription = computed(() => parameters['videoPlayer.allowAudioDescription'].value)
 /** Configured subtitle languages, highest priority first. */
 const subtitleLanguages = computed(() => parameters['videoPlayer.subtitleLanguagePriority'].value)
 /** Per-language authorization to generate subtitles by translation. */
 const subtitleTranslationByLanguage = computed(
   () => parameters['videoPlayer.subtitleTranslationByLanguage'].value,
 )
-/** Audio language options offered in the profile select, derived from the shared catalog. */
-const audioLanguageOptions = LANGUAGES.map((language) => ({
-  value: language.code,
-  label: formatLanguageLabel(language.code),
-}))
 /** Whether the dedicated administration window can be opened from this desktop app. */
 const canOpenAdministration = isDesktopApp()
+
+/** Visible settings blocks, in the same order as their navigation targets. */
+const sections = computed(() => [
+  { id: 'display', title: t('settings.general') },
+  { id: 'background', title: t('settings.background') },
+  ...(canOpenAdministration ? [{ id: 'administration', title: t('settings.administration') }] : []),
+  { id: 'player', title: t('settings.player') },
+  { id: 'audio-languages', title: t('settings.preferredAudioLanguages') },
+  { id: 'subtitles', title: t('settings.subtitleAppearance.title') },
+])
+
+/**
+ * Scrolls the dialog body to a block and moves keyboard focus to it.
+ * @param id Settings block identifier.
+ */
+function scrollToSection(id: string): void {
+  const target = parametersRoot.value?.querySelector<HTMLElement>(`[id="${componentId}-${id}"]`)
+  const body = parametersRoot.value?.closest<HTMLElement>('.v-card-text')
+  if (!target || !body) return
+
+  target.focus({ preventScroll: true })
+  body.scrollTo({
+    top: body.scrollTop + target.getBoundingClientRect().top - body.getBoundingClientRect().top,
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+  })
+}
 
 /** Current search collection mode derived from parameters. */
 const searchCollectionMode = computed<SearchCollectionMode>(() =>
@@ -227,74 +236,6 @@ function handleAutoskipUpdate(chapterType: SkipChapterType, checked: boolean) {
 }
 
 /**
- * Returns the effective audio value for one profile.
- *
- * @param index Profile index.
- * @returns Audio target value or `null`.
- */
-function resolveProfileAudio(index: number): string | null {
-  return trackProfiles.value[index]?.audio ?? null
-}
-
-/**
- * Updates the audio language of one track profile.
- *
- * @param index Profile index.
- * @param value New audio target: `original`, a language code, or `null`.
- */
-function handleProfileAudioUpdate(index: number, value: string | null) {
-  const next = [...trackProfiles.value]
-  if (!next[index]) {
-    next[index] = { audio: null, subtitles: 'disabled' }
-  }
-
-  next[index].audio = value ?? null
-  parameters['videoPlayer.trackProfiles'].value = next
-}
-
-/**
- * Updates the subtitle behavior of one track profile.
- *
- * @param index Profile index.
- * @param value New subtitle mode: `disabled` or `auto`.
- */
-function handleProfileSubtitlesUpdate(index: number, value: 'disabled' | 'auto') {
-  const next = [...trackProfiles.value]
-  if (!next[index]) {
-    next[index] = { audio: null, subtitles: 'disabled' }
-  }
-
-  next[index].subtitles = value
-  parameters['videoPlayer.trackProfiles'].value = next
-}
-
-/**
- * Adds a new audio track profile at the end of the list.
- */
-function handleAddAudioProfile(): void {
-  if (trackProfiles.value.length >= MAX_TRACK_PROFILES) return
-  const next = [...trackProfiles.value]
-  next.push({ audio: 'original', subtitles: 'disabled' })
-  parameters['videoPlayer.trackProfiles'].value = next
-}
-
-/**
- * Removes the audio track profile at the given index. The first profile
- * cannot be removed.
- *
- * @param index Profile index to remove.
- */
-function handleRemoveAudioProfile(index: number): void {
-  if (trackProfiles.value.length <= 1 || index === 0) {
-    return
-  }
-
-  const next = [...trackProfiles.value]
-  next.splice(index, 1)
-  parameters['videoPlayer.trackProfiles'].value = next
-}
-
-/**
  * Updates the draft for the configured subtitle languages.
  *
  * @param value New ordered language code list.
@@ -320,265 +261,213 @@ function handleOpenAdministration(): void {
 
 <template>
   <section ref="parametersRoot" class="parameters" :aria-label="t('settings.ariaLabel')">
-    <ParametersSection :title="t('settings.general')">
-      <div class="parameters__grid">
-        <ProfileCommonPreferences
-          :language="parameters.language.value" :theme="parameters.theme.value"
-          @update:language="parameters.language.value = $event"
-          @update:theme="parameters.theme.value = $event"
-        />
-
-        <ParametersPanel :title="t('settings.thumbnailFormat')">
-          <ParameterSegmented
-            :input-name="thumbnailOrientationInputId"
-            :label="t('settings.thumbnailFormat')"
-            :model-value="parameters.thumbnailOrientation.value"
-            :options="thumbnailOrientationOptions"
-            @update:model-value="handleThumbnailOrientationUpdate"
+    <nav class="parameters__navigation" :aria-label="t('settings.ariaLabel')">
+      <h2 class="parameters__navigation-title">{{ t('navigation.settings') }}</h2>
+      <button
+        v-for="section in sections"
+        :key="section.id"
+        type="button"
+        class="parameters__navigation-button"
+        :aria-controls="`${componentId}-${section.id}`"
+        @click="scrollToSection(section.id)"
+      >
+        {{ section.title }}
+      </button>
+    </nav>
+    <div class="parameters__content">
+      <ParametersSection :id="`${componentId}-display`" tabindex="-1" class="parameters__group--columns" :title="t('settings.general')">
+        <div class="parameters__grid parameters__grid--responsive">
+          <ProfileCommonPreferences
+            :language="parameters.language.value" :theme="parameters.theme.value"
+            @update:language="parameters.language.value = $event"
+            @update:theme="parameters.theme.value = $event"
           />
-        </ParametersPanel>
+
+          <ParametersPanel :title="t('settings.thumbnailFormat')">
+            <ParameterSegmented
+              :input-name="thumbnailOrientationInputId"
+              :label="t('settings.thumbnailFormat')"
+              :model-value="parameters.thumbnailOrientation.value"
+              :options="thumbnailOrientationOptions"
+              @update:model-value="handleThumbnailOrientationUpdate"
+            />
+          </ParametersPanel>
    
-        <ParametersPanel :title="t('settings.thumbnailSize')">
-          <ParameterSlider
-            :label="t('settings.thumbnailSize')"
-            :model-value="parameters.thumbnailSizeMultiplier.value"
-            :min="0.5"
-            :max="1.5"
-            :step="0.10"
-            :value-suffix="'×'"
-            @update:model-value="handleThumbnailSizeMultiplierUpdate"
-          />
-        </ParametersPanel>
+          <ParametersPanel :title="t('settings.thumbnailSize')">
+            <ParameterSlider
+              :label="t('settings.thumbnailSize')"
+              :model-value="parameters.thumbnailSizeMultiplier.value"
+              :min="0.5"
+              :max="1.5"
+              :step="0.10"
+              :value-suffix="'×'"
+              @update:model-value="handleThumbnailSizeMultiplierUpdate"
+            />
+          </ParametersPanel>
 
-        <ParametersPanel :title="t('settings.imageDisplay')">
-          <ParameterSegmented
-            :input-name="thumbnailImageFitInputId"
-            :label="t('settings.imageDisplay')"
-            :model-value="parameters.thumbnailImageFit.value"
-            :options="thumbnailImageFitOptions"
-            @update:model-value="handleThumbnailImageFitUpdate"
-          />
-        </ParametersPanel>
+          <ParametersPanel :title="t('settings.imageDisplay')">
+            <ParameterSegmented
+              :input-name="thumbnailImageFitInputId"
+              :label="t('settings.imageDisplay')"
+              :model-value="parameters.thumbnailImageFit.value"
+              :options="thumbnailImageFitOptions"
+              @update:model-value="handleThumbnailImageFitUpdate"
+            />
+          </ParametersPanel>
 
-        <ParametersPanel :title="t('settings.cardLayout')">
-          <ParameterSegmented
-            :input-name="collectionModeInputName"
-            :label="t('settings.cardLayout')"
-            :model-value="searchCollectionMode"
-            :options="searchCollectionModeOptions"
-            @update:model-value="handleCollectionModeUpdate"
-          />
-        </ParametersPanel>
-      </div>
-    </ParametersSection>
+          <ParametersPanel :title="t('settings.cardLayout')">
+            <ParameterSegmented
+              :input-name="collectionModeInputName"
+              :label="t('settings.cardLayout')"
+              :model-value="searchCollectionMode"
+              :options="searchCollectionModeOptions"
+              @update:model-value="handleCollectionModeUpdate"
+            />
+          </ParametersPanel>
+          <ParametersPanel :title="t('settings.editingButtons')">
+            <ParameterSwitch
+              :input-id="showSectionEditingButtonsInputId"
+              :leading-label="t('settings.hidden')"
+              :trailing-label="t('settings.visible')"
+              :checked="homePreferences.showSectionEditingButtons.value"
+              @update:checked="handleShowSectionEditingButtonsUpdate"
+            />
+          </ParametersPanel>
+        </div>
+      </ParametersSection>
 
-    <ParametersSection :title="t('settings.home')">
-      <div class="parameters__grid">
-        <ParametersPanel :title="t('settings.editingButtons')">
-          <ParameterSwitch
-            :input-id="showSectionEditingButtonsInputId"
-            :leading-label="t('settings.hidden')"
-            :trailing-label="t('settings.visible')"
-            :checked="homePreferences.showSectionEditingButtons.value"
-            @update:checked="handleShowSectionEditingButtonsUpdate"
-          />
-        </ParametersPanel>
-      </div>
-    </ParametersSection>
+      <ParametersSection :id="`${componentId}-background`" tabindex="-1" class="parameters__group--bottom-spacing parameters__group--columns" :title="t('settings.background')">
+        <div class="parameters__grid parameters__grid--responsive">
+           <ParametersPanel :title="t('settings.backgroundImage')">
+             <ParameterSwitch
+               :input-id="useCatalogBannersAsBackgroundInputId"
+               :leading-label="t('settings.inactive')"
+               :trailing-label="t('settings.active')"
+               :checked="parameters.useCatalogBannersAsBackground.value"
+               @update:checked="handleUseCatalogBannersAsBackgroundUpdate"
+             />
+           </ParametersPanel>
 
-    <ParametersSection class="parameters__group--bottom-spacing" :title="t('settings.background')">
-      <div class="parameters__grid">
-         <ParametersPanel :title="t('settings.backgroundImage')">
-           <ParameterSwitch
-             :input-id="useCatalogBannersAsBackgroundInputId"
-             :leading-label="t('settings.inactive')"
-             :trailing-label="t('settings.active')"
-             :checked="parameters.useCatalogBannersAsBackground.value"
-             @update:checked="handleUseCatalogBannersAsBackgroundUpdate"
-           />
-         </ParametersPanel>
+           <ParametersPanel :title="t('settings.backgroundAnimation')" :disabled="!parameters.useCatalogBannersAsBackground.value">
+             <ParameterSegmented
+               :input-name="backgroundAnimationInputId"
+               :label="t('settings.backgroundAnimation')"
+               :model-value="parameters.isBackgroundAnimated.value"
+               :options="backgroundAnimationOptions"
+               :disabled="!parameters.useCatalogBannersAsBackground.value"
+               @update:model-value="handleBackgroundAnimationUpdate"
+             />
+           </ParametersPanel>
 
-         <ParametersPanel :title="t('settings.backgroundAnimation')" :disabled="!parameters.useCatalogBannersAsBackground.value">
-           <ParameterSegmented
-             :input-name="backgroundAnimationInputId"
-             :label="t('settings.backgroundAnimation')"
-             :model-value="parameters.isBackgroundAnimated.value"
-             :options="backgroundAnimationOptions"
-             :disabled="!parameters.useCatalogBannersAsBackground.value"
-             @update:model-value="handleBackgroundAnimationUpdate"
-           />
-         </ParametersPanel>
-
-         <ParametersPanel
-           :title="t('settings.imageDisplay')"
-           :disabled="parameters.isBackgroundAnimated.value || !parameters.useCatalogBannersAsBackground.value"
-         >
-           <ParameterSegmented
-             :input-name="backgroundImageFitInputId"
-             :label="t('settings.imageDisplay')"
-             :model-value="parameters.backgroundImageFit.value"
-             :options="backgroundImageFitOptions"
+           <ParametersPanel
+             :title="t('settings.imageDisplay')"
              :disabled="parameters.isBackgroundAnimated.value || !parameters.useCatalogBannersAsBackground.value"
-             @update:model-value="handleBackgroundImageFitUpdate"
-           />
-         </ParametersPanel>
+           >
+             <ParameterSegmented
+               :input-name="backgroundImageFitInputId"
+               :label="t('settings.imageDisplay')"
+               :model-value="parameters.backgroundImageFit.value"
+               :options="backgroundImageFitOptions"
+               :disabled="parameters.isBackgroundAnimated.value || !parameters.useCatalogBannersAsBackground.value"
+               @update:model-value="handleBackgroundImageFitUpdate"
+             />
+           </ParametersPanel>
 
-         <ParametersPanel :title="t('settings.trailerUsage')">
-           <ParameterSwitch
-             :input-id="useTrailerAsBackgroundInputId"
-             :leading-label="t('settings.inactive')"
-             :trailing-label="t('settings.active')"
-             :checked="parameters.useTrailerAsBackground.value"
-             @update:checked="handleUseTrailerAsBackgroundUpdate"
-           />
-         </ParametersPanel>
-       </div>
-     </ParametersSection>
+           <ParametersPanel :title="t('settings.trailerUsage')">
+             <ParameterSwitch
+               :input-id="useTrailerAsBackgroundInputId"
+               :leading-label="t('settings.inactive')"
+               :trailing-label="t('settings.active')"
+               :checked="parameters.useTrailerAsBackground.value"
+               @update:checked="handleUseTrailerAsBackgroundUpdate"
+             />
+           </ParametersPanel>
+         </div>
+       </ParametersSection>
 
-    <ParametersSection v-if="canOpenAdministration" :title="t('settings.administration')">
-      <div class="parameters__grid">
-        <ParametersPanel :title="t('settings.openAdministration')">
-          <button
-            type="button"
-            class="parameters__action-button"
-            @click="handleOpenAdministration"
-          >
-            {{ t('settings.openAdministration') }}
-          </button>
-        </ParametersPanel>
-      </div>
-    </ParametersSection>
-    <ParametersSection class="parameters__group--player-spacing" :title="t('settings.player')">
-      <div class="parameters__grid">
-        <ParametersPanel :title="t('settings.securityMode')">
-          <label class="parameters__select-field" :for="embeddedPlayerModeInputId">
-            <span class="parameters__select-label">{{ t('settings.securityMode') }}</span>
-            <select
-              :id="embeddedPlayerModeInputId"
-              class="parameters__select"
-              :value="parameters.securityMode.value"
-              @change="handleEmbeddedPlayerModeUpdate"
+      <ParametersSection v-if="canOpenAdministration" :id="`${componentId}-administration`" tabindex="-1" :title="t('settings.administration')">
+        <div class="parameters__grid">
+          <ParametersPanel :title="t('settings.openAdministration')">
+            <button
+              type="button"
+              class="parameters__action-button"
+              @click="handleOpenAdministration"
             >
-              <option
-                v-for="mode in ['safe', 'confirmation', 'unsafe']"
-                :key="mode"
-                :value="mode"
-              >
-                {{ t(`settings.${mode}`) }}
-              </option>
-            </select>
-          </label>
-        </ParametersPanel>
-        <ParametersPanel :title="t('settings.cinemaModeByDefault')">
-          <ParameterSwitch
-            :input-id="`${componentId}-cinema-mode-by-default`"
-            :leading-label="t('settings.inactive')"
-            :trailing-label="t('settings.active')"
-            :checked="cinemaModeByDefault"
-            @update:checked="emit('update:cinema-mode-by-default', $event)"
-          />
-        </ParametersPanel>
-
-        <ParametersPanel
-          v-for="chapterType in AUTOSKIP_PARAMETER_TYPES"
-          :key="chapterType"
-          :title="t(`settings.autoskip.${chapterType}`)"
-        >
-          <ParameterSwitch
-            :input-id="`${componentId}-${autoskipInputIdSuffix[chapterType]}`"
-            :leading-label="t('settings.inactive')"
-            :trailing-label="t('settings.active')"
-            :checked="parameters[`videoPlayer.autoskip.${chapterType}`].value"
-            @update:checked="(checked: boolean) => handleAutoskipUpdate(chapterType, checked)"
-          />
-        </ParametersPanel>
-
-        <ParametersPanel>
-          <div class="parameter-track-audio-group">
-            <span class="parameter-track-audio__label">{{ t('settings.playerTracks.audio') }}</span>
-            <div class="parameter-track-lines">
-              <div
-                v-for="(profile, index) in trackProfiles"
-                :key="index"
-                class="parameter-track-line"
-              >
+              {{ t('settings.openAdministration') }}
+            </button>
+          </ParametersPanel>
+        </div>
+      </ParametersSection>
+      <ParametersSection :id="`${componentId}-player`" tabindex="-1" class="parameters__group--player-spacing parameters__group--columns" :title="t('settings.player')">
+        <div class="parameters__grid parameters__grid--responsive">
+          <ParametersPanel :title="t('settings.securityMode')">
+            <label class="parameters__select-field" :for="embeddedPlayerModeInputId">
+              <span class="parameters__select-label">{{ t('settings.securityMode') }}</span>
               <select
-                class="parameter-track-line__select"
-                :value="resolveProfileAudio(index)"
-                @change="(event: Event) => {
-                  handleProfileAudioUpdate(index, (event.target as HTMLSelectElement).value as string | null)
-                }"
+                :id="embeddedPlayerModeInputId"
+                class="parameters__select"
+                :value="parameters.securityMode.value"
+                @change="handleEmbeddedPlayerModeUpdate"
               >
-                <option value="original">{{ t('settings.playerTracks.original') }}</option>
                 <option
-                  v-for="language in audioLanguageOptions"
-                  :key="language.value"
-                  :value="language.value"
+                  v-for="mode in ['safe', 'confirmation', 'unsafe']"
+                  :key="mode"
+                  :value="mode"
                 >
-                  {{ language.label }}
+                  {{ t(`settings.${mode}`) }}
                 </option>
               </select>
+            </label>
+          </ParametersPanel>
+          <ParametersPanel :title="t('settings.cinemaModeByDefault')">
+            <ParameterSwitch
+              :input-id="`${componentId}-cinema-mode-by-default`"
+              :leading-label="t('settings.inactive')"
+              :trailing-label="t('settings.active')"
+              :checked="cinemaModeByDefault"
+              @update:checked="emit('update:cinema-mode-by-default', $event)"
+            />
+          </ParametersPanel>
 
-              <div class="parameter-track-line__subtitles">
-                <span class="parameter-track-line__subtitles-label">{{ t('settings.playerTracks.subtitles') }}</span>
-                <ParameterSwitch
-                  :input-id="`${componentId}-subtitles-${index}`"
-                  :leading-label="t('settings.inactive')"
-                  :trailing-label="t('settings.active')"
-                  :checked="trackProfiles[index]?.subtitles === 'auto'"
-                  @update:checked="(checked: boolean) => handleProfileSubtitlesUpdate(index, checked ? 'auto' : 'disabled')"
-                />
-              </div>
+          <ParametersPanel
+            v-for="chapterType in AUTOSKIP_PARAMETER_TYPES"
+            :key="chapterType"
+            :title="t(`settings.autoskip.${chapterType}`)"
+          >
+            <ParameterSwitch
+              :input-id="`${componentId}-${autoskipInputIdSuffix[chapterType]}`"
+              :leading-label="t('settings.inactive')"
+              :trailing-label="t('settings.active')"
+              :checked="parameters[`videoPlayer.autoskip.${chapterType}`].value"
+              @update:checked="(checked: boolean) => handleAutoskipUpdate(chapterType, checked)"
+            />
+          </ParametersPanel>
 
-              <button
-                type="button"
-                class="parameter-track-line__button parameter-track-line__button--remove"
-                :class="{ 'parameter-track-line__button--hidden': index === 0 }"
-                @click="() => handleRemoveAudioProfile(index)"
-                :aria-label="t('settings.removeAudioProfile')"
-              >
-                −
-              </button>
-              <button
-                type="button"
-                class="parameter-track-line__button parameter-track-line__button--add"
-                :class="{ 'parameter-track-line__button--hidden': index !== trackProfiles.length - 1 }"
-                @click="handleAddAudioProfile"
-                :disabled="trackProfiles.length >= MAX_TRACK_PROFILES"
-                :aria-label="t('settings.addAudioProfile')"
-              >
-                +
-              </button>
-            </div>
-          </div>
-          </div>
-        </ParametersPanel>
+        </div>
+      </ParametersSection>
 
-        <ParametersPanel :title="t('settings.useAudioDescriptionIfAvailable')">
-          <ParameterSwitch
-            :input-id="`${componentId}-allow-audio-description`"
-            :leading-label="t('settings.inactive')"
-            :trailing-label="t('settings.active')"
-            :checked="allowAudioDescription"
-            @update:checked="(checked: boolean) => {
-              parameters['videoPlayer.allowAudioDescription'].value = checked
-            }"
-          />
-        </ParametersPanel>
+      <AudioParameters
+        :id="`${componentId}-audio-languages`"
+        tabindex="-1"
+        :profiles="parameters['videoPlayer.trackProfiles'].value"
+        :allow-audio-description="parameters['videoPlayer.allowAudioDescription'].value"
+        @update:profiles="parameters['videoPlayer.trackProfiles'].value = $event"
+        @update:allow-audio-description="parameters['videoPlayer.allowAudioDescription'].value = $event"
+      />
 
-      </div>
-    </ParametersSection>
-
-    <SubtitleParameters
-      :appearance="subtitleAppearance"
-      :languages="subtitleLanguages"
-      :translation-by-language="subtitleTranslationByLanguage"
-      :allow-browser-translation="parameters['videoPlayer.allowBrowserSubtitleTranslation'].value"
-      @update:appearance="emit('update:subtitle-appearance', $event)"
-      @update:languages="handleSubtitleLanguagesUpdate"
-      @update:translation-by-language="handleSubtitleTranslationByLanguageUpdate"
-      @update:allow-browser-translation="parameters['videoPlayer.allowBrowserSubtitleTranslation'].value = $event"
-    />
+      <SubtitleParameters
+        :id="`${componentId}-subtitles`"
+        tabindex="-1"
+        :appearance="subtitleAppearance"
+        :languages="subtitleLanguages"
+        :translation-by-language="subtitleTranslationByLanguage"
+        :allow-browser-translation="parameters['videoPlayer.allowBrowserSubtitleTranslation'].value"
+        @update:appearance="emit('update:subtitle-appearance', $event)"
+        @update:languages="handleSubtitleLanguagesUpdate"
+        @update:translation-by-language="handleSubtitleTranslationByLanguageUpdate"
+        @update:allow-browser-translation="parameters['videoPlayer.allowBrowserSubtitleTranslation'].value = $event"
+      />
+    </div>
   </section>
 </template>
 
@@ -598,18 +487,91 @@ function handleOpenAdministration(): void {
 }
 
 .parameters {
+  display: grid;
+  grid-template-columns: minmax(100px, 180px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.parameters__navigation {
+  position: sticky;
+  top: 0;
   display: flex;
-  flex-flow: column wrap;
-  align-content: flex-start;
-  height: var(--parameters-layout-height, auto);
+  flex-direction: column;
+  gap: 4px;
+  max-height: calc(100dvh - 200px);
+  overflow-y: auto;
+}
+
+.parameters__navigation-title {
+  position: relative;
+  margin: 2px 0 12px;
+  padding: 8px 0 10px 12px;
+  color: var(--text-primary);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.parameters__navigation-title::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 4px;
+  height: 18px;
+  border-radius: 999px;
+  transform: translateY(-50%);
+  background: var(--bg-accent-marker-primary);
+}
+
+.parameters__navigation-button {
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.parameters__navigation-button:hover:not(:disabled),
+.parameters__navigation-button:focus-visible {
+  color: var(--color-primary);
+}
+
+.parameters__navigation-button:focus-visible,
+.parameters :deep(.parameters__group:focus-visible) {
+  outline: var(--common-focus-ring);
+  outline-offset: -2px;
+}
+
+.parameters__content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   gap: 12px;
 }
 
 .parameters :deep(.parameters__group) {
-  flex: 0 0 auto;
-  width: var(--parameters-column-width, 100%);
   min-width: 0;
-  max-width: 780px;
+  width: 100%;
+}
+
+@media (max-width: 600px) {
+  .parameters {
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .parameters__navigation-button {
+    padding: 8px 4px;
+    font-size: 0.85rem;
+  }
 }
 
 .parameters :deep(.parameters__group--bottom-spacing) {
@@ -624,6 +586,35 @@ function handleOpenAdministration(): void {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
+}
+
+.parameters :deep(.parameters__group--columns) {
+  container: settings-group / inline-size;
+}
+
+.parameters__grid--responsive {
+  gap: 12px 20px;
+}
+
+.parameters__grid--responsive :deep(.profile-preferences) {
+  display: contents;
+}
+
+.parameters__grid--responsive :deep(.profile-preferences__field),
+.parameters__grid--responsive :deep(.parameters__panel) {
+  min-width: 0;
+}
+
+.parameters__grid--responsive :deep(.parameters__panel) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+@container settings-group (min-width: 640px) {
+  .parameters__grid--responsive {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .parameters__select-field {
@@ -656,110 +647,5 @@ function handleOpenAdministration(): void {
 .parameters__select:focus-visible {
   outline: var(--common-focus-ring);
   outline-offset: 2px;
-}
-
-.parameter-track-audio-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  flex: 1 1 100%;
-}
-
-.parameter-track-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.parameter-track-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-left: 20px;
-}
-
-.parameter-track-line__button--hidden {
-  visibility: hidden;
-}
-
-.parameter-track-line__select {
-  flex: 1;
-  min-width: 0;
-  min-height: 40px;
-}
-
-.parameter-track-line__button {
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--border-color-primary);
-  border-radius: 6px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.9rem;
-  line-height: 1;
-}
-
-.parameter-track-line__button:focus-visible {
-  outline: var(--common-focus-ring);
-  outline-offset: 2px;
-}
-
-.parameter-track-line__button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.parameter-track-line__button--remove {
-  color: var(--text-danger);
-  border-color: var(--border-color-danger);
-}
-
-.parameter-track-line__button--add {
-  color: var(--text-primary);
-  border-color: var(--border-color-primary);
-}
-
-.parameter-track-line__subtitles {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.parameter-track-line__subtitles-label {
-  color: var(--text-primary);
-  font-size: 0.92rem;
-  font-weight: 600;
-  white-space: nowrap;
-  line-height: 30px;
-}
-
-.parameter-track-audio__label {
-  display: block;
-  color: var(--text-primary);
-  font-size: 0.92rem;
-  font-weight: 700;
-  margin-bottom: 8px;
-  white-space: nowrap;
-  margin-left: 10px;
-  line-height: 1.2;
-}
-
-@media (max-width: 720px) {
-  .parameter-track-line {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-  }
-
-  .parameter-track-line__button {
-    width: auto;
-    padding: 0 10px;
-  }
 }
 </style>

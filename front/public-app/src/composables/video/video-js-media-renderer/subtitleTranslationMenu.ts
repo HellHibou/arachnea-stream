@@ -69,22 +69,40 @@ const SUBTITLE_MENU_BUTTON_NAMES = [
 ]
 
 /**
- * Adds language flags to the native audio track menu as its items are rebuilt.
+ * Adds settings and language flags to the native audio track menu.
  * @param player Player owning the audio menu.
+ * @param openSettings Opens the shared preferred audio languages dialog.
+ * @returns Label refresher, or null when the native audio menu is unavailable.
  */
-export function installAudioMenuFlags(player: VideoJsPlayer): void {
+export function installAudioMenuFlags(player: VideoJsPlayer, openSettings: () => void): (() => void) | null {
   const controlBar = player.getChild('controlBar')
   const button = (controlBar?.getChild('AudioTrackButton') ??
     controlBar?.getChild('audioTrackButton')) as SubtitleTranslationMenuButton | null
-  if (!button?.createItems) return
+  const MenuItem = resolveMenuItemConstructor()
+  if (!button?.createItems || !MenuItem) return null
   const originalCreateItems = button.createItems
   button.createItems = function createItemsWithFlags() {
     const items = originalCreateItems.call(button)
     for (const item of items) addSubtitleMenuIcon(item, item.track?.language)
-    return items
+    if (items.length <= 1) return items
+    const settingsItem = new MenuItem(player, {
+      label: t('navigation.settings'),
+      selectable: false,
+      multiSelectable: false,
+    })
+    settingsItem.handleClick = () => {
+      button.unpressButton?.()
+      button.focus?.()
+      openSettings()
+    }
+    settingsItem.el?.()?.classList.add('vjs-audio-settings-item')
+    addSubtitleMenuIcon(settingsItem, undefined, 'settings')
+    return [settingsItem, ...items]
   }
-  button.update?.()
+  const refresh = () => { button.update?.() }
+  refresh()
   player.on('dispose', () => { button.createItems = originalCreateItems })
+  return refresh
 }
 
 /**
@@ -164,8 +182,10 @@ export function installSubtitleTranslationMenu(
     if (readDisplayTextTracks(player).length === 0 && translationItems.length === 0) {
       return items
     }
+    const settingsIndex = items.findIndex((item) => item.el?.()?.classList.contains('vjs-texttrack-settings'))
+    const settingsItem = settingsIndex >= 0 ? items.splice(settingsIndex, 1)[0] : undefined
     const offsetItem = createSubtitleOffsetItem(player, MenuItem, offset)
-    items.unshift(offsetItem)
+    items.unshift(...(settingsItem ? [settingsItem, offsetItem] : [offsetItem]))
     // Video.js otherwise closes the menu when focus enters a child input.
     for (const item of items) {
       item.el?.()?.addEventListener('blur', (event) => {

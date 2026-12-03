@@ -8,8 +8,6 @@ const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const draft = usePreferenceDraft()
 const confirmingDiscard = ref(false)
-/** Preferred width measured from the occupied settings columns; null while loading. */
-const dialogWidth = ref<number | null>(null)
 onMounted(() => { void draft.load() })
 
 /** Confirms before discarding a dirty draft. */
@@ -26,10 +24,10 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <v-dialog :model-value="true" :width="dialogWidth ?? 'calc(100vw - 32px)'" scrollable class="parameters-dialog"
+  <v-dialog :model-value="true" width="1160" scrollable class="parameters-dialog" :aria-label="t('navigation.settings')"
     :persistent="draft.dirty.value || draft.saving.value || draft.blocked.value"
     @update:model-value="!$event && requestClose()" @keydown.esc="requestClose">
-    <v-card class="parameters-dialog__surface" :title="t('navigation.settings')" :aria-busy="draft.loading.value || draft.saving.value">
+    <v-card class="parameters-dialog__surface" :aria-busy="draft.loading.value || draft.saving.value">
       <v-card-text>
         <p v-if="draft.loading.value" role="status">{{ t('settings.draft.loading') }}</p>
         <p v-if="draft.errorCode.value" role="alert">{{ t(`profiles.errors.${draft.errorCode.value}`) }}</p>
@@ -42,7 +40,6 @@ async function save(): Promise<void> {
             :home-preferences="draft.homePreferences"
             :cinema-mode-by-default="draft.cinemaModeByDefault.value"
             @update:cinema-mode-by-default="draft.cinemaModeByDefault.value = $event"
-            @update:dialog-width="dialogWidth = $event"
           />
         </fieldset>
         <div v-if="confirmingDiscard" role="alertdialog" :aria-label="t('settings.draft.discard')" aria-describedby="discard-description">

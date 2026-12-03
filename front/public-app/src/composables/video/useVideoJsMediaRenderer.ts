@@ -99,6 +99,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
   const storage = useStorage()
   const trackParameters = storage.getParameters()
   const subtitleSettingsOpen = shallowRef(false)
+  const audioSettingsOpen = shallowRef(false)
   const subtitleAppearance = shallowRef<VideoJsTextTrackSettings | null>(props.initialPlayerState?.textTrackSettings ?? null)
 
   /** Applies a complete appearance value and persists it through the existing player state event. @param value Subtitle appearance, or null for defaults. */
@@ -152,6 +153,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
   })
   const playerStatus = createPlayerStatus()
   let refreshSubtitleTranslationMenu: (() => void) | null = null
+  let refreshAudioMenu: (() => void) | null = null
   let refreshDownloadMenuLabel: (() => void) | undefined
   let refreshOverflowMenuLabel: (() => void) | null = null
   let refreshServerMenu: (() => void) | null = null
@@ -171,7 +173,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       t('player.controls.mute'), t('player.controls.unmute'),
       t('player.controls.play'), t('player.controls.pause'),
       t('player.downloadMenu.label'), t('player.serverMenu.label'), t('player.serverMenu.name'),
-      t('player.overflowMenu.label'),
+      t('player.overflowMenu.label'), t('navigation.settings'),
     ],
     ([
       off, settings, , , playbackRateLabel,
@@ -194,6 +196,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
         'Pause': pause,
       })
       refreshSubtitleTranslationMenu?.()
+      refreshAudioMenu?.()
       refreshDownloadMenuLabel?.()
       refreshOverflowMenuLabel?.()
       refreshServerMenu?.()
@@ -390,6 +393,8 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
   /** Saves state, invalidates pending transitions and disposes the current player. */
   function destroyCurrentPlayer() {
     subtitleSettingsOpen.value = false
+    audioSettingsOpen.value = false
+    refreshAudioMenu = null
     const player = activePlayer.value
     if (player) emitCurrentPlayerState(player)
     variantMenus?.dispose()
@@ -506,13 +511,17 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       storyboard.attach(player)
 
       if (props.controls) {
-        installAudioMenuFlags(player)
+        refreshAudioMenu = installAudioMenuFlags(player, () => {
+          subtitleSettingsOpen.value = false
+          audioSettingsOpen.value = true
+        })
         void subtitleTranslation.ensureCatalog()
         const subtitleTranslationMenu = installSubtitleTranslationMenu(
           player,
           subtitleTranslation,
           () => {
             subtitleAppearance.value = captureVariantState(player).textTrackSettings
+            audioSettingsOpen.value = false
             subtitleSettingsOpen.value = true
           },
         )
@@ -936,6 +945,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
   }
 
   return {
+    audioSettingsOpen,
     subtitleSettingsOpen,
     subtitleAppearance,
     updateSubtitleAppearance,

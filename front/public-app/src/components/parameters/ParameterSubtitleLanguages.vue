@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { usePriorityReorder } from '@/composables/usePriorityReorder'
 import { LANGUAGES, formatLanguageLabel } from '@/services/languages'
 import { ensureTranslationCatalog, serviceSupportsSubtitleTarget, toTranslationCode, translationCatalog } from '@/services/translationCatalog'
 import { useI18n } from '@/i18n'
@@ -138,35 +139,49 @@ function handleAddLanguage(): void {
   emit('update:modelValue', languages.value)
 }
 
-/**
- * Moves a language within the subtitle selection priority.
- * @param index Row to move.
- * @param direction Adjacent row offset.
- */
-function moveLanguage(index: number, direction: -1 | 1): void {
-  const target = index + direction
-  if (target < 0 || target >= languages.value.length) return
+/** Shared pointer and keyboard ordering for subtitle language rows. */
+const languageRows = useTemplateRef<HTMLElement>('languageRows')
+const languageReorder = usePriorityReorder(languageRows, () => languages.value.length, (from, to) => {
   const next = [...languages.value]
-  const currentLanguage = next[index]
-  const targetLanguage = next[target]
-  if (currentLanguage === undefined || targetLanguage === undefined) return
-  next[index] = targetLanguage
-  next[target] = currentLanguage
+  const [language] = next.splice(from, 1)
+  if (language === undefined) return
+  next.splice(to, 0, language)
   languages.value = next
   emit('update:modelValue', next)
-}
+})
 </script>
 
 <template>
   <div class="parameter-subtitle-languages">
     <span class="parameter-subtitle-languages__label">{{ label }}</span>
 
-    <div class="parameter-subtitle-languages__lines">
+    <div ref="languageRows" class="parameter-subtitle-languages__lines">
       <div
         v-for="(code, index) in languages"
         :key="index"
         class="parameter-subtitle-languages__line"
+        :data-priority-index="index"
+        :class="{
+          'parameter-subtitle-languages__line--dragging': languageReorder.sourceIndex.value === index,
+          'parameter-subtitle-languages__line--drop-target': languageReorder.sourceIndex.value !== index && languageReorder.targetIndex.value === index,
+        }"
       >
+        <button
+          type="button"
+          class="parameter-subtitle-languages__button parameter-subtitle-languages__drag-handle"
+          data-priority-handle
+          :disabled="languages.length < 2"
+          :aria-label="t('settings.reorderPriority', { index: index + 1 })"
+          :title="t('settings.reorderPriority', { index: index + 1 })"
+          @pointerdown="languageReorder.startDrag($event, index)"
+          @pointermove="languageReorder.updateDrag"
+          @pointerup="languageReorder.finishDrag"
+          @pointercancel="languageReorder.cancelDrag"
+          @lostpointercapture="languageReorder.cancelDrag"
+          @keydown="languageReorder.handleKeydown($event, index)"
+        >
+          <span aria-hidden="true">⠿</span>
+        </button>
         <select
           class="parameter-subtitle-languages__select"
           :value="code"
@@ -202,25 +217,6 @@ function moveLanguage(index: number, direction: -1 | 1): void {
 
         <button
           type="button"
-          class="parameter-subtitle-languages__button"
-          :disabled="index === 0"
-          :aria-label="t('settings.subtitleLanguages.moveLanguageUp', { code })"
-          @click="moveLanguage(index, -1)"
-        >
-          ▲
-        </button>
-        <button
-          type="button"
-          class="parameter-subtitle-languages__button"
-          :disabled="index === languages.length - 1"
-          :aria-label="t('settings.subtitleLanguages.moveLanguageDown', { code })"
-          @click="moveLanguage(index, 1)"
-        >
-          ▼
-        </button>
-
-        <button
-          type="button"
           class="parameter-subtitle-languages__button parameter-subtitle-languages__button--remove"
           :class="{ 'parameter-subtitle-languages__button--hidden': index === 0 }"
           @click="handleRemoveLanguage(index)"
@@ -245,6 +241,7 @@ function moveLanguage(index: number, direction: -1 | 1): void {
 
 <style scoped>
 .parameter-subtitle-languages {
+  container: subtitle-languages / inline-size;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -266,23 +263,31 @@ function moveLanguage(index: number, direction: -1 | 1): void {
 .parameter-subtitle-languages__lines {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  border: 1px solid var(--border-color-primary);
+  border-radius: var(--radius);
 }
 
 .parameter-subtitle-languages__line {
-  display: flex;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 38px 38px;
   align-items: center;
-  gap: 10px;
-  margin-left: 20px;
+  gap: 0;
+  padding: 0 8px 0 0;
+}
+
+.parameter-subtitle-languages__line + .parameter-subtitle-languages__line {
+  border-top: 1px solid var(--border-color-primary);
 }
 
 .parameter-subtitle-languages__select {
-  flex: 1;
+  width: 100%;
   min-width: 0;
+  max-width: 360px;
   min-height: 40px;
 }
 
 .parameter-subtitle-languages__button {
+  flex-shrink: 0;
   width: 28px;
   height: 28px;
   border: 1px solid var(--border-color-primary);
@@ -297,6 +302,26 @@ function moveLanguage(index: number, direction: -1 | 1): void {
   line-height: 1;
 }
 
+.parameter-subtitle-languages__drag-handle {
+  border: 0;
+  align-self: stretch;
+  height: auto;
+  min-height: 40px;
+  flex-shrink: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.parameter-subtitle-languages__line--dragging {
+  opacity: 0.5;
+}
+
+.parameter-subtitle-languages__line--drop-target {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .parameter-subtitle-languages__button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -308,11 +333,15 @@ function moveLanguage(index: number, direction: -1 | 1): void {
 }
 
 .parameter-subtitle-languages__button--remove {
+  justify-self: end;
+  grid-column: 4;
   color: var(--text-danger);
   border-color: var(--border-color-danger);
 }
 
 .parameter-subtitle-languages__button--add {
+  justify-self: end;
+  grid-column: 5;
   color: var(--text-primary);
   border-color: var(--border-color-primary);
 }
@@ -322,7 +351,11 @@ function moveLanguage(index: number, direction: -1 | 1): void {
 }
 
 .parameter-subtitle-languages__translation {
+  margin-left: 10px;
+  grid-column: 3;
   display: inline-flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 6px;
   min-height: 40px;
@@ -333,6 +366,7 @@ function moveLanguage(index: number, direction: -1 | 1): void {
 }
 
 .parameter-subtitle-languages__translation-input {
+  flex-shrink: 0;
   width: 16px;
   height: 16px;
   margin: 0;
@@ -344,26 +378,41 @@ function moveLanguage(index: number, direction: -1 | 1): void {
   cursor: not-allowed;
 }
 
-.parameter-subtitle-languages__translation-label {
-  max-width: 124px;
-}
-
 .parameter-subtitle-languages__translation:has(.parameter-subtitle-languages__translation-input:focus-visible) {
   outline: var(--common-focus-ring);
   outline-offset: 2px;
   border-radius: 4px;
 }
 
-@media (max-width: 720px) {
+@container subtitle-languages (max-width: 620px) {
   .parameter-subtitle-languages__line {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
+    grid-template-columns: 28px minmax(0, 1fr) 38px 38px;
+    row-gap: 6px;
   }
 
-  .parameter-subtitle-languages__button {
-    width: auto;
-    padding: 0 10px;
+  .parameter-subtitle-languages__drag-handle {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .parameter-subtitle-languages__select {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .parameter-subtitle-languages__translation {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .parameter-subtitle-languages__button--remove {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+
+  .parameter-subtitle-languages__button--add {
+    grid-column: 4;
+    grid-row: 1 / span 2;
   }
 }
 </style>

@@ -73,6 +73,9 @@ function updateTheme(value: string): void {
 }
 
 .profile-preferences__select {
+  width: 100%;
+  min-width: 0;
+  max-width: 360px;
   min-height: 40px;
   padding: 8px 14px;
   border: 1px solid var(--border-color-primary);
