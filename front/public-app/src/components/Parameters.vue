@@ -2,7 +2,7 @@
 import { computed, useId, useTemplateRef } from 'vue'
 import { useParametersLayout } from '@/composables/useParametersLayout'
 
-import type { MediaCardCollectionMode } from '@/types/media'
+import type { VideoJsTextTrackSettings, MediaCardCollectionMode } from '@/types/media'
 import {
   LANGUAGES,
   formatLanguageLabel,
@@ -18,20 +18,23 @@ import { MAX_TRACK_PROFILES } from '@/services/storage/sanitizers'
 
 import ParameterSegmented from './parameters/ParameterSegmented.vue'
 import ParameterSlider from './parameters/ParameterSlider.vue'
-import ParameterSubtitleLanguages from './parameters/ParameterSubtitleLanguages.vue'
+import SubtitleParameters from './parameters/SubtitleParameters.vue'
 import ParameterSwitch from './parameters/ParameterSwitch.vue'
 import ProfileCommonPreferences from './profiles/ProfileCommonPreferences.vue'
 import ParametersPanel from './parameters/ParametersPanel.vue'
 import ParametersSection from './parameters/ParametersSection.vue'
 
 /** Detached refs supplied by the settings editor; controls never access shared storage. */
-const { parameters, homePreferences, cinemaModeByDefault } = defineProps<{
+const { parameters, homePreferences, cinemaModeByDefault, subtitleAppearance } = defineProps<{
   parameters: StorageParameters
+  /** Detached visual subtitle preferences. */
+  subtitleAppearance: VideoJsTextTrackSettings | null
   homePreferences: Pick<HomePreferences, 'showSectionEditingButtons'>
   /** Device-only cinema default edited by the parent draft. */
   cinemaModeByDefault: boolean
 }>()
 const emit = defineEmits<{
+  'update:subtitle-appearance': [value: VideoJsTextTrackSettings | null]
   /** Updates the detached device-only preference without writing to storage. */
   'update:cinema-mode-by-default': [enabled: boolean]
   /** Reports the occupied columns' width, including dialog padding. */
@@ -563,18 +566,19 @@ function handleOpenAdministration(): void {
           />
         </ParametersPanel>
 
-        <ParametersPanel>
-          <ParameterSubtitleLanguages
-            :model-value="subtitleLanguages"
-            :translation-by-language="subtitleTranslationByLanguage"
-            :label="t('settings.subtitleLanguagesTitle')"
-            @update:model-value="handleSubtitleLanguagesUpdate"
-            @update:translation-by-language="handleSubtitleTranslationByLanguageUpdate"
-          />
-        </ParametersPanel>
       </div>
     </ParametersSection>
 
+    <SubtitleParameters
+      :appearance="subtitleAppearance"
+      :languages="subtitleLanguages"
+      :translation-by-language="subtitleTranslationByLanguage"
+      :allow-browser-translation="parameters['videoPlayer.allowBrowserSubtitleTranslation'].value"
+      @update:appearance="emit('update:subtitle-appearance', $event)"
+      @update:languages="handleSubtitleLanguagesUpdate"
+      @update:translation-by-language="handleSubtitleTranslationByLanguageUpdate"
+      @update:allow-browser-translation="parameters['videoPlayer.allowBrowserSubtitleTranslation'].value = $event"
+    />
   </section>
 </template>
 

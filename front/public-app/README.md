@@ -813,6 +813,31 @@ Delivered: no active IndexedDB or legacy personal `localStorage` access. Paramet
 
 Manual tracks and subtitle appearance are restored from confirmed streaming settings and saved through revision-checked `save_preferences`. Quality, episode autoplay and chapter autoskip stay on the device and are never sent in preference documents or overwritten by a profile snapshot. Player changes are serialized; installing a snapshot performs no write. After a lost reply, the client checks confirmed streaming preferences before continuing. Conflicts block player writes until server settings are applied again (reload/selection/refresh), without automatic overwrite. Saving changed track rules also clears persisted manual track choices. Profile-switch flushing is bounded to five seconds; stale callbacks are rejected. No offline storage is introduced; forced closure may lose unconfirmed requests.
 
+The **Subtitles** section uses the same controlled Vue `SubtitleParameters` component
+in Settings and in the player subtitle menu's settings dialog. It contains font
+family and size, text/background/window colors and opacity, edge style, an
+appearance-only reset, the browser translation permission and ordered subtitle
+languages with per-language translation permissions. Appearance controls use two
+columns when the section content is at least 560px wide and one column below
+that width, in both Settings and the player dialog. Text, background and window
+color dropdowns show color swatches next to their option labels and selected
+values. Edge-style labels preview the corresponding Video.js text shadow in
+both the dropdown and selected value. These language controls are
+no longer duplicated in the Player section. Labels follow the interface language.
+Settings edits remain detached until Save and are discarded on Cancel, including
+appearance edits. In the player dialog, changes apply immediately and the Close
+button retains them. The dialog attaches to the stable player host so it remains
+inside fullscreen, while its keyboard events do not trigger player shortcuts.
+Appearance and language preferences keep their existing revision-checked profile
+storage; browser translation permission remains device-local. Language changes
+also clear manual track choices, as they do when saved from Settings.
+
+Subtitle appearance is applied as soon as the Video.js instance is created and
+before each source starts loading, including asynchronous storyboard resolution.
+Loading events and early disposal therefore capture the restored appearance.
+Metadata readiness restores playback and track selection without overwriting
+appearance changes made while the source was loading.
+
 Validation: public type-check, build, CSS lint and targeted checks of real modules with simulated transport. Graphical flows in fresh/previously used browsers, a real provider and Tauri windows/vaults remain to be qualified (see the step 9 record).
 
 ## Delivery checks (step 9)
@@ -823,3 +848,29 @@ storage/player checks were rerun successfully. These checks do not qualify nativ
 window/vault lifecycle, graphical Save/Cancel and fault-recovery flows, or real
 provider playback across devices. See the [profile transaction analysis](../../docs/dev-tracking/analyse-tables-operations-profils.md#validation-à-prévoir) for the current validation scenarios.
 For coherent backups/restores, use the [backend operations procedure](../../server/crates/arachnea-stream/README.md#profile-backup-and-restore).
+
+## Native page translation of subtitles
+
+The integrated Video.js player allows its HTML subtitle/caption display and
+controls to be processed by the browser's page translator. Arachnea removes
+Video.js's player-wide translation exclusion and its internal `arachnea` DOM
+language. Controls, settings and plugins inherit translation eligibility without
+additional exclusions. The Subtitles setting **Allow browser subtitle translation** controls only the HTML cue display (`translate="yes"` / `"no"`).
+It defaults to enabled, is stored in localStorage as
+`arachnea.videoPlayer.allowBrowserSubtitleTranslation`, and uses the existing
+Save/Cancel device-preference draft in Settings (immediate in the player dialog). It is not sent to profile documents or
+reset on profile switches. Saving applies it to active players without changing
+the selected track or restarting playback. No component observer is needed.
+Text tracks use the HTML display; cue languages and original cue data
+remain owned by Video.js. Browser-translated text is never copied into subtitle
+files, downloads or track preferences.
+
+Select a subtitle track, then use the browser's page translation command. If the
+page language differs from the subtitle language, select the subtitle's source
+language in the browser's translation panel when available. Translation timing
+and treatment of changing cues remain browser-dependent. Native video PiP,
+subtitles burned into the video and third-party embedded players do not expose
+ordinary subtitle DOM to this integration. No translation API or backend request
+is added; the existing application subtitle-translation feature stays available.
+Disabling the permission does not automatically restore text already changed by
+the browser; use its Show original command to restore that text.

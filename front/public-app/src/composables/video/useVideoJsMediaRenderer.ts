@@ -12,6 +12,7 @@ import { formatLanguageLabel, isKnownLanguageCode } from '@/services/languages'
 import type { ResolvedVideoMediaSource } from '@/services/players'
 import { useStorage } from '@/services/storage'
 import { t } from '@/i18n'
+import type { VideoJsTextTrackSettings } from '@/types/media'
 import { markImageUrlFailed } from '@/composables/media/useFailedImageUrls'
 import {
   PLAYBACK_RATES,
@@ -40,9 +41,10 @@ import {
   getPlaybackEventSourceUrl,
   resetManualTrackPreferences,
   restorePersistedTrackPreferences,
+  restoreTextTrackSettings,
 } from './video-js-media-renderer/state'
 import type { UseVideoJsMediaRendererOptions, VideoJsPlayer } from './video-js-media-renderer/types'
-import { syncSubtitleTrackActiveState } from './video-js-media-renderer/subtitles'
+import { installSubtitlePageTranslation, syncSubtitleTrackActiveState } from './video-js-media-renderer/subtitles'
 import { syncVideoElementAttributes, installPosterImageErrorHandler } from './video-js-media-renderer/playerAttributes'
 import { syncEpisodeAutoplayControl } from './video-js-media-renderer/autoplayMenu'
 import { createQualityController } from './video-js-media-renderer/qualityController'
@@ -96,6 +98,32 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
   const ui = createPlayerUiState(options)
   const storage = useStorage()
   const trackParameters = storage.getParameters()
+  const subtitleSettingsOpen = shallowRef(false)
+  const subtitleAppearance = shallowRef<VideoJsTextTrackSettings | null>(props.initialPlayerState?.textTrackSettings ?? null)
+
+  /** Applies a complete appearance value and persists it through the existing player state event. @param value Subtitle appearance, or null for defaults. */
+  function updateSubtitleAppearance(value: VideoJsTextTrackSettings | null): void {
+    const player = activePlayer.value
+    if (!player) return
+    subtitleAppearance.value = value
+    player.textTrackSettings?.setDefaults?.()
+    restoreTextTrackSettings(player, value ?? {})
+    emitCurrentPlayerState(player)
+  }
+
+  watch(() => storage.getVideoPlayerPreferences().textTrackSettings, (value, previous) => {
+    if (!props.initialPlayerState || JSON.stringify(value) === JSON.stringify(previous)) return
+    subtitleAppearance.value = value
+    const player = activePlayer.value
+    if (player) {
+      player.textTrackSettings?.setDefaults?.()
+      restoreTextTrackSettings(player, value ?? {})
+    }
+  }, { deep: true })
+
+  watch(trackParameters['videoPlayer.allowBrowserSubtitleTranslation'], (allowed) => {
+    if (activePlayer.value) installSubtitlePageTranslation(activePlayer.value, allowed)
+  })
 
   /** Builds the track selection configuration from current storage parameters. */
   function buildTrackSelectionConfig(): VideoJsTrackSelectionConfig {
@@ -361,6 +389,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
 
   /** Saves state, invalidates pending transitions and disposes the current player. */
   function destroyCurrentPlayer() {
+    subtitleSettingsOpen.value = false
     const player = activePlayer.value
     if (player) emitCurrentPlayerState(player)
     variantMenus?.dispose()
@@ -404,14 +433,17 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       enableDocumentPictureInPicture: props.controls ?? false,
       liveui: true,
       playbackRates: PLAYBACK_RATES,
-      // Required by the DASH source handler so dash.js owns text track rendering.
+      // HTML cues remain reachable by page translators, including external tracks.
       html5: {
         nativeCaptions: false,
+        nativeTextTracks: false,
       },
       notSupportedMessage: t('errors.videoNotSupported'),
     }) as VideoJsPlayer
 
     activePlayer.value = player
+    restoreTextTrackSettings(player, props.initialPlayerState?.textTrackSettings ?? null)
+    installSubtitlePageTranslation(player, trackParameters['videoPlayer.allowBrowserSubtitleTranslation'].value)
     installStableFullscreenBridge(player, () => hostElement.value)
     installPictureInPictureStyles(player, () => hostElement.value)
 
@@ -479,6 +511,10 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
         const subtitleTranslationMenu = installSubtitleTranslationMenu(
           player,
           subtitleTranslation,
+          () => {
+            subtitleAppearance.value = captureVariantState(player).textTrackSettings
+            subtitleSettingsOpen.value = true
+          },
         )
         if (subtitleTranslationMenu) {
           refreshSubtitleTranslationMenu = subtitleTranslationMenu.refresh
@@ -900,6 +936,9 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
   }
 
   return {
+    subtitleSettingsOpen,
+    subtitleAppearance,
+    updateSubtitleAppearance,
     setPlaybackPaused,
     captureSelectionPlayback,
     isPosterOverlayVisible: ui.isPosterOverlayVisible,

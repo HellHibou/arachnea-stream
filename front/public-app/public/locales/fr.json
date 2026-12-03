@@ -241,6 +241,47 @@
     "theme": "Theme",
     "colorTheme": "Theme couleur",
     "player": "Lecteur",
+    "subtitleAppearance": {
+      "title": "Sous-titres",
+      "fontFamily": "Police",
+      "fontPercent": "Taille du texte",
+      "color": "Couleur du texte",
+      "textOpacity": "Opacité du texte",
+      "backgroundColor": "Couleur du fond",
+      "backgroundOpacity": "Opacité du fond",
+      "windowColor": "Couleur de la fenêtre",
+      "windowOpacity": "Opacité de la fenêtre",
+      "edgeStyle": "Contour du texte",
+      "reset": "Réinitialiser l’apparence",
+      "close": "Fermer",
+      "fonts": {
+        "proportionalSansSerif": "Sans empattement proportionnelle",
+        "monospaceSansSerif": "Sans empattement à chasse fixe",
+        "proportionalSerif": "Avec empattement proportionnelle",
+        "monospaceSerif": "Avec empattement à chasse fixe",
+        "casual": "Décontractée",
+        "script": "Manuscrite",
+        "small-caps": "Petites capitales"
+      },
+      "colors": {
+        "white": "Blanc",
+        "black": "Noir",
+        "red": "Rouge",
+        "green": "Vert",
+        "blue": "Bleu",
+        "yellow": "Jaune",
+        "magenta": "Magenta",
+        "cyan": "Cyan"
+      },
+      "edges": {
+        "none": "Aucun",
+        "raised": "Relief",
+        "depressed": "Creux",
+        "uniform": "Contour",
+        "dropshadow": "Ombre portée"
+      }
+    },
+    "browserSubtitleTranslation": "Autoriser la traduction des sous-titres par le navigateur",
     "cinemaModeByDefault": "Lecteur étendue par défaut (cet appareil)",
     "useAudioDescriptionIfAvailable": "Utiliser l'audio description si disponible",
     "subtitleLanguagesTitle": "Langues de sous-titres",

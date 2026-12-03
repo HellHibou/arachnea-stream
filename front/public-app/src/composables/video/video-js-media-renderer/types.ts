@@ -417,6 +417,8 @@ export type VideoJsTextTrackListHandle = {
  * Handle to Video.js text track settings.
  */
 export type VideoJsTextTrackSettingsHandle = {
+  /** Resets controls to the Video.js appearance defaults. */
+  setDefaults?: () => void
   /**
    * Gets the current settings values.
    * @returns Record mapping setting names to values.

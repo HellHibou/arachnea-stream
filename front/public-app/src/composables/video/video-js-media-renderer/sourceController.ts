@@ -20,6 +20,7 @@ import {
   markAppliedTextTrack,
   prepareTrackPreferenceRestore,
   restorePersistedTrackPreferences,
+  restoreTextTrackSettings,
 } from './state'
 import { applyTextTrackSelection } from './trackPreferences'
 import type { VideoJsTrackSelectionConfig } from './trackPreferences'
@@ -206,6 +207,7 @@ export function createSourceController(options: SourceControllerOptions) {
    * @param transition Captured state, optional position and playback intent.
    */
   async function applySource(player: VideoJsPlayer, source: ResolvedVideoMediaSource, transition: SourceTransition) {
+    restoreTextTrackSettings(player, transition.playerState?.textTrackSettings ?? null)
     if (getTrackSelectionConfig?.()) prepareTrackPreferenceRestore(player, transition.playerState)
     reset()
     const operationId = loadId

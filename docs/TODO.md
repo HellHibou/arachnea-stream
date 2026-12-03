@@ -4,7 +4,6 @@ Ce fichier suit les tâches DNS, HTTP et proxy prévues qui restent pertinentes 
 
 ## Streaming
 
-- Terminer la qualification de la migration JavaScript synchrone : Boa remplacé par `quickjs-jit` avec JIT, helpers crypto Byse conservés, délais/promesses/limites implémentés. Vérifier les livraisons Linux/Windows/macOS Intel et la résolution Byse réelle, puis mesurer les difficultés élevées et la concurrence serveur. La crypto native via `quickjs-jit-stdlib` reste reportée jusqu’à une intégration compatible JIT/futures sans modification des crates : [suivi de migration](dev-tracking/boa-to-quickjs-jit-migration-analysis.md).
 - Ajouter gestion du volume: Normalisation  + boost du volume
 - Ajouter gestion HDR
 - Ajouter des vues dédiées aux contenus `audio/*` et `images/*` ; leur routage vers `get_entry` reste temporaire : [migration media-type](dev-tracking/media-type-routing-migration-analysis.md).
@@ -12,7 +11,9 @@ Ce fichier suit les tâches DNS, HTTP et proxy prévues qui restent pertinentes 
 - Utiliser obscura pour contourner Cloudflare (navigateur rust avec résolution cloudflare interne).
 
 ## Front
+
 - Ajouter le support de diffusion ChromeCast et AirPlay.
+
 ## Server/DNS
 - Affiner les modes DNSSEC afin que `report_only`, `opportunistic` et `strict` aient des comportements distincts, au lieu d'envoyer tous les modes non `off` dans le même chemin de validation Hickory.
 - Implémenter un transport ODoH effectif derrière la fonctionnalité `odoh`.

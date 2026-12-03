@@ -7,6 +7,25 @@ import type {
 import { SUBTITLES_ACTIVE_CLASS } from '@/composables/video/video-js-media-renderer/constants'
 
 /**
+ * Allows page translation of controls and applies the subtitle translation preference.
+ *
+ * Video.js excludes the whole player and uses an internal dictionary key as its
+ * DOM language. Remove those barriers without rewriting cue text or track languages.
+ * Only the HTML cue display is excluded when subtitle page translation is disabled.
+ *
+ * @param player Player whose generated HTML should be translatable.
+ * @param allowSubtitles Whether subtitle cues may be translated; defaults to true.
+ */
+export function installSubtitlePageTranslation(player: VideoJsPlayer, allowSubtitles = true): void {
+  const element = player.el()
+  if (!element) return
+
+  element.setAttribute('translate', 'yes')
+  if (element.getAttribute('lang') === 'arachnea') element.removeAttribute('lang')
+  element.querySelector('.vjs-text-track-display')?.setAttribute('translate', allowSubtitles ? 'yes' : 'no')
+}
+
+/**
  * Derives a display label from a subtitle file URL when the resolver did not provide one.
  *
  * @param link Subtitle track URL.

@@ -187,6 +187,11 @@ export interface Parameters {
    */
   'videoPlayer.subtitleTranslationByLanguage': Ref<Record<string, boolean>>
   /**
+   * Device-local permission for browser page translation of displayed subtitles.
+   * Defaults to true; changes are committed through the settings draft.
+   */
+  'videoPlayer.allowBrowserSubtitleTranslation': Ref<boolean>
+  /**
    * Configured subtitle languages, highest priority first.
    */
   'videoPlayer.subtitleLanguages': Ref<string[]>

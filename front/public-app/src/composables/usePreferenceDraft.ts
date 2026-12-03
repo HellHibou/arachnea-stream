@@ -8,6 +8,7 @@ import {
   isLocalPlaybackParameter,
   LOCAL_PLAYBACK_PARAMETER_KEYS,
 } from '@/services/storage/localPlaybackPreferences'
+import type { VideoJsTextTrackSettings } from '@/types/media'
 import { useLocalPlayerPreferences } from './useLocalPlayerPreferences'
 
 /** Creates detached server/device drafts and reconciles uncertain server writes. */
@@ -15,6 +16,8 @@ export function usePreferenceDraft() {
   const profiles = injectProfiles()
   const context = requireProfileContext()
   const baseline = shallowRef<ProfileSnapshot | null>(null)
+  const subtitleAppearance = ref<VideoJsTextTrackSettings | null>(null)
+  const appearanceKey = 'arachnea.videoPlayer.preferences.textTrackSettings'
   const parameters = {} as Parameters
   const liveParameters = useStorage().getParameters()
   const localPlayerPreferences = useLocalPlayerPreferences()
@@ -44,6 +47,7 @@ export function usePreferenceDraft() {
       Object.entries(streaming['videoPlayer.subtitleTranslationByLanguage'] as Record<string, boolean>)
         .filter(([key]) => priority.includes(key)),
     )
+    streaming[appearanceKey] = copyPreferences(subtitleAppearance.value)
     streaming['arachnea.home.showSectionEditingButtons'] = homePreferences.showSectionEditingButtons.value
     const trackKeys = ['videoPlayer.trackProfiles', 'videoPlayer.subtitleLanguagePriority', 'videoPlayer.subtitleTranslationByLanguage', 'videoPlayer.allowAudioDescription']
     if (trackKeys.some((key) => JSON.stringify(streaming[key]) !== JSON.stringify(source.streaming!.values[key]))) {
@@ -82,6 +86,7 @@ export function usePreferenceDraft() {
       else draftRefs[key] = ref(liveValue)
     }
     homePreferences.showSectionEditingButtons.value = source.streaming!.values['arachnea.home.showSectionEditingButtons'] as boolean
+    subtitleAppearance.value = copyPreferences((source.streaming!.values[appearanceKey] ?? null) as VideoJsTextTrackSettings | null)
     baseline.value = source
   }
 
@@ -118,6 +123,9 @@ export function usePreferenceDraft() {
           const oldValues = previous[domain]!.values as Record<string, unknown>
           const newValues = edited[domain] as Record<string, unknown>
           if (JSON.stringify(newValues[key]) !== JSON.stringify(oldValues[key])) parameters[key].value = copyPreferences(newValues[key]) as never
+        }
+        if (JSON.stringify(edited.streaming[appearanceKey]) !== JSON.stringify(previous.streaming!.values[appearanceKey])) {
+          subtitleAppearance.value = copyPreferences(edited.streaming[appearanceKey] as VideoJsTextTrackSettings | null)
         }
         const key = 'arachnea.home.showSectionEditingButtons'
         if (edited.streaming[key] !== previous.streaming!.values[key]) homePreferences.showSectionEditingButtons.value = edited.streaming[key] as boolean
@@ -188,5 +196,5 @@ export function usePreferenceDraft() {
   }
   window.addEventListener('beforeunload', protectUnload)
   onScopeDispose(() => { disposed = true; window.removeEventListener('beforeunload', protectUnload) })
-  return { parameters, homePreferences, cinemaModeByDefault, ready, dirty, blocked, loading, saving, errorCode, load, save }
+  return { parameters, subtitleAppearance, homePreferences, cinemaModeByDefault, ready, dirty, blocked, loading, saving, errorCode, load, save }
 }

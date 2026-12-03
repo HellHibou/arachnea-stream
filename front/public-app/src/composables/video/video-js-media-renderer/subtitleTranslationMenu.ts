@@ -95,11 +95,13 @@ export function installAudioMenuFlags(player: VideoJsPlayer): void {
  *
  * @param player Player owning the control bar.
  * @param source Controller exposing manual targets and requests.
+ * @param openSettings Opens the shared Vue subtitle settings dialog.
  * @returns Refresh and cleanup operations, or `null` when no menu exists.
  */
 export function installSubtitleTranslationMenu(
   player: VideoJsPlayer,
   source: SubtitleTranslationMenuSource,
+  openSettings: () => void,
 ): SubtitleTranslationMenuInstallation | null {
   const button = findSubtitleMenuButton(player)
   if (!button) {
@@ -146,6 +148,13 @@ export function installSubtitleTranslationMenu(
         : OffTextTrackMenuItem && item instanceof OffTextTrackMenuItem
           ? 'off'
           : null
+      if (icon === 'settings') {
+        item.handleClick = () => {
+          button.unpressButton?.()
+          button.focus?.()
+          openSettings()
+        }
+      }
       addSubtitleMenuIcon(item, item.track?.language, icon)
     }
     const translationItems = source.getManualTargets().map(createTranslationItem)

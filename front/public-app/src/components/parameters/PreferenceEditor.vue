@@ -37,6 +37,8 @@ async function save(): Promise<void> {
           :disabled="draft.loading.value || draft.saving.value || draft.blocked.value || confirmingDiscard">
           <Parameters
             :parameters="draft.parameters"
+            :subtitle-appearance="draft.subtitleAppearance.value"
+            @update:subtitle-appearance="draft.subtitleAppearance.value = $event"
             :home-preferences="draft.homePreferences"
             :cinema-mode-by-default="draft.cinemaModeByDefault.value"
             @update:cinema-mode-by-default="draft.cinemaModeByDefault.value = $event"

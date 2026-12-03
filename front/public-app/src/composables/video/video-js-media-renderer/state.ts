@@ -432,7 +432,7 @@ function restoreTextTrack(
  * @param player - Video.js player instance.
  * @param settings - Text track settings to restore.
  */
-function restoreTextTrackSettings(
+export function restoreTextTrackSettings(
   player: VideoJsPlayer,
   settings: VideoJsTextTrackSettings | null,
 ) {
@@ -635,7 +635,8 @@ export function restoreTimerDisplayState(player: VideoJsPlayer, showsRemainingTi
 }
 
 /**
- * Applies one persisted player state after a source switch or remount.
+ * Applies playback and track state once a source is ready. Subtitle appearance
+ * is restored separately before loading, so later user edits stay intact.
  *
  * @param player Video.js player currently bound to the renderer.
  * @param state Persisted player state that should be restored.
@@ -664,7 +665,6 @@ export function applyPersistedPlayerState(
 
   restorePersistedTrackPreferences(player, state, trackSelectionConfig)
 
-  restoreTextTrackSettings(player, state.textTrackSettings)
   restoreTimerDisplayState(player, state.showsRemainingTime)
 }
 

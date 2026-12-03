@@ -771,6 +771,13 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Added a shared Vue Subtitles section in Settings and the integrated player's subtitle settings dialog, replacing the native Video.js appearance screen. It combines all existing appearance options and their reset with browser translation permission and ordered subtitle languages, moved out of the Player section. Settings retain Save/Cancel drafts; player edits apply immediately with existing profile/device persistence. The browser permission label no longer includes “(this device)”, and the dialog stays inside the fullscreen player host.
+
+- Added the Player setting “Allow browser subtitle translation (this device)”, enabled by default and saved through the existing device-local Save/Cancel draft. The saved value updates active HTML subtitle displays without restarting playback or changing tracks; Video.js controls remain translatable. No backend preference field was added. The switch is placed directly below the Subtitle languages block.
+
+- Documented the proposed Chrome/Firefox native-translation compatibility work: separate interface, provider-text and subtitle languages, localized DOM exclusions, language provenance, Vue/player lifecycle risks and browser qualification limits. Implementation and translation policies remain pending confirmation.
+- Clarified selection translation versus full-page translation and the optional Chrome `Translator` JavaScript API, including Firefox incompatibility, secure-context requirements and the need for an application fallback.
+
 - The existing storyboard tooltip now supports seekable preview videos after image/VTT fallback, infers omitted dimensions from the media, contains frames without distortion, and resizes with the player. Hover seeks are coalesced and released on source changes/disposal; the storyboard download menu preserves a video-only preview file.
 
 - The player control bar now collapses its secondary group (episode autoplay, chapters, playback speed, audio, subtitles, quality, servers, downloads, cinema and picture-in-picture) into a vertical-dots button as soon as the expanded controls overflow the available width, keeping the fullscreen control visible to the right of that button. The button's popup uses the existing control-bar menu styling and lists only the tools available in the expanded toolbar with their icon and localized label — a single audio track or a hidden quality menu is not offered. Selecting one runs its action or opens its popup menu without showing the matching button in the bar; that popup grows to fit its single-line labels up to the full player width and scrolls horizontally beyond that limit. The decision is recomputed on load and source changes with a 100px safety margin so the first control is never clipped, and a `ResizeObserver` restores the full toolbar as soon as the controls fit again.
@@ -780,6 +787,10 @@ All notable changes to the server workspace are recorded here.
 - The server picker now tracks and displays the last opening result of each server in a new unlabelled first column: empty while the server has never been tried, ✅ (green square with a check) once its media source resolved, and ❌ (red square with a cross) when opening it failed, including an explicitly selected server that cannot fall back, and ⚠️ permanently once a server's resolver confirms an embedded (iframe) source: servers with a resolver stay untested until it answers, so a hoster that resolves to a direct video is not flagged, and each flag carries a localized tooltip. Results stay in memory per server for the whole lifetime of the player list: audio/subtitle filter changes and explicit server switches keep the flags, which are dropped only when the player list itself is replaced (another entry, episode or live item, or deferred players finishing loading). Both the control bar popup and the pre-playback floating picker show the column, and live server pickers follow the same convention. The floating action bar now keeps its cinema layout toggle even when a single server is available; only the "Servers" action is hidden in that case. The floating server/cinema action bar is now shared between the native renderer and the embedded placeholder, so both buttons stay reachable when an embed is blocked by the secure mode, awaits the "Load embedded player" confirmation, or fails with an error message that hides the player.
 
 #### Changed
+
+- Subtitle text/background/window color dropdowns now show color swatches, and edge-style dropdown labels preview each effect, including the selected value, in Settings and the player dialog.
+
+- Subtitle appearance controls now use two columns when their shared section has at least 560px of content width, with a single column on narrower layouts, in both Settings and the player dialog.
 
 - The server picker's compact code for the original version is now localized instead of always reading `VO`: French keeps `VO` (Version originale) while English shows `OV` (Original version), through the new `settings.playerTracks.originalAbbreviation` translation key.
 
@@ -795,6 +806,10 @@ All notable changes to the server workspace are recorded here.
 - All control bar popup menus now share one height budget instead of the previous per-menu limits: a grown menu stops 10px below the top of the player and scrolls beyond that point. The budget is recomputed on player resize and fullscreen changes, so it follows the real player height in every layout. The popup's bottom spacing is fixed in pixels instead of being sized in `em` from each control's font size, so the playback rate menu opens at the same height as the other menus. Both server pickers — the control bar popup and the pre-playback action bar — are capped at 85% of the player width.
 
 #### Fixed
+
+- Restored subtitle appearance immediately when creating the player and before asynchronous source loading, preventing early player events or disposal from saving default appearance over existing preferences. Metadata readiness also preserves appearance edits made during loading.
+- Made integrated-player HTML subtitles eligible for native page translation by removing Video.js's player-wide translation exclusion and internal `arachnea` DOM language, preserving exclusions on other player components and original cue data. Newly added components receive the same policy with instance-scoped cleanup; text tracks explicitly use HTML rendering. Public type-check/build/CSS lint and real Video.js DOM checks with simulated translation mutations pass; live browser translation timing remains to be qualified.
+- Removed the additional `translate="no"` exclusions from Video.js controls and plugin components at the user’s request. They now inherit the player’s translation eligibility; removed the component observer and its disposal callback.
 
 - Catalogue `video/live` content, including Rumble and Twitch live videos, now opens the ordinary video entry view through `get_entry`. The Directs navigation entry keeps `list_lives` and its dedicated `get_live` view; restored live routes remain compatible.
 

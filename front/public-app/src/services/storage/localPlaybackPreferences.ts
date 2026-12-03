@@ -6,6 +6,7 @@ import { sanitizeBoolean, sanitizeQuality } from './sanitizers'
 /** Parameter keys persisted on this device instead of the profile document. */
 export const LOCAL_PLAYBACK_PARAMETER_KEYS = [
   'isEpisodeAutoplayEnabled',
+  'videoPlayer.allowBrowserSubtitleTranslation',
   'videoPlayer.autoskip.previously',
   'videoPlayer.autoskip.intro',
   'videoPlayer.autoskip.coming_next',
@@ -22,7 +23,7 @@ const localParameterKeySet = new Set<string>(LOCAL_PLAYBACK_PARAMETER_KEYS)
  * Indicates whether one parameter is stored on the device instead of the profile.
  *
  * @param key Parameter key to check.
- * @returns True for episode autoplay and chapter autoskip parameters.
+ * @returns True for device-local autoplay, browser subtitle translation and autoskip parameters.
  */
 export function isLocalPlaybackParameter(key: string): boolean {
   return localParameterKeySet.has(key)
