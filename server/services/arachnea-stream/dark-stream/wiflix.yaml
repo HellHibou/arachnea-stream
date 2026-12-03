@@ -144,17 +144,20 @@ shared:
       selector: ".block-ep"
       actions:
         - type: get_text
+    # Series cards carry their version inside `.block-sai` (`Saison 2 French`),
+    # while film cards use `.nbloc1` (`TrueFrench`, `French`, `VOSTFR`).
     - name: lang
       type: string[]
-      select: first
-      selector: ".block-sai"
+      select: all
+      selector: ".block-sai, .nbloc1"
       actions:
         - type: get_text
         - type: regex_find_all
-          pattern: "(French|VF|VOSTFR)"
+          pattern: "(TrueFrench|French|VF|VOSTFR)"
           format: "{1}"
         - type: map
           argument:
+            TrueFrench: fr
             French: fr
             VF: fr
             VOSTFR: original
@@ -233,6 +236,10 @@ shared:
         - type: regex_find_all
           pattern: "langue (\\w+)"
           format: "{1}"
+        - type: map
+          argument:
+            vf: fr
+            vostfr: original
 
   # Episode number and language are encoded in the language block class
   # (`ep1vs`, `ep1vf`); the block markup itself only repeats the episode label.
@@ -266,7 +273,7 @@ shared:
     - type: map
       argument:
         vs: vostfr
-        vf: vf
+        vf: fr
     - type: extract_variables
       pattern: '^([a-z]+)$'
       name: "@wiflix_episode_lang"
@@ -348,9 +355,11 @@ shared:
       actions:
         - type: get_text
     # Series players inherit the language of the episode block that contains
-    # them (`entries_wiflix_episode` stores it as a dynamic variable). Film
-    # pages and flat player lists never set that variable, so the final filter
-    # drops the unresolved placeholder instead of exposing it.
+    # them (`entries_wiflix_episode` stores it as a dynamic variable). The block
+    # value is already normalized for VF (`fr`) and still raw for VOSTFR
+    # (`vostfr`), so both forms are accepted here. The final filter drops the
+    # unresolved placeholder instead of exposing it when a row has no language
+    # block.
     # Version codes are normalized to the shared language catalog: VOSTFR is
     # original audio with French subtitles burned into the video, VF is French
     # audio with no embedded subtitles. Unknown codes are left untouched.
@@ -361,12 +370,13 @@ shared:
           argument: "{@wiflix_episode_lang}"
         - type: replace_variables
         - type: regex_find_all
-          pattern: '^(vostfr|vf)$'
+          pattern: '^(vostfr|vf|fr)$'
           format: "{1}"
         - type: map
           argument:
             vostfr: original
             vf: fr
+            fr: fr
           default: '{}'
     - name: lang/subtitles
       type: string[]
@@ -392,10 +402,81 @@ shared:
       actions: *actions_wiflix_player_link
       sub_queries: *sub_queries_wiflix_player_ajax
 
-  # Film pages expose a single flat player list under `.tabs-sel.linkstab`
-  # instead of per-episode blocks. HD links carry their host name base64-encoded
-  # in `span[data-n]`, while VOSTFR links only carry their visible label, so the
-  # name is read from the anchor markup and decoded when a `data-n` is present.
+  # Film pages expose one flat player list under `.tabs-sel.linkstab` instead of
+  # per-episode blocks. Main anchors carry their host name base64-encoded in
+  # `span[data-n]`; the optional `.vostfr-links` sub-list only carries a visible
+  # `vostfr N` label.
+  #
+  # The page `Version:` row decides whether the main list plays French audio
+  # (`TrueFrench`/`French`/`VF`) or original audio (`VOSTFR`-only pages). It is
+  # normalized once into `@wiflix_film_lang` so every player field can reuse it.
+  actions_film_version: &actions_film_version
+    - type: get_response_body
+    - type: regex_find_all
+      pattern: 'Version\s*:\s*</div>\s*<div class="mov-desc"[^>]*>\s*(?:<[^>]+>\s*)*([^<]+?)\s*<'
+      format: "{1}"
+    - type: regex_find_all
+      pattern: '^VOSTFR$'
+      format: original
+    - type: map
+      argument:
+        ~: fr
+    - type: extract_variables
+      pattern: '^(fr|original)$'
+      name: "@wiflix_film_lang"
+      value: "{1}"
+      on_duplicate: replace
+
+  # Each player field marks main anchors with a `main:` prefix. `.vostfr-links`
+  # anchors have no `data-n`, so the marker pipeline leaves an empty value list;
+  # the trailing `map` turns that empty input back into the VOSTFR language
+  # fields. The final filters drop values left unresolved when no version tag
+  # could be read.
+  actions_film_player_lang: &actions_film_player_lang
+    - type: get_html
+    - type: regex_find_all
+      pattern: 'data-n="'
+      format: "main:{@wiflix_film_lang}"
+    - type: replace_variables
+    - type: map
+      argument:
+        main:fr: fr
+        main:original: original
+        ~: original
+    - type: regex_find_all
+      pattern: '^(?:fr|original)$'
+      format: "{0}"
+
+  actions_film_player_subtitles: &actions_film_player_subtitles
+    - type: get_html
+    - type: regex_find_all
+      pattern: 'data-n="'
+      format: "main:{@wiflix_film_lang}"
+    - type: replace_variables
+    - type: map
+      argument:
+        main:fr: ~
+        main:original: fr
+        ~: fr
+    - type: regex_find_all
+      pattern: '^fr$'
+      format: "{0}"
+
+  actions_film_player_subtitle_source: &actions_film_player_subtitle_source
+    - type: get_html
+    - type: regex_find_all
+      pattern: 'data-n="'
+      format: "main:{@wiflix_film_lang}"
+    - type: replace_variables
+    - type: map
+      argument:
+        main:fr: ~
+        main:original: embedded
+        ~: embedded
+    - type: regex_find_all
+      pattern: '^embedded$'
+      format: "{0}"
+
   entries_wiflix_film_player: &entries_wiflix_film_player
     - name: name
       type: string
@@ -405,6 +486,15 @@ shared:
           pattern: 'data-n="([^"]+)"|<span>([^<]+)</span>'
           format: "{1}{2}"
         - type: base64_decode
+    - name: lang
+      type: string[]
+      actions: *actions_film_player_lang
+    - name: lang/subtitles
+      type: string[]
+      actions: *actions_film_player_subtitles
+    - name: lang/subtitles/source
+      type: string
+      actions: *actions_film_player_subtitle_source
     - name: embed-link
       type: string
       select: first
@@ -929,10 +1019,16 @@ queries:
             pattern: 'Durée\s*:\s*</div>\s*<div class="mov-desc"[^>]*>\s*(?:<span[^>]*>)?\s*([^<]+?)\s*<'
             format: "{1}"
           - type: normalize_duration
+      # Raw version driven language shared with the film player entries below.
+      # This temporary field is removed by `remove_fields`.
+      - name: version
+        type: string[]
+        actions: *actions_film_version
       # Film pages have no episode blocks: their players live in one flat
-      # `.tabs-sel.linkstab` list exposed at entry level. Series pages do not
-      # use that container, and their episode players are resolved on demand by
-      # `get_players`, so only the film list is extracted here.
+      # `.tabs-sel.linkstab` list (including the `.vostfr-links` sub-list) exposed
+      # at entry level. Series pages do not use that container, and their
+      # episode players are resolved on demand by `get_players`, so only the film
+      # list is extracted here.
       - name: players
         type: object[]
         selector: ".tabs-sel.linkstab a[onclick=\"playSafe(this)\"]"
@@ -947,6 +1043,8 @@ queries:
         select: all
         entries: *entries_wiflix_episode
     post_process:
+      - type: remove_fields
+        fields: [version]
       - type: sort_items
         source: episodes
         field: episode-number

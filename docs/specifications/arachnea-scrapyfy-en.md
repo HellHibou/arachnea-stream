@@ -1140,7 +1140,7 @@ Rewrites values through a lookup table.
   default: "other"
 ```
 
-Values mapped to `null` in `argument` are removed from the output list. Writing `default: null` does **not** remove unmatched values: YAML null deserializes as an absent optional default, so unmatched values are kept unchanged. To drop values that are not in the table, filter them with a preceding action such as `regex_find_all` instead.
+Values mapped to `null` in `argument` are removed from the output list. An empty input list is treated as a null entry, so a `null` key also supplies the value for an absent input. Writing `default: null` does **not** remove unmatched values: YAML null deserializes as an absent optional default, so unmatched values are kept unchanged. To drop values that are not in the table, filter them with a preceding action such as `regex_find_all` instead.
 
 ### `regex_find_all`
 Applies a regex and replaces the list with captured groups.
