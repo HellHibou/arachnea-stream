@@ -242,12 +242,12 @@ where
 ///
 /// # Arguments
 /// * `context` - Client routing context updated after successful validation.
-/// * `name` - Declared routing parameter name; countries and fallback-direct receive additional validation.
+/// * `name` - Declared routing parameter name; countries and boolean policies receive additional validation.
 /// * `value` - Header value to validate, normalize and store.
 ///
 /// # Errors
 ///
-/// Rejects invalid country arrays or non-boolean fallback-direct values before modifying the context.
+/// Rejects invalid country arrays or non-boolean policy values before modifying the context.
 fn insert_loopback_parameter(context: &mut ClientContext, name: &str, value: &str) -> Result<()> {
     if name == crate::PROXY_PARAMETER_COUNTRIES {
         let countries = serde_json::from_str::<Vec<String>>(value)
@@ -261,10 +261,14 @@ fn insert_loopback_parameter(context: &mut ClientContext, name: &str, value: &st
             ));
         }
     }
-    if name == crate::PROXY_PARAMETER_FALLBACK_DIRECT && !matches!(value.trim(), "true" | "false") {
-        return Err(ProxyError::Protocol(
-            "fallback_direct must be true or false".into(),
-        ));
+    if matches!(
+        name,
+        crate::PROXY_PARAMETER_FALLBACK_DIRECT | crate::PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS
+    ) && !matches!(value.trim(), "true" | "false")
+    {
+        return Err(ProxyError::Protocol(format!(
+            "{name} must be true or false"
+        )));
     }
     let value = crate::core::ClientParameter::String(normalize_parameter_value(name, value));
     if context.get(name).is_some_and(|existing| existing != &value) {

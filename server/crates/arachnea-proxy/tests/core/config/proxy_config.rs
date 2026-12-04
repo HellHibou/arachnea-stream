@@ -5,6 +5,23 @@ use super::*;
 fn default_config_resolves_to_direct() {
     let config = ProxyConfig::default().resolve().unwrap();
     assert!(config.chain("direct").is_some());
+    assert!(config.as_config().security.prevalidate_destination_tls);
+    for profile in [
+        "system_relay",
+        "single_forwarder",
+        "multi_forwarder",
+        "privacy",
+        "censorship_resistance",
+        "advanced",
+    ] {
+        let parsed: ProxyConfig = toml::from_str(&format!(
+            "profile = {profile:?}\n[security]\nprevalidate_destination_tls = false"
+        ))
+        .unwrap();
+        let resolved = parsed.resolve().unwrap();
+        assert!(!resolved.as_config().security.prevalidate_destination_tls);
+        assert!(resolved.as_config().security.verify_upstream_tls);
+    }
 }
 
 /// Verifies that an undeclared default chain is rejected.

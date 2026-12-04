@@ -634,6 +634,14 @@ preferences default to disabled.
 
 ### FranceTV marker mapping
 
+FranceTV disables proxy destination TLS prevalidation for its resolver and license
+requests and for generated manifest proxy URLs, including inherited HLS key URLs.
+The final client's TLS certificate verification remains enabled.
+
+Resolver, license and generated manifest requests share a proxy domain group for
+`ftven.fr` and all its subdomains. Accepted proxies can supply defaults across that
+group while remaining subject to country, health and destination eligibility.
+
 The FranceTV resolver builds chapters from the K7 response's `video` object:
 
 | K7 field | Chapter type | Start | End |

@@ -271,12 +271,22 @@ http:
   user_agent_profile: chrome    # chrome | chrome_stable | firefox | firefox_stable
   user_agent: "Custom UA"       # optional: complete User-Agent override
   proxy_countries: ["US", "CA"] # optional: allowed proxy countries
+  proxy_prevalidate_destination_tls: false # optional: request-local destination TLS preflight
   proxy_domain_group: ["m6.fr", "6play.fr", "6cloud.fr", "bedrock.tech"] # optional domain defaults
   proxy_affinity: "opaque-session-id" # optional: retain the same eligible proxy
   proxy_rejection_statuses: [403] # optional: destination rejection; safe retries share one budget
   proxy_retry_replayable: false # optional: explicit safe-replay guarantee for modifying operations
   max_redirects: 16             # optional: max redirect count (global default: 16)
 ```
+`http.proxy_prevalidate_destination_tls` is an optional boolean. It uses the
+`prevalidate_destination_tls` proxy parameter through the same transport as
+`countries`. Omission inherits the parent HTTP setting, then the proxy core's
+security default; explicit `true` or `false` overrides it. A changed value
+requires a distinct transport policy. `false` skips the additional destination
+TLS preflight and its endpoint suspension filter; final-client and upstream TLS
+checks remain unchanged. This fetch setting does not implicitly configure URLs
+produced by `resolve_url`.
+
 `proxy_countries` is an unordered set of allowed uppercase ISO alpha-2 codes.
 Invalid codes are ignored; duplicates are removed and resolved values are sorted
 for stable identities. Sorting does not define routing priority. Candidates from
@@ -1228,6 +1238,7 @@ Resolves each value as a relative URL against the page URL.
 | `proxy_headers` | object | HTTP headers embedded in the proxy URL and sent upstream; requires `proxy: true`; values support query placeholders, `{request_url}`, and `{request_origin}` |
 | `proxy_replace_all` | object[] | Ordered `ReplaceAll` rules attached to the proxy URL; requires `proxy: true` |
 | `proxy_follow_redirects` | bool or positive integer | `true` follows upstream redirects using the global default limit (16); a positive integer sets the maximum number of redirects; requires `proxy: true` |
+| `proxy_prevalidate_destination_tls` | bool | Request-local destination TLS preflight override; omission inherits the core default; requires `proxy: true` |
 
 ```yaml
 - type: resolve_url
@@ -1249,6 +1260,14 @@ list. The proxy applies the rules to textual response bodies in declaration orde
 includes the `opts_…` segment from the current request URL when present (e.g. `/api/proxy/opts_ABCD`), allowing
 ReplaceAll rules to preserve inherited proxy options in rewritten URLs.
 
+`proxy_prevalidate_destination_tls: false` is encoded as the locally consumed
+`Arachnea-Proxy-Prevalidate-Destination-TLS: false` routing header, using the same
+proxy URL options mechanism as countries. `true` explicitly enables preflight;
+omission preserves the proxy default. It requires `proxy: true` even when false,
+overrides a matching `proxy_headers` value and survives redirect option retention.
+It does not disable the final client's TLS verification or clear proxy security
+suspensions. The same field is available on `resolve_url_from_parent`.
+
 `proxy_follow_redirects` is opt-in. Redirect hops are followed by the proxy after reading only their response headers, before the terminal body is relayed. `false` (or omission) preserves the 3xx response behavior. `0` is invalid.
 
 Encoding redirect options into generated proxy URLs requires the `arachnea-proxy`
@@ -1265,6 +1284,7 @@ Resolves relative URLs against an ancestor of the page URL.
 | `proxy_headers` | object | HTTP headers embedded in the proxy URL and sent upstream; requires `proxy: true`; values support query placeholders, `{request_url}`, and `{request_origin}` |
 | `proxy_replace_all` | object[] | Ordered `ReplaceAll` rules attached to the proxy URL; requires `proxy: true` |
 | `proxy_follow_redirects` | bool or positive integer | Follow upstream redirects using the global default limit (16), or an explicit positive maximum; requires `proxy: true` |
+| `proxy_prevalidate_destination_tls` | bool | Request-local destination TLS preflight override; omission inherits the core default; requires `proxy: true` |
 
 ```yaml
 - type: resolve_url_from_parent

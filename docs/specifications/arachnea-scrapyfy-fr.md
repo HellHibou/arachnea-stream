@@ -280,11 +280,21 @@ http:
   user_agent_profile: chrome    # chrome | chrome_stable | firefox | firefox_stable
   user_agent: "Custom UA"       # optionnel : surcharge complète du User-Agent
   proxy_countries: ["US", "CA"] # optionnel : pays proxy ordonnés
+  proxy_prevalidate_destination_tls: false # optionnel : prévalidation TLS pour cette requête
   proxy_domain_group: ["m6.fr", "6play.fr", "6cloud.fr", "bedrock.tech"] # groupe optionnel de domaines
   proxy_affinity: "opaque-session-id" # optionnel : conserve le même proxy admissible
   proxy_rejection_statuses: [403] # optionnel : rejet par destination ; reprises selon le budget partagé
   max_redirects: 16             # optionnel : nombre max de redirections (défaut global: 16)
 ```
+`http.proxy_prevalidate_destination_tls` est un booléen facultatif. Il utilise
+le paramètre proxy `prevalidate_destination_tls` par le même transport que
+`countries`. Son absence hérite du réglage HTTP parent, puis du défaut de sécurité
+du cœur proxy ; `true` et `false` explicites le remplacent. Une valeur différente
+utilise une politique de transport distincte. `false` saute la prévalidation TLS
+supplémentaire et le filtre de suspension associé, sans désactiver les contrôles
+TLS du client final ou du proxy amont. Ce réglage des requêtes HTTP ne configure
+pas implicitement les URL produites par `resolve_url`.
+
 `proxy_countries` est normalisé en codes ISO alpha-2 ordonnés et en majuscules,
 sans doublon. Chaque élément de `proxy_countries` accepte l'interpolation de
 template runtime. Une liste JSON runtime peut être développée avec
@@ -1255,6 +1265,7 @@ Résout chaque valeur comme une URL relative par rapport à l'URL de la page.
 | `proxy_headers` | object | En-têtes HTTP intégrés à l'URL proxy et envoyés en amont ; exige `proxy: true` ; les valeurs supportent les placeholders de requête, `{request_url}` et `{request_origin}` |
 | `proxy_replace_all` | object[] | Règles `ReplaceAll` ordonnées jointes à l'URL proxy ; exige `proxy: true` |
 | `proxy_follow_redirects` | bool ou entier positif | `true` suit les redirections amont avec la limite globale par défaut (16) ; un entier positif fixe le maximum ; exige `proxy: true` |
+| `proxy_prevalidate_destination_tls` | bool | Surcharge de la prévalidation TLS pour la requête ; absence : défaut du cœur proxy ; exige `proxy: true` |
 
 ```yaml
 - type: resolve_url
@@ -1276,6 +1287,15 @@ de MIME types). Le proxy applique les règles au corps textuel dans l'ordre déc
 inclut le segment `opts_…` de l'URL de requête courante lorsqu'il est présent (ex. `/api/proxy/opts_ABCD`), ce qui
 permet aux règles ReplaceAll de préserver les options proxy héritées dans les URLs réécrites.
 
+`proxy_prevalidate_destination_tls: false` est encodé dans l'en-tête de routage
+`Arachnea-Proxy-Prevalidate-Destination-TLS: false`, consommé localement, par le
+même mécanisme d'options d'URL proxy que les pays. `true` active explicitement la
+prévalidation ; l'absence de la clé conserve le défaut du proxy. La clé exige
+`proxy: true` même si sa valeur est `false`, remplace un en-tête homonyme de
+`proxy_headers` et est conservée lors des redirections. Elle ne désactive pas la
+vérification TLS du client final et n'efface pas les suspensions enregistrées.
+Le même champ est disponible dans `resolve_url_from_parent`.
+
 `proxy_follow_redirects` est opt-in. Le proxy suit chaque hop après lecture de ses seuls headers, avant de relayer le corps du hop terminal. `false` (ou l’absence de la clé) conserve le comportement 3xx ; `0` est invalide.
 
 L'encodage des options de redirection dans les URL proxy générées nécessite la
@@ -1292,6 +1312,7 @@ Résout les URLs relatives par rapport à un ancêtre de l'URL de la page.
 | `proxy_headers` | object | En-têtes HTTP intégrés à l'URL proxy et envoyés en amont ; exige `proxy: true` ; les valeurs supportent les placeholders de requête, `{request_url}` et `{request_origin}` |
 | `proxy_replace_all` | object[] | Règles `ReplaceAll` ordonnées jointes à l'URL proxy ; exige `proxy: true` |
 | `proxy_follow_redirects` | bool ou entier positif | Suit les redirections amont avec la limite globale par défaut (16), ou avec un maximum positif explicite ; exige `proxy: true` |
+| `proxy_prevalidate_destination_tls` | bool | Surcharge de la prévalidation TLS pour la requête ; absence : défaut du cœur proxy ; exige `proxy: true` |
 
 ```yaml
 - type: resolve_url_from_parent

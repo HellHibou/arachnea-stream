@@ -308,6 +308,7 @@ impl ProxyInventory {
                             Some(destination),
                             SystemTime::now(),
                             self.probe_mode(),
+                            self.prevalidate_destination_tls,
                         )
                 })
             {

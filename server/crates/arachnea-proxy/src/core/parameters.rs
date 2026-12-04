@@ -9,8 +9,9 @@ use crate::core::{
 pub use crate::{
     PROXY_HEADER_PARAMETER_AFFINITY, PROXY_HEADER_PARAMETER_COUNTRIES,
     PROXY_HEADER_PARAMETER_DOMAIN_GROUP, PROXY_HEADER_PARAMETER_FALLBACK_DIRECT,
-    PROXY_PARAMETER_AFFINITY, PROXY_PARAMETER_COUNTRIES, PROXY_PARAMETER_DOMAIN_GROUP,
-    PROXY_PARAMETER_FALLBACK_DIRECT,
+    PROXY_HEADER_PARAMETER_PREVALIDATE_DESTINATION_TLS, PROXY_PARAMETER_AFFINITY,
+    PROXY_PARAMETER_COUNTRIES, PROXY_PARAMETER_DOMAIN_GROUP, PROXY_PARAMETER_FALLBACK_DIRECT,
+    PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS,
 };
 
 /// One inbound parameter definition shared by servers and routing handlers.
@@ -508,10 +509,15 @@ impl ParameterRegistry {
     ///
     /// # Returns
     ///
-    /// Registry containing the default countries parameter.
+    /// Registry containing countries, direct fallback and destination TLS prevalidation.
     pub fn with_defaults() -> Self {
         let mut registry = Self::default();
         registry.register(default_countries_parameter_definition());
+        registry.register(ParameterDefinition::new(
+            PROXY_HEADER_PARAMETER_PREVALIDATE_DESTINATION_TLS,
+            PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS,
+            false,
+        ));
         registry.register(ParameterDefinition::new(
             PROXY_HEADER_PARAMETER_FALLBACK_DIRECT,
             PROXY_PARAMETER_FALLBACK_DIRECT,

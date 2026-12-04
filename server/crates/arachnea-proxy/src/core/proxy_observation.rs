@@ -87,9 +87,15 @@ pub struct ProxyObservation {
     pub http_status: Option<u16>,
 }
 
-/// Health dates independent of attempt dates and provider claims.
+/// Health dates and independent TLS security evidence, never inferred from provider claims.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ProxyHealthEvidence {
+    /// Latest certificate rejection from a destination TLS preflight, independent of health.
+    #[serde(default, with = "super::proxy_record::option_system_time_serde")]
+    pub destination_tls_rejected_at: Option<SystemTime>,
+    /// Latest successful destination preflight started after the security suspension expired.
+    #[serde(default, with = "super::proxy_record::option_system_time_serde")]
+    pub destination_tls_revalidated_at: Option<SystemTime>,
     /// Eviction tombstone: retained for bounded rediscovery protection, never selectable.
     #[serde(default, with = "super::proxy_record::option_system_time_serde")]
     pub evicted_at: Option<SystemTime>,

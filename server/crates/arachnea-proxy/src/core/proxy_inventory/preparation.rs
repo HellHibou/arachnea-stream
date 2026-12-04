@@ -156,6 +156,7 @@ fn ready_reserve(
                 Some(&route.destination),
                 now,
                 inventory.probe_mode(),
+                inventory.prevalidate_destination_tls,
             ) && !probe_is_expired(&record, now, inventory.config.probe_ttl)
                 && (!needs_capability_probe(&record, route.require_https)
                     || super::eligibility::recent_probe_attempt(

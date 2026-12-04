@@ -213,6 +213,7 @@ pub(super) fn failed_capability_status(error: &ProxyError) -> ProxyCapabilitySta
         | ProxyError::Dns(_)
         | ProxyError::Unsupported(_) => ProxyCapabilityStatus::Unknown,
         ProxyError::Tls(_)
+        | ProxyError::TlsCertificate(_)
         | ProxyError::UpstreamRejected(_)
         | ProxyError::HttpConnectRejected { .. } => ProxyCapabilityStatus::Unknown,
         ProxyError::Protocol(_)

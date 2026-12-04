@@ -78,6 +78,7 @@ impl ProxyInventory {
                             destination,
                             now,
                             self.probe_mode(),
+                            self.prevalidate_destination_tls,
                         )
                     })
                     .count();

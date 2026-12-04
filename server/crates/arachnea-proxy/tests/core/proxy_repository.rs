@@ -69,7 +69,11 @@ fn config() -> PersistenceStoreConfig {
 
 #[tokio::test]
 async fn composite_proxy_key_roundtrips_on_all_backends() -> Result<()> {
-    let proxy = record("2001:db8::1", 1080, Some("BE"));
+    let mut proxy = record("2001:db8::1", 1080, Some("BE"));
+    proxy.health_evidence.destination_tls_rejected_at =
+        Some(proxy.destination_failures[0].last_failed);
+    proxy.health_evidence.destination_tls_revalidated_at =
+        Some(proxy.destination_failures[0].last_failed - Duration::from_secs(1));
     let key = proxy.key();
 
     let memory = MemoryEntityStore::<ProxyRecord>::new(config())?;

@@ -17,6 +17,7 @@ mod pool_state;
 mod pools;
 mod request_routing;
 mod resolution;
+mod tls_prevalidation;
 mod udp;
 
 /// Runtime state remembered for one proxy pool.
@@ -63,6 +64,8 @@ struct ProxyPoolSelection {
 /// In-process proxy core used by libraries, servers and client connectors.
 #[derive(Clone)]
 pub struct ArachneaProxyCore {
+    tls_prevalidation: Arc<tls_prevalidation::DestinationTlsRuntime>,
+    tls_security: Arc<ProxyInventory>,
     fallback_direct: bool,
     config: Arc<ResolvedProxyConfig>,
     stats: Arc<ProxyStats>,
@@ -77,6 +80,7 @@ pub struct ArachneaProxyCore {
             Destination,
             ResolvedProxyChain,
             Option<crate::core::ProxySelectionToken>,
+            bool,
         )>,
     >,
     search_context: Option<crate::core::ProxySearchContext>,
@@ -229,7 +233,14 @@ impl ArachneaProxyCore {
         #[cfg(not(feature = "arachnea-dns"))]
         {
             let parameter_handlers = build_parameter_handlers(&config)?;
+            let inventory =
+                ProxyInventory::new(crate::core::InventoryConfig::default(), None, None)
+                    .with_destination_tls_prevalidation(
+                        config.as_config().security.prevalidate_destination_tls,
+                    );
             Ok(Self {
+                tls_prevalidation: Arc::default(),
+                tls_security: Arc::new(inventory.clone()),
                 fallback_direct: config.as_config().fallback_direct,
                 config: Arc::new(config),
                 stats: Arc::new(ProxyStats::default()),
@@ -274,7 +285,12 @@ impl ArachneaProxyCore {
         #[cfg(not(feature = "arachnea-dns"))]
         {
             let parameter_handlers = build_parameter_handlers(&config)?;
+            let inventory = inventory.with_destination_tls_prevalidation(
+                config.as_config().security.prevalidate_destination_tls,
+            );
             Ok(Self {
+                tls_prevalidation: Arc::default(),
+                tls_security: Arc::new(inventory.clone()),
                 fallback_direct: config.as_config().fallback_direct,
                 config: Arc::new(config),
                 stats: Arc::new(ProxyStats::default()),
@@ -342,7 +358,12 @@ impl ArachneaProxyCore {
         let parameter_handlers = build_parameter_handlers(&config)?;
         let dns_core = Arc::new(dns_core);
         let inventory = inventory.with_arachnea_dns(Arc::clone(&dns_core));
+        let inventory = inventory.with_destination_tls_prevalidation(
+            config.as_config().security.prevalidate_destination_tls,
+        );
         Ok(Self {
+            tls_prevalidation: Arc::default(),
+            tls_security: Arc::new(inventory.clone()),
             fallback_direct: config.as_config().fallback_direct,
             config: Arc::new(config),
             stats: Arc::new(ProxyStats::default()),
@@ -473,7 +494,12 @@ impl ArachneaProxyCore {
     ///
     /// Updated core handle.
     pub fn with_proxy_inventory(mut self, inventory: ProxyInventory) -> Self {
-        self.proxy_inventory = Some(Arc::new(inventory));
+        let inventory = Arc::new(inventory.with_destination_tls_prevalidation(
+            self.config.as_config().security.prevalidate_destination_tls,
+        ));
+        self.tls_security = Arc::clone(&inventory);
+        self.tls_prevalidation = Arc::default();
+        self.proxy_inventory = Some(inventory);
         self
     }
 

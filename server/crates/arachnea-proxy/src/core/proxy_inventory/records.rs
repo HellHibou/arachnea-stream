@@ -257,6 +257,10 @@ impl ProxyInventory {
                 match repository.get(&record.key()).await {
                     Ok(Some(current)) => {
                         if current.health_evidence.last_positive_at.is_some()
+                            || current
+                                .health_evidence
+                                .destination_tls_rejected_at
+                                .is_some()
                             || current.cooldown_until.is_some()
                         {
                             let country = record.country.clone();
@@ -352,6 +356,14 @@ impl ProxyInventory {
                     merged.last_validated_at = existing.last_validated_at;
                     merged.cooldown_until = existing.cooldown_until;
                 }
+                merged.health_evidence.destination_tls_rejected_at = merged
+                    .health_evidence
+                    .destination_tls_rejected_at
+                    .max(existing.health_evidence.destination_tls_rejected_at);
+                merged.health_evidence.destination_tls_revalidated_at = merged
+                    .health_evidence
+                    .destination_tls_revalidated_at
+                    .max(existing.health_evidence.destination_tls_revalidated_at);
                 merged.destination_failures = existing.destination_failures.clone();
 
                 let country_changed = existing.country.as_deref() != merged.country.as_deref();

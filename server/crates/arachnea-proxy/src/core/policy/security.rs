@@ -6,6 +6,9 @@ use crate::core::{Destination, ProxyError, Result};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SecurityPolicy {
+    /// Validate destination certificates through the selected proxy route before use.
+    /// Explicitly disabling this preflight does not disable client or upstream TLS checks.
+    pub prevalidate_destination_tls: bool,
     /// Forbid literal private, loopback and link-local target IPs.
     pub forbid_private_ip_targets: bool,
     /// Forbid loopback targets when a non-local client is involved.
@@ -24,6 +27,7 @@ impl Default for SecurityPolicy {
     /// Returns baseline security controls for local proxy use.
     fn default() -> Self {
         Self {
+            prevalidate_destination_tls: crate::PROXY_DEFAULT_PREVALIDATE_DESTINATION_TLS,
             forbid_private_ip_targets: false,
             forbid_loopback_targets_from_remote_clients: true,
             verify_upstream_tls: true,

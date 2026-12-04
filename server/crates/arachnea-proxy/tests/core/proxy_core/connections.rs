@@ -62,6 +62,11 @@ async fn http_upstream_without_password_does_not_send_proxy_authorization() {
     let mut node = ProxyNode::http("proxy", endpoint);
     node.username = Some("tester".to_string());
     let core = ArachneaProxyCore::new(ProxyConfig {
+        // This fixture implements only proxy negotiation, not destination TLS.
+        security: crate::core::SecurityPolicy {
+            prevalidate_destination_tls: false,
+            ..Default::default()
+        },
         chains: vec![ProxyChain::fixed("proxy", vec![node])],
         routing: RoutePolicy {
             default_chain: Some("proxy".to_string()),
@@ -144,6 +149,11 @@ async fn socks_upstream_without_password_uses_no_auth_method() {
     let mut node = ProxyNode::socks5("proxy", endpoint);
     node.username = Some("tester".to_string());
     let core = ArachneaProxyCore::new(ProxyConfig {
+        // This fixture implements only proxy negotiation, not destination TLS.
+        security: crate::core::SecurityPolicy {
+            prevalidate_destination_tls: false,
+            ..Default::default()
+        },
         chains: vec![ProxyChain::fixed("proxy", vec![node])],
         routing: RoutePolicy {
             default_chain: Some("proxy".to_string()),
@@ -193,6 +203,11 @@ async fn socks_upstream_without_hostname_forwarding_sends_ip_target() {
     });
     let node = ProxyNode::socks5("proxy", endpoint).with_hostname_forwarding(false);
     let core = ArachneaProxyCore::new(ProxyConfig {
+        // This fixture implements only proxy negotiation, not destination TLS.
+        security: crate::core::SecurityPolicy {
+            prevalidate_destination_tls: false,
+            ..Default::default()
+        },
         chains: vec![ProxyChain::fixed("proxy", vec![node])],
         routing: RoutePolicy {
             default_chain: Some("proxy".to_string()),

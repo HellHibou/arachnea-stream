@@ -59,6 +59,9 @@ pub enum ProxyError {
     /// TLS setup or validation failed.
     #[error("tls failure: {0}")]
     Tls(String),
+    /// A destination preflight rejected the server certificate.
+    #[error("destination tls certificate rejected: {0}")]
+    TlsCertificate(String),
     /// An operation timed out.
     #[error("proxy operation timed out: {0}")]
     Timeout(&'static str),
@@ -91,6 +94,7 @@ impl ProxyError {
             ),
             Self::Timeout(_) => (None, "timeout", None),
             Self::Tls(_) => (None, "tls", None),
+            Self::TlsCertificate(_) => (None, "tls_certificate", None),
             Self::Io(error) => (
                 None,
                 match error.kind() {

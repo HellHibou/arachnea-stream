@@ -164,6 +164,9 @@ pub struct ScraperHttpConfig {
     /// Allowed proxy countries, canonicalized as an unordered set before selection.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proxy_countries: Vec<String>,
+    /// Optional destination TLS prevalidation override passed through proxy routing parameters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_prevalidate_destination_tls: Option<bool>,
     /// Optional domains sharing an eligible default proxy, including their subdomains.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proxy_domain_group: Vec<String>,
@@ -216,6 +219,7 @@ impl ScraperHttpConfig {
         self.mode.is_none()
             && self.user_agent_profile.is_none()
             && self.user_agent.is_none()
+            && self.proxy_prevalidate_destination_tls.is_none()
             && self.proxy_countries.is_empty()
             && self.proxy_domain_group.is_empty()
             && self.proxy_affinity.is_none()
@@ -243,6 +247,9 @@ impl ScraperHttpConfig {
     pub fn merge(&self, child: &Self) -> Self {
         Self {
             proxy_retry_replayable: child.proxy_retry_replayable.or(self.proxy_retry_replayable),
+            proxy_prevalidate_destination_tls: child
+                .proxy_prevalidate_destination_tls
+                .or(self.proxy_prevalidate_destination_tls),
             #[cfg(feature = "arachnea-proxy")]
             proxy_response_classifier: child
                 .proxy_response_classifier

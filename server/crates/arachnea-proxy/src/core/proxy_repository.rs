@@ -275,6 +275,14 @@ impl ProxyRepository for TypedProxyRepository {
                     (Some(a), Some(b)) => Some(a.min(b)),
                     (a, b) => a.or(b),
                 };
+                record.health_evidence.destination_tls_rejected_at = record
+                    .health_evidence
+                    .destination_tls_rejected_at
+                    .max(current.health_evidence.destination_tls_rejected_at);
+                record.health_evidence.destination_tls_revalidated_at = record
+                    .health_evidence
+                    .destination_tls_revalidated_at
+                    .max(current.health_evidence.destination_tls_revalidated_at);
                 for failure in current.destination_failures {
                     if let Some(existing) = record.destination_failures.iter_mut().find(|item| {
                         item.scheme == failure.scheme

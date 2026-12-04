@@ -30,6 +30,38 @@ application. The localized-proxy test suites run with:
 cargo test --offline -p arachnea-scrapyfy --lib --features arachnea-proxy,sqlite-persistence
 ```
 
+## Request-local destination TLS prevalidation
+
+`http.proxy_prevalidate_destination_tls` is an optional boolean inherited from
+collection to query to sub-query. An explicit `false` overrides an inherited
+`true`; omission inherits and ultimately uses the proxy core's enabled default.
+The HTTP builder sends the `prevalidate_destination_tls` proxy parameter through
+the same transport mechanism as `countries` and rebuilds transports when this
+policy changes.
+
+For extracted URLs, both `resolve_url` and `resolve_url_from_parent` accept
+`proxy_prevalidate_destination_tls` when `proxy: true`. They encode the
+`Arachnea-Proxy-Prevalidate-Destination-TLS` routing header in the generated proxy
+URL, consuming it locally when that URL is fetched and retaining it on redirects.
+The explicit action option overrides a matching `proxy_headers` entry. The HTTP
+fetch setting and the generated URL setting are independent:
+
+```yaml
+http:
+  proxy_countries: [SG]
+  proxy_prevalidate_destination_tls: false
+# Within an entry's actions:
+actions:
+  - type: resolve_url
+    proxy: true
+    proxy_prevalidate_destination_tls: false
+```
+
+This controls only the proxy's extra destination TLS preflight and its security
+suspension filter. It does not disable the final client's TLS checks or erase
+recorded suspensions. URL option encoding requires the `arachnea-proxy` feature;
+YAML parsing and validation are available without it.
+
 ## Source tables and node readers
 
 `scrapyfy::source_enabled::memory_source_store()` creates an isolated typed

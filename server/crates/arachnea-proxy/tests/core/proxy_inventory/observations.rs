@@ -14,6 +14,42 @@ fn default_destination_failure_cooldown_is_24_hours() {
     let destination = Destination::host_port("transient.example", 443)
         .with_protocol(crate::core::ApplicationProtocol::Https);
     let mut proxy = record(ProxyRuntimeStatus::Ok);
+    proxy.health_evidence.destination_tls_rejected_at = Some(now);
+    assert!(!is_selection_candidate(
+        &proxy,
+        "BE",
+        true,
+        Some(&destination),
+        now,
+        ProbeMode::Relaxed,
+        true
+    ));
+    assert!(is_selection_candidate(
+        &proxy,
+        "BE",
+        true,
+        Some(&destination),
+        now,
+        ProbeMode::Relaxed,
+        false
+    ));
+    assert!(is_selection_candidate(
+        &proxy,
+        "BE",
+        false,
+        None,
+        now,
+        ProbeMode::Relaxed,
+        true
+    ));
+    assert!(proxy.destination_tls_suspended(now));
+    proxy.health_evidence.last_positive_at = Some(now + Duration::from_secs(1));
+    assert!(proxy.destination_tls_suspended(now));
+    assert!(!proxy.destination_tls_suspended(now + crate::PROXY_DESTINATION_TLS_SUSPENSION));
+    proxy.health_evidence.destination_tls_revalidated_at = Some(now + Duration::from_secs(1));
+    assert!(!proxy.destination_tls_suspended(now + Duration::from_secs(1)));
+    proxy.health_evidence.destination_tls_rejected_at = None;
+
     proxy
         .destination_failures
         .push(crate::core::ProxyDestinationFailure {
@@ -479,6 +515,44 @@ async fn blocked_by_origin_is_restored_from_persistence() -> AnyResult<()> {
     );
     eprintln!("lot7 restored preference: first_select_us={restore_us}, warm_and_country_checks_us={}, preferred_provider_calls=0", warm_started.elapsed().as_micros());
     initial.record_ok(&blocked_authority).await;
+    let preflight_started = SystemTime::now();
+    initial
+        .record_destination_tls_security(&blocked_authority, preflight_started, true)
+        .await?;
+    // A generic success and an older repository snapshot must not clear TLS security evidence.
+    initial.record_ok(&blocked_authority).await;
+    repository
+        .save_many(std::slice::from_ref(&repaired))
+        .await?;
+    let tls_restart = ProxyInventory::new(InventoryConfig::default(), None, None)
+        .with_proxy_repository(repository.clone())
+        .with_preference_repository(preferences.clone());
+    let another_https = Destination::host_port("another-origin.example", 443)
+        .with_protocol(crate::core::ApplicationProtocol::Https);
+    assert_eq!(
+        tls_restart
+            .select_for_destination("BE", true, Some(&another_https))
+            .await?
+            .authority(),
+        fallback.authority()
+    );
+    let tls_disabled = tls_restart
+        .clone()
+        .with_destination_tls_prevalidation(false);
+    assert_eq!(
+        tls_disabled
+            .select_for_destination("BE", true, Some(&destination))
+            .await?
+            .authority(),
+        blocked_authority
+    );
+    assert_eq!(
+        tls_restart
+            .select_for_destination("BE", false, None)
+            .await?
+            .authority(),
+        blocked_authority
+    );
 
     initial
         .record_destination_failure(
@@ -582,7 +656,8 @@ async fn cooldown_expiry_allows_endpoint_revalidation_and_preserves_discovery() 
         false,
         None,
         SystemTime::now(),
-        ProbeMode::Relaxed
+        ProbeMode::Relaxed,
+        true
     ));
     let probe = ProxyProbe::new(crate::core::ProbeConfig::default());
     probe.precheck_endpoint(&candidate).await?;
@@ -594,6 +669,23 @@ async fn cooldown_expiry_allows_endpoint_revalidation_and_preserves_discovery() 
     );
     assert!(restored.health_evidence.last_positive_at.is_some());
     assert!(restored.cooldown_until.is_none());
+    let preflight_started = SystemTime::now();
+    inventory
+        .record_destination_tls_security(&proxy.authority(), preflight_started, true)
+        .await?;
+    inventory.record_ok(&proxy.authority()).await;
+    inventory.add_or_update(vec![proxy.clone()]).await;
+    let suspended = inventory.all_records().await.pop().unwrap();
+    assert!(suspended.destination_tls_suspended(SystemTime::now()));
+    assert_eq!(suspended.status, ProxyRuntimeStatus::Ok);
+    inventory
+        .record_destination_tls_security(&proxy.authority(), preflight_started, false)
+        .await?;
+    assert!(
+        inventory
+            .destination_tls_suspended(&proxy.authority())
+            .await
+    );
     // The precheck sends no request, so this fixture is no longer needed.
     server.abort();
     assert!(server.await.unwrap_err().is_cancelled());

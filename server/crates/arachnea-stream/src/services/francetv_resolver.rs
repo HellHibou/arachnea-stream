@@ -1,4 +1,7 @@
 use anyhow::{bail, Context, Result};
+use arachnea_proxy::core::{
+    PROXY_HEADER_PARAMETER_DOMAIN_GROUP, PROXY_HEADER_PARAMETER_PREVALIDATE_DESTINATION_TLS,
+};
 use arachnea_proxy::http::{
     actions::{ProxyHttpActionConfig, ReplaceAll},
     proxy_service::proxied_url_with_countries_and_policy,
@@ -44,6 +47,9 @@ const FRANCETV_PROXY_STREAM_KIND: &str = "francetv-license-proxy";
 
 /// Default country used by FranceTV when no proxy country override is supplied.
 const FRANCETV_PROXY_COUNTRY: &str = "FR";
+
+/// FranceTV domain and all its subdomains sharing eligible proxy defaults.
+const FRANCETV_PROXY_DOMAIN_GROUP: [&str; 2] = [ "france.tv", "ftven.fr" ];
 
 /// HTTP status classified as a destination rejection for FranceTV.
 const FRANCETV_PROXY_REJECTION_STATUS: u16 = 403;
@@ -207,6 +213,8 @@ async fn resolve_francetv_stream(
         fetch_signed_manifest_url(&http_client, &manifest_token_url, &raw_manifest_url).await?;
     let manifest_type = manifest_type_from_format_or_url(format, &stream_url);
     let stream_actions = stream_headers();
+    let proxy_domain_group = serde_json::to_string(&FRANCETV_PROXY_DOMAIN_GROUP)
+        .expect("FranceTV proxy domain group serializes");
     let stream_url_proxy = proxied_url_with_countries_and_policy(
         &stream_url,
         endpoints.http_proxy_public_path.as_deref(),
@@ -214,7 +222,10 @@ async fn resolve_francetv_stream(
         Some(&proxy_affinity),
         &[FRANCETV_PROXY_REJECTION_STATUS],
         &stream_actions,
-        &[],
+        &[
+            (PROXY_HEADER_PARAMETER_PREVALIDATE_DESTINATION_TLS, "false"),
+            (PROXY_HEADER_PARAMETER_DOMAIN_GROUP, &proxy_domain_group),
+        ],
     );
 
     if !drm_enabled {
@@ -557,13 +568,16 @@ fn generic_headers() -> HashMap<String, String> {
 /// * `proxy_affinity` - Stable affinity shared by related requests.
 ///
 /// # Returns
-/// A configuration treating HTTP 403 as a destination rejection.
+/// A configuration grouping FranceTV origins, disabling destination TLS prevalidation
+/// and treating HTTP 403 as a destination rejection.
 fn francetv_http_config(proxy_countries: &[String], proxy_affinity: &str) -> ScraperHttpConfig {
     ScraperHttpConfig {
+        proxy_prevalidate_destination_tls: Some(false),
         proxy_rejection_statuses: vec![FRANCETV_PROXY_REJECTION_STATUS],
         ..ScraperHttpConfig::default()
             .proxy_countries(proxy_countries.to_vec())
             .proxy_affinity(proxy_affinity)
+            .proxy_domain_group(FRANCETV_PROXY_DOMAIN_GROUP.into_iter().map(str::to_string))
     }
 }
 

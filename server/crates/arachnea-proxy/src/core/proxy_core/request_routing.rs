@@ -168,6 +168,9 @@ impl ArachneaProxyCore {
             });
             use std::hash::{Hash, Hasher};
             let mut route_hash = std::collections::hash_map::DefaultHasher::new();
+            let prevalidate_destination_tls =
+                self.destination_tls_prevalidation_for_request(&request)?;
+            prevalidate_destination_tls.hash(&mut route_hash);
             format!("{:?}", resolved.chain).hash(&mut route_hash);
             Arc::as_ptr(&self.config).hash(&mut route_hash);
             Arc::as_ptr(&self.parameter_handlers).hash(&mut route_hash);
@@ -189,7 +192,12 @@ impl ArachneaProxyCore {
             scoped.dynamic_proxy_selections = None;
             scoped.search_context =
                 crate::core::ProxySearchContext::current().or(self.search_context.clone());
-            scoped.pinned_route = Some(Arc::new((request.destination, resolved, token.clone())));
+            scoped.pinned_route = Some(Arc::new((
+                request.destination,
+                resolved,
+                token.clone(),
+                prevalidate_destination_tls,
+            )));
             Ok(crate::core::SelectedProxy {
                 core: scoped,
                 selection_token: token,

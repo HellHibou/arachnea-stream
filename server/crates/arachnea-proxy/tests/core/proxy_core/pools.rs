@@ -95,6 +95,11 @@ async fn proxy_pool_selects_and_caches_first_working_member() {
     });
 
     let core = ArachneaProxyCore::new(ProxyConfig {
+        // This fixture implements only proxy negotiation, not destination TLS.
+        security: crate::core::SecurityPolicy {
+            prevalidate_destination_tls: false,
+            ..Default::default()
+        },
         upstreams: vec![
             ProxyNode::http("bad", bad_endpoint.clone()),
             ProxyNode::http("good", good_endpoint.clone()),
@@ -193,6 +198,11 @@ async fn proxy_pool_fails_over_when_cached_member_stops_accepting_connections() 
     });
 
     let core = ArachneaProxyCore::new(ProxyConfig {
+        // This fixture implements only proxy negotiation, not destination TLS.
+        security: crate::core::SecurityPolicy {
+            prevalidate_destination_tls: false,
+            ..Default::default()
+        },
         upstreams: vec![
             ProxyNode::http("first", first_endpoint.clone()),
             ProxyNode::http("second", second_endpoint.clone()),

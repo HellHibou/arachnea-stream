@@ -38,6 +38,30 @@ fn normalizes_static_proxy_countries() {
 
     assert_eq!(config.proxy_countries, vec!["BE", "FR"]);
     assert_eq!(config.proxy_countries_hint(), vec!["BE", "FR"]);
+    let enabled: ScraperHttpConfig =
+        serde_yaml::from_str("proxy_prevalidate_destination_tls: true").unwrap();
+    let disabled: ScraperHttpConfig =
+        serde_yaml::from_str("proxy_prevalidate_destination_tls: false").unwrap();
+    assert!(!disabled.is_empty());
+    assert_eq!(
+        enabled.merge(&disabled).proxy_prevalidate_destination_tls,
+        Some(false)
+    );
+    assert_eq!(
+        disabled.merge(&enabled).proxy_prevalidate_destination_tls,
+        Some(true)
+    );
+    assert_eq!(
+        disabled
+            .merge(&ScraperHttpConfig::default())
+            .proxy_prevalidate_destination_tls,
+        Some(false)
+    );
+    assert!(serde_yaml::from_str::<ScraperHttpConfig>(
+        "proxy_prevalidate_destination_tls: invalid"
+    )
+    .is_err());
+
     let grouped =
         ScraperHttpConfig::default().proxy_domain_group(["m6.fr".into(), "6play.fr".into()]);
     assert!(!grouped.is_empty());

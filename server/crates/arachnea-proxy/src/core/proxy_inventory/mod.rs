@@ -27,6 +27,7 @@ mod probing;
 mod records;
 mod related_origins;
 mod selection;
+mod tls_security;
 
 pub use config::{
     CoexistencePolicy, InventoryConfig, PROXY_DESTINATION_FAILURE_COOLDOWN,
@@ -96,6 +97,7 @@ pub struct ProxyInventory {
     destination_searches: Arc<Mutex<HashMap<String, std::sync::Weak<Mutex<()>>>>>,
     persistence_commits: Arc<Mutex<()>>,
     preference_persistence_failures: Arc<AtomicU64>,
+    prevalidate_destination_tls: bool,
     config: InventoryConfig,
     ip_country_resolver: Option<Arc<IpCountryResolver>>,
 }
@@ -155,6 +157,7 @@ impl ProxyInventory {
             destination_locks: Arc::new(Mutex::new(HashMap::new())),
             persistence_commits: Arc::new(Mutex::new(())),
             preference_persistence_failures: Arc::new(AtomicU64::new(0)),
+            prevalidate_destination_tls: crate::PROXY_DEFAULT_PREVALIDATE_DESTINATION_TLS,
             config,
             ip_country_resolver: None,
         }

@@ -17,6 +17,25 @@ fn configured_parameter_handlers_contribute_definitions() {
     .unwrap();
 
     let definitions = core.parameter_definitions();
+    let prevalidation = definitions
+        .iter()
+        .find(|definition| {
+            definition.name == crate::core::PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS
+        })
+        .unwrap();
+    assert!(!prevalidation.forward_header);
+    let context = crate::core::context_from_parameter_pairs(
+        [(
+            crate::core::PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS,
+            " false ",
+        )],
+        &definitions,
+    );
+    assert_eq!(
+        context.get_string(crate::core::PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS),
+        Some("false")
+    );
+
     assert!(definitions
         .iter()
         .any(|definition| definition.name == PROXY_PARAMETER_COUNTRIES));

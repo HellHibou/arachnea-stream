@@ -79,6 +79,7 @@ struct SelectionStats {
 /// - `now`: Existing freshness reference.
 /// - `probe_ttl`: Configured evidence freshness window.
 /// - `probe_mode`: Existing capability interpretation policy.
+/// - `prevalidate_destination_tls`: Whether certificate suspensions exclude HTTPS candidates.
 fn selection_stats<'a>(
     records: impl IntoIterator<Item = &'a ProxyRecord>,
     country: &str,
@@ -87,6 +88,7 @@ fn selection_stats<'a>(
     now: SystemTime,
     probe_ttl: Duration,
     probe_mode: ProbeMode,
+    prevalidate_destination_tls: bool,
 ) -> SelectionStats {
     let mut stats = SelectionStats::default();
 
@@ -142,7 +144,15 @@ fn selection_stats<'a>(
             stats.https_rejected += 1;
         }
 
-        if is_eligible(record, country, require_https, destination, now, probe_mode) {
+        if is_eligible(
+            record,
+            country,
+            require_https,
+            destination,
+            now,
+            probe_mode,
+            prevalidate_destination_tls,
+        ) {
             stats.eligible += 1;
         }
     }
@@ -203,6 +213,7 @@ impl ProxyInventory {
             now,
             self.config.probe_ttl,
             self.probe_mode(),
+            self.prevalidate_destination_tls,
         ))
     }
 }
@@ -332,6 +343,7 @@ impl ProxyInventory {
                 now,
                 self.config.probe_ttl,
                 self.probe_mode(),
+                self.prevalidate_destination_tls,
             );
             tracing::debug!(target: "arachnea_proxy::core::proxy_inventory::selection",
                 country = %country,
@@ -516,6 +528,7 @@ impl ProxyInventory {
                 SystemTime::now(),
                 self.config.probe_ttl,
                 self.probe_mode(),
+                self.prevalidate_destination_tls,
             );
             let protocol_conflict_count = records
                 .iter()

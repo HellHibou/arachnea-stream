@@ -529,11 +529,12 @@ impl SimpleHttpClient {
                 token.record_accepted().await;
             }
         }
-        let retry_rejection =
-            matches!(
+        let retry_rejection = selected.selection_token.is_some()
+            && matches!(
                 response_decision,
                 ProxyResponseDecision::RejectedForDestination { .. }
-            ) && crate::core::ProxySearchContext::current().is_some_and(|search| {
+            )
+            && crate::core::ProxySearchContext::current().is_some_and(|search| {
                 search.can_start()
                     && crate::core::proxy_retry_allowed(
                         &request.method,

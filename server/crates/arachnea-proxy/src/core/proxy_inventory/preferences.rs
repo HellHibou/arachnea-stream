@@ -156,6 +156,7 @@ impl ProxyInventory {
                     Some(destination),
                     SystemTime::now(),
                     self.probe_mode(),
+                    self.prevalidate_destination_tls,
                 )
             {
                 if let Some(search) = ProxySearchContext::current() {
@@ -215,6 +216,7 @@ impl ProxyInventory {
                             Some(destination),
                             now,
                             self.probe_mode(),
+                            self.prevalidate_destination_tls,
                         )
                 }) && !search
                     .as_ref()
@@ -286,6 +288,7 @@ impl ProxyInventory {
                     destination,
                     system_now,
                     self.probe_mode(),
+                    self.prevalidate_destination_tls,
                 )
         });
         if let Some(record) = record {
@@ -301,6 +304,7 @@ impl ProxyInventory {
                     destination,
                     system_now,
                     self.probe_mode(),
+                    self.prevalidate_destination_tls,
                 )
                 .then_some(record);
             }

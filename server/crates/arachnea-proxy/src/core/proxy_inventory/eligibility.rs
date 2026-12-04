@@ -73,6 +73,7 @@ pub(super) fn needs_capability_probe(record: &ProxyRecord, require_https: bool) 
 /// * `destination` - Final origin used for capability checks and destination-specific exclusions.
 /// * `now` - Reference wall-clock time used for age and cooldown comparisons.
 /// * `probe_mode` - Strict or relaxed policy governing acceptance of unmeasured capabilities.
+/// * `prevalidate_destination_tls` - Whether endpoint-wide certificate suspensions apply.
 ///
 pub(super) fn is_selection_candidate(
     record: &ProxyRecord,
@@ -81,6 +82,7 @@ pub(super) fn is_selection_candidate(
     destination: Option<&Destination>,
     now: SystemTime,
     probe_mode: ProbeMode,
+    prevalidate_destination_tls: bool,
 ) -> bool {
     if record.proxy_tls_certificate == ProxyCapabilityStatus::Unavailable {
         return false;
@@ -109,6 +111,7 @@ pub(super) fn is_selection_candidate(
         destination,
         now,
         probe_mode,
+        prevalidate_destination_tls,
     )
 }
 
@@ -121,6 +124,7 @@ pub(super) fn is_selection_candidate(
 /// * `destination` - Final origin used for capability checks and destination-specific exclusions.
 /// * `now` - Reference wall-clock time used for age and cooldown comparisons.
 /// * `probe_mode` - Strict or relaxed policy governing acceptance of unmeasured capabilities.
+/// * `prevalidate_destination_tls` - Whether endpoint-wide certificate suspensions apply.
 pub(super) fn is_eligible(
     record: &ProxyRecord,
     country: &str,
@@ -128,7 +132,11 @@ pub(super) fn is_eligible(
     destination: Option<&Destination>,
     now: SystemTime,
     probe_mode: ProbeMode,
+    prevalidate_destination_tls: bool,
 ) -> bool {
+    if require_https && prevalidate_destination_tls && record.destination_tls_suspended(now) {
+        return false;
+    }
     if record.health_evidence.evicted_at.is_some()
         || record.proxy_tls_certificate == ProxyCapabilityStatus::Unavailable
     {
@@ -257,6 +265,7 @@ pub(super) fn can_reach_https_destination(record: &ProxyRecord, probe_mode: Prob
 /// # Arguments
 /// * `record` - Proxy record whose endpoint and runtime evidence are inspected or updated.
 /// * `probe_mode` - Strict or relaxed policy governing acceptance of unmeasured capabilities.
+/// * `prevalidate_destination_tls` - Whether endpoint-wide certificate suspensions apply.
 fn can_reach_http_destination(record: &ProxyRecord, probe_mode: ProbeMode) -> bool {
     match (probe_mode, record.http_forwarding) {
         (_, ProxyCapabilityStatus::Available) => true,

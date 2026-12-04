@@ -71,11 +71,9 @@ impl ArachneaProxyCore {
         let state = states.get(&pool.name)?;
         if let Some(selected) = &state.selected {
             if state.statuses.get(selected) == Some(&ProxyPoolMemberStatus::Ok) {
-                return pool
-                    .proxy_nodes
-                    .iter()
-                    .find(|node| node.name == *selected)
-                    .cloned();
+                if let Some(node) = pool.proxy_nodes.iter().find(|node| node.name == *selected) {
+                    return Some(node.clone());
+                }
             }
         }
         pool.proxy_nodes
@@ -97,11 +95,9 @@ impl ArachneaProxyCore {
         let state = states.get(&pool.name)?;
         if let Some(selected) = &state.selected {
             if state.statuses.get(selected) != Some(&ProxyPoolMemberStatus::Ko) {
-                return pool
-                    .proxy_nodes
-                    .iter()
-                    .find(|node| node.name == *selected)
-                    .cloned();
+                if let Some(node) = pool.proxy_nodes.iter().find(|node| node.name == *selected) {
+                    return Some(node.clone());
+                }
             }
         }
         pool.proxy_nodes

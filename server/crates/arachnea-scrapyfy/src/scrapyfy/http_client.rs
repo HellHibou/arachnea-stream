@@ -297,6 +297,8 @@ impl HttpClient {
             && http_config.proxy_retry_replayable == self.http_config.proxy_retry_replayable
             && http_config.request_mode() == self.http_config.request_mode()
             && http_config.browser_profile() == self.http_config.browser_profile()
+            && http_config.proxy_prevalidate_destination_tls
+                == self.http_config.proxy_prevalidate_destination_tls
             && http_config.proxy_countries_hint() == self.http_config.proxy_countries_hint()
             && http_config.proxy_domain_group == self.http_config.proxy_domain_group
             && http_config.proxy_affinity == self.http_config.proxy_affinity

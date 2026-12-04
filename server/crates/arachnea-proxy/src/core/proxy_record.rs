@@ -138,7 +138,7 @@ pub struct ProxyDestinationFailure {
 /// addresses are automatically bracketed during conversion to [`ProxyNode`].
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ProxyRecord {
-    /// Positive health facts; legacy attempt timestamps are not migrated into evidence.
+    /// Health dates and independent TLS security evidence; legacy attempts are not positive facts.
     #[serde(default)]
     pub health_evidence: super::ProxyHealthEvidence,
     /// Latest contextual observations, bounded to 64 contexts per endpoint.
@@ -244,6 +244,22 @@ pub struct ProxyKey {
 }
 
 impl ProxyRecord {
+    /// Checks the endpoint-wide certificate suspension without changing HTTP eligibility.
+    ///
+    /// # Arguments
+    /// - `now`: Wall-clock time used to evaluate the bounded security suspension.
+    pub(crate) fn destination_tls_suspended(&self, now: SystemTime) -> bool {
+        self.health_evidence
+            .destination_tls_rejected_at
+            .is_some_and(|rejected| {
+                self.health_evidence
+                    .destination_tls_revalidated_at
+                    .is_none_or(|validated| validated <= rejected)
+                    && now.duration_since(rejected).unwrap_or_default()
+                        < crate::PROXY_DESTINATION_TLS_SUSPENSION
+            })
+    }
+
     /// Records a completed phase without erasing an earlier positive fact.
     ///
     /// # Arguments

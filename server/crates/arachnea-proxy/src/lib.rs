@@ -98,6 +98,22 @@ pub const PROXY_CONNECT_ESTABLISHMENT_TIMEOUT: Duration = Duration::from_secs(2 
 #[cfg(feature = "core")]
 pub const PROXY_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// Enable destination certificate prevalidation in every operational profile by default.
+#[cfg(feature = "core")]
+pub const PROXY_DEFAULT_PREVALIDATE_DESTINATION_TLS: bool = true;
+/// Endpoint-wide suspension after a rejected destination certificate, in seconds.
+#[cfg(feature = "core")]
+pub const PROXY_DESTINATION_TLS_SUSPENSION: Duration = Duration::from_secs(600);
+/// Maximum reuse age of a successful exact-route destination TLS preflight.
+#[cfg(feature = "core")]
+pub const PROXY_DESTINATION_TLS_CACHE_TTL: Duration = Duration::from_secs(300);
+/// Maximum simultaneous destination TLS preflights per core, independent of inventory probes.
+#[cfg(feature = "core")]
+pub(crate) const PROXY_DESTINATION_TLS_CONCURRENCY: usize = 2;
+/// Maximum successful exact-route destination TLS preflights retained per core.
+#[cfg(feature = "core")]
+pub const PROXY_DESTINATION_TLS_CACHE_CAPACITY: usize = 512;
+
 /// Default duration for excluding a proxy from one exact destination after a
 /// destination-scoped failure such as an HTTP 403 origin rejection.
 #[cfg(feature = "core")]
@@ -151,6 +167,15 @@ pub const PROXY_PARAMETER_COUNTRIES: &str = "countries";
 /// Request override for direct fallback when no country proxy is available.
 #[cfg(feature = "core")]
 pub const PROXY_PARAMETER_FALLBACK_DIRECT: &str = "fallback_direct";
+
+/// Request override for destination TLS prevalidation before proxy selection.
+#[cfg(feature = "core")]
+pub const PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS: &str = "prevalidate_destination_tls";
+
+/// HTTP header carrying the boolean destination TLS prevalidation override.
+#[cfg(feature = "core")]
+pub const PROXY_HEADER_PARAMETER_PREVALIDATE_DESTINATION_TLS: &str =
+    "Arachnea-Proxy-Prevalidate-Destination-TLS";
 
 /// HTTP header carrying the boolean direct-fallback override.
 #[cfg(feature = "core")]

@@ -252,6 +252,9 @@ pub enum ScraperAction {
         /// Optional upstream redirect-following policy embedded in the public proxy URL.
         #[serde(default)]
         proxy_follow_redirects: Option<ProxyFollowRedirects>,
+        /// Optional destination TLS prevalidation override embedded as a proxy routing header.
+        #[serde(default)]
+        proxy_prevalidate_destination_tls: Option<bool>,
     },
 
     /// Resolves every current value relative to an ancestor of the fetched page URL.
@@ -270,6 +273,9 @@ pub enum ScraperAction {
         /// Optional upstream redirect-following policy embedded in the public proxy URL.
         #[serde(default)]
         proxy_follow_redirects: Option<ProxyFollowRedirects>,
+        /// Optional destination TLS prevalidation override embedded as a proxy routing header.
+        #[serde(default)]
+        proxy_prevalidate_destination_tls: Option<bool>,
     },
 
     /// Replaces every current value with its parsed URL host when possible.
@@ -576,6 +582,7 @@ impl ScraperAction {
                 proxy_headers,
                 proxy_replace_all,
                 proxy_follow_redirects,
+                proxy_prevalidate_destination_tls,
             } => resolve_url::apply(
                 texts,
                 request_url,
@@ -584,6 +591,7 @@ impl ScraperAction {
                 proxy_headers,
                 proxy_replace_all,
                 proxy_follow_redirects.as_ref(),
+                *proxy_prevalidate_destination_tls,
             ),
             ScraperAction::ResolveUrlFromParent {
                 levels,
@@ -591,6 +599,7 @@ impl ScraperAction {
                 proxy_headers,
                 proxy_replace_all,
                 proxy_follow_redirects,
+                proxy_prevalidate_destination_tls,
             } => resolve_url::apply_from_parent(
                 texts,
                 request_url,
@@ -601,6 +610,7 @@ impl ScraperAction {
                     proxy_headers,
                     proxy_replace_all,
                     proxy_follow_redirects: proxy_follow_redirects.as_ref(),
+                    proxy_prevalidate_destination_tls: *proxy_prevalidate_destination_tls,
                 },
             ),
             ScraperAction::GetUrlHost => get_url_host::apply(texts),
@@ -718,16 +728,19 @@ impl ScraperAction {
                 proxy_headers,
                 proxy_replace_all,
                 proxy_follow_redirects,
+                proxy_prevalidate_destination_tls,
             }
             | ScraperAction::ResolveUrlFromParent {
                 proxy,
                 proxy_headers,
                 proxy_replace_all,
                 proxy_follow_redirects,
+                proxy_prevalidate_destination_tls,
                 ..
             } if (!proxy_replace_all.is_empty()
                 || !proxy_headers.is_empty()
-                || proxy_follow_redirects.is_some())
+                || proxy_follow_redirects.is_some()
+                || proxy_prevalidate_destination_tls.is_some())
                 && !*proxy =>
             {
                 Err(anyhow::anyhow!(

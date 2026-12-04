@@ -89,6 +89,9 @@ impl HttpClient {
                 serde_json::to_string(&proxy_countries).expect("country list serializes"),
             );
         }
+        if let Some(value) = self.http_config.proxy_prevalidate_destination_tls {
+            builder = builder.proxy_parameter("prevalidate_destination_tls", value.to_string());
+        }
         if let Some(proxy_affinity) = self
             .http_config
             .proxy_affinity

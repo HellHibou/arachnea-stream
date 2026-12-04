@@ -22,6 +22,7 @@ use arachnea_proxy::http::proxy_service::proxied_url_with_countries_and_options;
 /// * `proxy_headers` - Extra proxy-request headers resolved from runtime parameters and the request origin.
 /// * `proxy_replace_all` - Post-response replacement rules attached to the generated proxy URL.
 /// * `proxy_follow_redirects` - Optional redirect-following policy attached to the generated proxy URL.
+/// * `proxy_prevalidate_destination_tls` - Optional boolean routing override; omission inherits the core policy.
 ///
 /// # Returns
 ///
@@ -36,10 +37,16 @@ pub(super) fn apply(
     proxy_headers: &HashMap<String, String>,
     proxy_replace_all: &[ProxyReplaceAllConfig],
     proxy_follow_redirects: Option<&ProxyFollowRedirects>,
+    proxy_prevalidate_destination_tls: Option<bool>,
 ) -> Vec<String> {
     let base_url = Url::parse(request_url).ok();
     let proxy_path = proxy.then(|| proxy_path(params)).flatten();
-    let proxy_headers = resolve_proxy_headers(params, request_url, proxy_headers);
+    let proxy_headers = resolve_proxy_headers(
+        params,
+        request_url,
+        proxy_headers,
+        proxy_prevalidate_destination_tls,
+    );
 
     texts
         .into_iter()
@@ -82,6 +89,8 @@ pub(super) struct ParentUrlProxyPolicy<'a> {
     pub(super) proxy_replace_all: &'a [ProxyReplaceAllConfig],
     /// Borrowed redirect-following policy.
     pub(super) proxy_follow_redirects: Option<&'a ProxyFollowRedirects>,
+    /// Optional destination certificate preflight policy for the generated proxy URL.
+    pub(super) proxy_prevalidate_destination_tls: Option<bool>,
 }
 
 /// Applies the `resolve_url_from_parent` scraper action by resolving every
@@ -112,12 +121,18 @@ pub(super) fn apply_from_parent(
         proxy_headers,
         proxy_replace_all,
         proxy_follow_redirects,
+        proxy_prevalidate_destination_tls,
     } = options;
     let base_url = Url::parse(request_url)
         .ok()
         .and_then(|url| ancestor_base_url(&url, levels));
     let proxy_path = proxy.then(|| proxy_path(params)).flatten();
-    let proxy_headers = resolve_proxy_headers(params, request_url, proxy_headers);
+    let proxy_headers = resolve_proxy_headers(
+        params,
+        request_url,
+        proxy_headers,
+        proxy_prevalidate_destination_tls,
+    );
 
     texts
         .into_iter()
@@ -158,10 +173,12 @@ pub(super) fn apply_from_parent(
 /// * `params` - Runtime parameters available to query templates and action pipelines.
 /// * `request_url` - URL of the current response, used as the base for URL and header templates.
 /// * `configured_headers` - Header templates to resolve before encoding a proxied media URL.
+/// * `prevalidate_destination_tls` - Explicit action option overriding the corresponding configured header.
 fn resolve_proxy_headers<'a>(
     params: &HashMap<String, String>,
     request_url: &str,
     configured_headers: &'a HashMap<String, String>,
+    prevalidate_destination_tls: Option<bool>,
 ) -> Vec<(&'a str, String)> {
     let request_origin = Url::parse(request_url)
         .ok()
@@ -169,7 +186,7 @@ fn resolve_proxy_headers<'a>(
         .filter(|origin| origin != "null")
         .unwrap_or_default();
 
-    configured_headers
+    let headers = configured_headers
         .iter()
         .map(|(name, value)| {
             let (value, _missing_keys) =
@@ -181,7 +198,22 @@ fn resolve_proxy_headers<'a>(
                     .replace("{request_origin}", &request_origin),
             )
         })
-        .collect()
+        .collect::<Vec<_>>();
+    #[cfg(feature = "arachnea-proxy")]
+    {
+        let mut headers = headers;
+        if let Some(value) = prevalidate_destination_tls {
+            let name = arachnea_proxy::core::PROXY_HEADER_PARAMETER_PREVALIDATE_DESTINATION_TLS;
+            headers.retain(|(header, _)| !header.eq_ignore_ascii_case(name));
+            headers.push((name, value.to_string()));
+        }
+        headers
+    }
+    #[cfg(not(feature = "arachnea-proxy"))]
+    {
+        let _ = prevalidate_destination_tls;
+        headers
+    }
 }
 
 /// Returns the non-empty configured public proxy path from runtime parameters.

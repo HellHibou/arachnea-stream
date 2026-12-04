@@ -79,6 +79,7 @@ impl ArachneaProxyCore {
     ///   cooldown filtering.
     /// - `affinity`: Optional opaque request affinity.
     /// - `domain_group`: Optional domain group supplying default proxies.
+    /// - `prevalidate_destination_tls`: Effective request-local HTTPS security policy.
     /// # Returns
     ///
     /// Concrete proxy node selected from the inventory.
@@ -94,12 +95,18 @@ impl ArachneaProxyCore {
         destination: &Destination,
         affinity: Option<&str>,
         domain_group: &[String],
+        prevalidate_destination_tls: bool,
     ) -> Result<ProxyNode> {
         let inventory = self.proxy_inventory.as_ref().ok_or_else(|| {
             ProxyError::RouteUnavailable(
                 "dynamic proxy inventory not configured for requested countries".to_string(),
             )
         })?;
+        // Tunnel capability may be needed for a later hop even when the origin is HTTP.
+        let inventory = inventory
+            .as_ref()
+            .clone()
+            .with_destination_tls_prevalidation(prevalidate_destination_tls);
         let record = inventory
             .select_any_for_destination_with_domain_group(
                 countries,

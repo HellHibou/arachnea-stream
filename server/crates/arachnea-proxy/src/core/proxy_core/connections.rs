@@ -159,6 +159,10 @@ impl ArachneaProxyCore {
                 } else {
                     self.resolve_proxy_pools_in_chain(&chain, &request).await?
                 };
+                if self.pinned_route.is_some() {
+                    self.prevalidate_destination_tls(&resolved_chain, &request)
+                        .await?;
+                }
                 match self.connect_chain(&resolved_chain.chain, &request).await {
                     Ok(mut stream) => {
                         stream.metadata_mut().route_name = Some(decision.selected_chain);
@@ -290,6 +294,10 @@ impl ArachneaProxyCore {
                 } else {
                     self.resolve_proxy_pools_in_chain(&chain, &request).await?
                 };
+                if self.pinned_route.is_some() {
+                    self.prevalidate_destination_tls(&resolved_chain, &request)
+                        .await?;
+                }
                 let use_absolute_form = !request.has_resolved_ip()
                     && request.destination.protocol == ApplicationProtocol::Http
                     && resolved_chain

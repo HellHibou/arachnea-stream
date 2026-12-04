@@ -503,6 +503,7 @@ impl ProxyInventory {
                         destination,
                         SystemTime::now(),
                         ProbeMode::Strict,
+                        self.prevalidate_destination_tls,
                     )
             })
         {
@@ -573,6 +574,7 @@ impl ProxyInventory {
                     destination,
                     now,
                     self.probe_mode(),
+                    self.prevalidate_destination_tls,
                 )
             })
             .collect();
@@ -674,6 +676,7 @@ impl ProxyInventory {
                 destination,
                 SystemTime::now(),
                 self.probe_mode(),
+                self.prevalidate_destination_tls,
             ) {
                 continue;
             }
@@ -744,7 +747,7 @@ impl ProxyInventory {
                                 "skipped stale queued proxy candidate");
                             return None;
                         };
-                        if !is_selection_candidate(&candidate, candidate.country.as_deref()?, require_https, None, SystemTime::now(), inventory.probe_mode()) {
+                        if !is_selection_candidate(&candidate, candidate.country.as_deref()?, require_https, None, SystemTime::now(), inventory.probe_mode(), inventory.prevalidate_destination_tls) {
                             tracing::debug!(proxy = %authority, phase = "tcp", reason = "currently_ineligible",
                                 "skipped stale queued proxy candidate");
                             return None;
@@ -831,6 +834,7 @@ impl ProxyInventory {
                     destination,
                     SystemTime::now(),
                     self.probe_mode(),
+                    self.prevalidate_destination_tls,
                 ))
             .then_some(latest)
             }.await;
@@ -914,6 +918,7 @@ impl ProxyInventory {
                     destination,
                     SystemTime::now(),
                     self.probe_mode(),
+                    self.prevalidate_destination_tls,
                 )
         }) {
             Some("currently_ineligible")

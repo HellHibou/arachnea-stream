@@ -21,6 +21,26 @@ fn extracts_registered_parameter_headers() {
         Some(r#"["BE"]"#)
     );
 
+    let mut prevalidation = ClientContext::new();
+    insert_loopback_parameter(&mut prevalidation, "prevalidate_destination_tls", "false").unwrap();
+    assert_eq!(
+        prevalidation.get_string("prevalidate_destination_tls"),
+        Some("false")
+    );
+    assert!(
+        insert_loopback_parameter(&mut prevalidation, "prevalidate_destination_tls", "true")
+            .is_err()
+    );
+    assert!(insert_loopback_parameter(
+        &mut ClientContext::new(),
+        "prevalidate_destination_tls",
+        "yes"
+    )
+    .is_err());
+    assert!(should_strip_header(
+        crate::PROXY_HEADER_PARAMETER_PREVALIDATE_DESTINATION_TLS,
+        &crate::core::ParameterRegistry::with_defaults().into_definitions()
+    ));
     let mut merged = ClientContext::new();
     insert_loopback_parameter(&mut merged, "countries", r#"["FR", "be", "BE"]"#).unwrap();
     insert_loopback_parameter(&mut merged, "countries", r#"["BE", "FR"]"#).unwrap();

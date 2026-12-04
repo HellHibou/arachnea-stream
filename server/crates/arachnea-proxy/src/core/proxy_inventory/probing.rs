@@ -290,6 +290,7 @@ impl ProxyInventory {
                 destination,
                 SystemTime::now(),
                 self.probe_mode(),
+                self.prevalidate_destination_tls,
             )
             .then_some(candidate);
         };
@@ -313,6 +314,7 @@ impl ProxyInventory {
             destination,
             SystemTime::now(),
             self.probe_mode(),
+            self.prevalidate_destination_tls,
         ) {
             return None;
         }
@@ -332,6 +334,7 @@ impl ProxyInventory {
                         destination,
                         SystemTime::now(),
                         self.probe_mode(),
+                        self.prevalidate_destination_tls,
                     ))
                 .then_some(record);
             }
@@ -359,7 +362,7 @@ impl ProxyInventory {
             tracing::debug!(
                 proxy = %authority,
                 source = "exchange",
-                admissible = is_eligible(&record, &country, require_https, destination, SystemTime::now(), self.probe_mode()),
+                admissible = is_eligible(&record, &country, require_https, destination, SystemTime::now(), self.probe_mode(), self.prevalidate_destination_tls),
                 require_https,
                 http_forwarding = ?record.http_forwarding,
                 https_tunnel = ?record.https_tunnel,
@@ -403,6 +406,7 @@ impl ProxyInventory {
             destination,
             SystemTime::now(),
             self.probe_mode(),
+            self.prevalidate_destination_tls,
         )
         .then_some(record)
     }

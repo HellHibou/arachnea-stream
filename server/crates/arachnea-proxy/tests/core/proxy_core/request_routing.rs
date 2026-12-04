@@ -43,16 +43,63 @@ async fn parameter_handler_appends_request_local_proxy() {
         ClientParameter::String(r#"["CA", "US"]"#.to_string()),
     );
 
-    let stream = core
-        .connect_request(
+    context.insert(
+        crate::core::PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS,
+        ClientParameter::Bool(false),
+    );
+    let selected = core
+        .select_for_request(
             ConnectRequest::new(Destination::host_port("example.com", 443))
                 .with_client_context(context),
         )
+        .await
+        .unwrap();
+    // The pinned route retains the request override when a connector supplies no parameters.
+    let stream = selected
+        .core
+        .connect_request(ConnectRequest::new(Destination::host_port(
+            "example.com",
+            443,
+        )))
         .await;
 
     assert!(stream.is_ok());
     let request = accept.await.unwrap();
     assert!(request.starts_with("CONNECT example.com:443 "));
+    let direct = ArachneaProxyCore::new(ProxyConfig::default()).unwrap();
+    let mut invalid = ClientContext::new();
+    invalid.insert(
+        crate::core::PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS,
+        ClientParameter::String("yes".into()),
+    );
+    assert!(matches!(
+        direct
+            .connect_request(
+                ConnectRequest::new(Destination::host_port("invalid.example", 443))
+                    .with_client_context(invalid)
+            )
+            .await,
+        Err(crate::core::ProxyError::Config(_))
+    ));
+    let mut generations = Vec::new();
+    for value in [false, true] {
+        let mut context = ClientContext::new();
+        context.insert(
+            crate::core::PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS,
+            ClientParameter::Bool(value),
+        );
+        generations.push(
+            direct
+                .select_for_request(
+                    ConnectRequest::new(Destination::host_port("example.com", 443))
+                        .with_client_context(context),
+                )
+                .await
+                .unwrap()
+                .route_generation,
+        );
+    }
+    assert_ne!(generations[0], generations[1]);
 
     use crate::core::{
         CoexistencePolicy, DynamicCountryRoutingProxyHandler, PrivacyPolicy,

@@ -272,6 +272,74 @@ and for HTTPS destinations fetched by the built-in HTTP client. The server name
 helps distinguish upstream-proxy certificate failures from destination failures;
 the diagnostic does not disable certificate validation or log signed media URLs.
 
+### Destination TLS prevalidation
+
+`security.prevalidate_destination_tls` defaults to `true` in every operational
+profile, including `advanced`. An explicit `false` survives profile expansion.
+Each request can override the default through the built-in parameter
+`prevalidate_destination_tls`, using `ClientParameter::Bool` or the strings
+`true`/`false`. As with countries, HTTP clients can send
+`Arachnea-Proxy-Prevalidate-Destination-TLS: false`; external CONNECT clients can
+use a Basic routing username such as
+`countries=SG&prevalidate_destination_tls=false` with their API key as password.
+The header is consumed locally and never forwarded to the origin. Controller
+proxy URLs carry it in `opts.headers`, including across redirects. Invalid
+boolean routing profiles are rejected before opening a destination.
+
+An explicit request value takes precedence over the pinned route's retained
+policy, then the global security setting. Both `true` and `false` override the
+default. The effective value is part of the selected route's transport identity;
+changing it cannot reuse a transport under a different validation policy. A
+request-local override never changes the shared core configuration or clears
+persisted certificate suspensions. Client and upstream TLS verification remain
+independent.
+
+It is independent of `ProbeMode::Strict`/`Relaxed`, `verify_upstream_tls` and
+`allow_insecure_upstreams`. For the standalone server, configure it under
+`[core.security]`; library callers set `ProxyConfig.security` before resolving
+the configuration. Existing configurations inherit the enabled default.
+
+Before publishing a proxy route to a known HTTPS origin, the core opens a
+separate tunnel through that exact resolved chain and validates the destination
+certificate against public WebPKI roots, using its hostname for SNI and identity
+checks. It sends no HTTP request. This includes cached, preferred, related-origin,
+affinity and static-pool choices, and pinned reconnects. Direct routes and opaque
+TCP destinations are unchanged. CONNECT port 443 identifies an HTTPS origin;
+other ports require an explicitly HTTPS destination from the caller.
+
+A rejected certificate suspends the egress endpoint for **all** HTTPS selections
+with prevalidation enabled for ten minutes. The endpoint remains eligible for
+HTTP and for HTTPS with prevalidation disabled, subject to existing capability,
+authentication, health and destination restrictions. Certificate suspension is
+separate from global `Ko` status and destination failures. Its rejection and
+revalidation dates are stored in `health_evidence`, preserving the existing typed
+storage schema. With a persistent inventory repository, the state survives
+restart and provider refresh; standalone cores without a repository retain it
+in memory. Generic probe success, accepted HTTP responses and disabled preflights
+never clear it. After expiry the endpoint must pass a new actual-origin TLS
+preflight; a success started before a concurrent rejection cannot clear that
+rejection. A certificate failure on a misconfigured origin can therefore
+conservatively suspend an otherwise healthy egress endpoint for other origins.
+
+Pools rotate before acknowledging CONNECT or publishing a selected route, within
+the existing search deadline. Fixed routes fail contextually when no alternative
+exists. Timeouts and non-certificate transport failures retain existing scoped
+failure handling rather than creating a certificate suspension. In a multi-hop
+chain the destination certificate rejection is associated with its final egress;
+all chain endpoints are checked for existing suspensions before use.
+
+Successful checks are cached for five minutes by exact origin and complete route
+fingerprint, with at most 512 entries per core. Concurrent checks of the same
+route are deduplicated and simultaneous preflights are limited to two per core.
+Active suspensions always override positive cache entries. A successful preflight
+is technical evidence, not business acceptance or a durable preferred route.
+
+Disabling prevalidation skips only this extra check and its certificate-suspension
+filter. It does not disable upstream certificate checks or the client's own TLS
+validation. The client uses a fresh tunnel, so its peer certificate can still
+differ from the preflight, and browser trust stores, client certificates or TLS
+policies can differ from the backend's public roots.
+
 HTTP CONNECT diagnostics distinguish upstream tunnel establishment, client
 acknowledgement failures, and relay failures after establishment. Normal relay
 completion includes directional byte totals and elapsed time; relay failures
@@ -934,6 +1002,9 @@ body errors do not rotate. Buffered media transfer errors can retry only for
 GET/HEAD or explicitly replayable operations, within the original search deadline;
 failed transfers do not commit acceptance. Rejections are recorded even when replay is
 unsafe. Search exhaustion is reported without silently switching to direct egress.
+A rejected response received through direct fallback has no selected dynamic
+endpoint to rotate. Its body is read and forwarded normally, preserving the
+origin error payload and its HTTP framing.
 
 Rquest routing leases for contextual searches are owned by the in-flight
 request and released on cancellation. They use the application listener rather

@@ -158,6 +158,10 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Added the request-local `prevalidate_destination_tls` parameter, using the same header and CONNECT routing-profile mechanism as countries. Explicit boolean values override the global default, remain pinned across reconnects and isolate transport reuse by effective TLS policy.
+
+- Added default-enabled `security.prevalidate_destination_tls` in every profile: validate the actual HTTPS origin through the complete selected proxy chain before use, rotate certificate-rejected candidates, and retain endpoint-wide TLS security suspensions for ten minutes without disabling HTTP or explicitly unvalidated HTTPS. Security evidence survives repository reloads and provider refreshes; a bounded five-minute exact-route cache and concurrent-check limits reduce overhead.
+
 - Added shared in-process proxy-route decoding and request-local resolved-IP HTTP execution. Routing, Host, TLS and destination observations retain the logical hostname; direct connections and proxy tunnels use the validated IP, and pinned HTTP requests require caller-checked redirects. The controller reuses the same options decoder.
 
 - Added ephemeral internal and hashed user API-key authentication to the shared application proxy, with 64-byte Base64url tokens, live port/network policies, retired-listener drainage and bounded tunnel revocation. User access defaults to disabled; internal traffic stays available on loopback.
@@ -293,6 +297,8 @@ All notable changes to the server workspace are recorded here.
 - Completed the global rustdoc review of `arachnea-proxy`: normalized `parse_dynamic_country_pool` and reattached ten internal type comments that were separated from their declarations by a blank line, so `ParsedProxyActionHeaders`, the redirect/action types, fallback preparation, probe health/capability state, search work/progress and parsed HTTP head/header items are documented in the generated docs. Runtime code, APIs and feature gates are unchanged.
 
 #### Fixed
+
+- Preserve rejected HTTP response bodies on direct fallback routes: without a selected dynamic proxy to rotate, the media client now forwards the origin error payload instead of returning an empty body with the original `Content-Length`.
 
 - Removed hardcoded default:local access and unauthenticated routing-header access from the shared application listener. Tokens belong in the password field, optional routing parameters in the username; user keys cannot select internal leases or use internal SOCKS5.
 - Removed redundant terminal returns from DNS-enabled proxy core constructors, keeping DNS initialization, inventory ownership and error propagation unchanged.
@@ -513,6 +519,12 @@ All notable changes to the server workspace are recorded here.
 - The Stream translation port now maps `ArachneaHttpError::HttpStatus` to normalized provider categories and injects a process-local budget shared by service identifier. Budgets are created on first use, so changing their catalog parameters requires a restart; consumed units are not refunded after a failed provider attempt.
 
 #### Changed
+
+- Generalized the FranceTV proxy domain group to `ftven.fr`, covering all current and future subdomains for resolver, license and generated manifest requests.
+
+- FranceTV now groups `cloudingest.ftven.fr` with its metadata, authorization and DRM origins for shared eligible proxy defaults, including generated manifest URLs.
+
+- FranceTV now disables proxy destination TLS prevalidation for resolver and license requests and for generated manifest/HLS key proxy URLs, while preserving final-client certificate verification.
 
 - Kept Byse P-256/AES-GCM helpers in JavaScript for the synchronous JIT migration. Adapted the proof kernel to signed 32-bit words with inline rotations and explicit scratch-memory arguments, preserving its hash bits, and bounded proof search by challenge expiry with a three-second verification margin.
 
@@ -866,6 +878,8 @@ All notable changes to the server workspace are recorded here.
 ### <u>arachnea-scrapyfy</u>
 
 #### Added
+
+- Added optional `http.proxy_prevalidate_destination_tls` inheritance and a `proxy_prevalidate_destination_tls` option on `resolve_url`/`resolve_url_from_parent`. Generated proxy URLs retain the locally consumed routing header across redirects; changing the HTTP override rebuilds the transport policy.
 
 - Documented the selected Boa replacement with `quickjs-jit`, its JIT runtime and `quickjs-jit-stdlib`: existing action compatibility, proposed deadline/promise contracts, Byse crypto migration, platform qualification and implementation acceptance criteria. Runtime implementation remains pending.
 - Recorded the approved migration scope and deadline/promise contracts, plus a source-verified 0.14.2 integration blocker: JIT attachment requires the synchronous runtime while stdlib crypto requires the asynchronous runtime. Dependency adaptation or a reduced first stage requires a scope decision before implementation.

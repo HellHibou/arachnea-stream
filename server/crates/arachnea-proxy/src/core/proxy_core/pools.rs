@@ -76,7 +76,7 @@ impl ArachneaProxyCore {
     /// # Errors
     ///
     /// Returns an error when a pool is undeclared or no candidate works.
-    pub(super) async fn resolve_proxy_pools_in_chain(
+    pub(super) async fn resolve_proxy_pools_in_chain_unvalidated(
         &self,
         chain: &ProxyChain,
         request: &ConnectRequest,
@@ -129,6 +129,7 @@ impl ArachneaProxyCore {
                             &request.destination,
                             affinity.as_deref(),
                             &domain_group,
+                            self.requires_destination_tls_prevalidation(request)?,
                         )
                         .await
                     {
@@ -179,7 +180,12 @@ impl ArachneaProxyCore {
                     let (target, check_mode) =
                         proxy_pool_check_target(chain, index, &request.destination)?;
                     let selected = self
-                        .select_proxy_pool_member(&node.name, &target, check_mode)
+                        .select_proxy_pool_member(
+                            &node.name,
+                            &target,
+                            check_mode,
+                            self.requires_destination_tls_prevalidation(request)?,
+                        )
                         .await?;
                     let endpoint = selected.endpoint.clone();
                     pool_selections.push(ProxyPoolSelection {
@@ -207,6 +213,7 @@ impl ArachneaProxyCore {
     /// - `pool_name`: Egress pool name referenced by the chain.
     /// - `target`: Destination used to test candidates.
     /// - `check_mode`: Compatibility check required at this chain position.
+    /// - `secure_destination`: Whether the final origin requires certificate-safe endpoints.
     ///
     /// # Returns
     ///
@@ -221,10 +228,20 @@ impl ArachneaProxyCore {
         pool_name: &str,
         target: &Destination,
         check_mode: ProxyPoolCheckMode,
+        secure_destination: bool,
     ) -> Result<ProxyNode> {
-        let pool = self.config.egress_pool(pool_name).cloned().ok_or_else(|| {
+        let mut pool = self.config.egress_pool(pool_name).cloned().ok_or_else(|| {
             ProxyError::RouteUnavailable(format!("egress pool '{pool_name}' not found"))
         })?;
+        if secure_destination {
+            let mut eligible = Vec::new();
+            for node in pool.proxy_nodes {
+                if !self.node_destination_tls_suspended(&node).await {
+                    eligible.push(node);
+                }
+            }
+            pool.proxy_nodes = eligible;
+        }
         self.mark_proxy_pool_members_untested(&pool);
 
         if check_mode == ProxyPoolCheckMode::Tunnel {
@@ -347,6 +364,7 @@ impl ArachneaProxyCore {
     /// - `node`: Candidate proxy node to test.
     /// - `target`: Destination used for the compatibility check.
     /// - `check_mode`: Compatibility check required at this chain position.
+    /// - `secure_destination`: Whether the final origin requires certificate-safe endpoints.
     ///
     /// # Errors
     ///
