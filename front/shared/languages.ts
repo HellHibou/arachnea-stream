@@ -119,11 +119,22 @@ export function getLanguageNativeName(code: string | null | undefined): string |
 /**
  * Returns the flag emoji of a language.
  *
+ * When the full code is not catalogued but contains a `-` (for example a
+ * regional variant such as `zh-HK`), the base subtag before the first `-`
+ * is tried as a fallback (`zh-HK` -> `zh`).
+ *
  * @param code Raw language code.
  * @returns Flag emoji, or `null` when the code is unknown.
  */
 export function getLanguageFlag(code: string | null | undefined): string | null {
-  return getLanguage(code)?.flag ?? null
+  const flag = getLanguage(code)?.flag
+  if (flag) return flag
+
+  if (typeof code === 'string' && code.includes('-')) {
+    return getLanguage(code.split('-')[0])?.flag ?? null
+  }
+
+  return null
 }
 
 /**

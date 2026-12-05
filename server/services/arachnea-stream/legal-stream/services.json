@@ -14,5 +14,6 @@
   { "path": "telemb-be.yaml", "enabled": false },
   { "path": "telesambre-be.yaml", "enabled": false },
   { "path": "rmcbfmplay-fr.yaml", "enabled": false },
-  { "path": "fawesome-tv.yaml", "enabled": true }
+  { "path": "fawesome-tv.yaml", "enabled": true },
+  { "path": "mewatch-sg.yaml", "enabled": false }
 ]

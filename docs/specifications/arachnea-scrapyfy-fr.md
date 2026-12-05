@@ -301,7 +301,9 @@ template runtime. Une liste JSON runtime peut être développée avec
 `http.proxy_countries: ["{proxy_countries}"]` et combinée avec des entrées
 statiques. Un pays unique doit aussi employer une liste à un élément, par exemple
 `http.proxy_countries: ["US"]`. Le champ singulier `proxy_country` n'est pas
-accepté.
+accepté. Pour les sous-requêtes, le contexte de template inclut aussi les valeurs
+d'entrée extraites par l'élément parent lorsque la sous-requête effectue sa
+propre requête, ce qui permet à un champ par titre de choisir les pays proxy.
 
 `proxy_domain_group` est une liste statique optionnelle de noms de domaines.
 Le proxy normalise la casse, IDNA et le point final, ignore les entrées invalides
@@ -911,6 +913,13 @@ Les entrées HTML et JSON acceptent les sous-requêtes. Seules les requêtes rac
 JSON exposent une liste sœur `sub_queries` ; une requête racine HTML doit attacher
 les requêtes supplémentaires à ses entrées. Les sous-requêtes HTML/JSON imbriquées
 peuvent à leur tour déclarer `sub_queries`.
+
+Les sous-requêtes d'entrée et les sous-requêtes sœurs récupérées via
+`request_actions` résolvent leurs options `http` compatibles avec les templates
+avec les paramètres de la sous-requête avant la requête ; `http.proxy_countries`
+peut donc choisir les pays proxy depuis un champ d'entrée. Les sous-requêtes
+sœurs exécutées via le chemin générique `request_pointer` conservent la
+configuration HTTP du client parent.
 
 ### Structure commune (`SubQueryCommon`)
 

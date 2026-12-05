@@ -401,6 +401,10 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- mewatch now returns its top-level header categories (Live TV, Languages, Series, Movies, Sports, News, Kids and Premium) from the catalogue config and loads the home and category page carousels through deferred banners served by `get_banners`.
+
+- mewatch category pages now publish the current category's subcategories from the matching header navigation node (for example Dramas, Comedies and Entertainment for Series) instead of leaving `categories` empty or repeating the site-wide list returned by `load_home`.
+
 - Twitch now exposes Browse, Games, IRL, Music, Creative and Esports as navigation categories, discovers the homepage and directory rails from Twitch's website operations, and loads the featured live carousel through deferred banners. Collection links use their upstream listings; public results paginate in bounded local windows because Twitch rejects unauthenticated cursor continuation.
 
 - Added a YAML-only Byse hoster resolver for `kaydendown.lol` and mirrors identified by their Byse frontend. It follows the playback iframe origin, signs ephemeral P-256 session attestations, solves the player proof, authenticates/decrypts AES-GCM playback and returns stream qualities and external subtitles without Rust changes.
@@ -576,8 +580,14 @@ All notable changes to the server workspace are recorded here.
 - M6 Play now allows 20 seconds instead of 5 for the optional login-page and JavaScript-bundle API-key lookup before using the bundled fallback key. The longer budget gives cold localized French-proxy discovery time to complete for the two `www.6play.fr` requests instead of forcing an early fallback; discovered keys still live 15 minutes, fallback keys one minute, and all other proxy search deadlines and replay rules are unchanged.
 - `players[].lang` now carries a shared language catalog code or `original` instead of source-specific version codes. Anime-Sama, Frenchanimes and Wiflix convert `vostfr` to `original`, French variants to `fr` (with `fr-CA` kept for `vqc`), and `va`/`vj`/`var`/`vkr`/`vcn` to `en`/`ja`/`ar`/`ko`/`zh`. Every non-French audio version also declares `lang/subtitles: [fr]` with `lang/subtitles/source: embedded` for subtitles burned into the video; French audio versions declare none. Unknown codes stay unchanged. No Rust action, resolver or facade change was needed, and `subtitles[]` remains reserved for downloadable WebVTT tracks. Deploy with the matching public frontend.
 
+- mewatch now normalises the language names returned by `AudioLanguages` and the player language fields to ISO 639-1 codes through a shared `language_codes` map, so `lang`, `lang/audio`, player `lang` and subtitle `lang` use the frontend language catalog codes. Cantonese, which has no ISO 639-1 code, is grouped under `zh`.
+
 
 #### Fixed
+
+- mewatch `get_players` now derives the video sub-query proxy countries from the title's `geoloc` value instead of always forcing Singapore. Titles marked `Worldwide` request the video API without a country hint, while Singapore titles keep the Singapore egress.
+
+- mewatch `get_players` now copies the intro and outro chapters onto every player entry instead of leaving them at the response root, so resolved players expose the chapter markers needed by skip controls and auto-skip preferences.
 
 - Reimplemented the disabled Rumble YAML source with four independently paginated home feeds, complete embedded-JSON card extraction, next-button pagination that preserves filters, and an object-shaped player resolver. Video resolution now supports HLS master/fallback playlists, available MP4/WebM alternatives and captions. The source remains absent from the production manifest; its behavior and validation limits are documented in the social-stream README.
 
@@ -878,6 +888,10 @@ All notable changes to the server workspace are recorded here.
 ### <u>arachnea-scrapyfy</u>
 
 #### Added
+
+- JSON scraper entry pointers now resolve `{...}` runtime placeholders and `{@...}` dynamic variables extracted earlier in the same execution, so a later entry or sub-query can target the payload section described by a prior extraction. Pointers without placeholders and `row_pointer` keep their existing behavior.
+
+- Sub-query `http.proxy_countries` templates now resolve against the entry values extracted by their parent query. Entry-level sub-queries reuse the parameters already used for request headers and bodies, and sibling sub-queries merge the parent item's entry values before applying their own HTTP configuration. YAML can therefore derive proxy countries such as `proxy_countries: ["{geoloc}"]` without source-specific Rust code.
 
 - Added optional `http.proxy_prevalidate_destination_tls` inheritance and a `proxy_prevalidate_destination_tls` option on `resolve_url`/`resolve_url_from_parent`. Generated proxy URLs retain the locally consumed routing header across redirects; changing the HTTP override rebuilds the transport policy.
 

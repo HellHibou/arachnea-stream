@@ -311,6 +311,17 @@ async fn execute_query_internal(
             // b. Execute entry-level sub-queries (recursion).
             execute_entry_sub_queries(query, &mut item, &request_url, context).await?;
 
+            // Entry values are exposed to sibling sub-query HTTP templates so a
+            // sub-query can derive runtime options such as proxy countries.
+            let item_params = if query.sub_queries().is_empty() {
+                None
+            } else {
+                Some(build_sub_query_params(
+                    context.params,
+                    &collect_entry_values(&item),
+                ))
+            };
+
             // c. Execute sibling sub-queries (recursion via Box::pin).
             for sibling in query.sub_queries() {
                 // Check if this sibling sub-query has a context_pointer, which
@@ -430,9 +441,15 @@ async fn execute_query_internal(
                                                 &url,
                                                 Some(ctx),
                                             )?;
-                                            let client = context
-                                                .http_client
-                                                .configured(sibling.http_config().clone());
+                                            let mut sibling_http_config =
+                                                sibling.http_config().clone();
+                                            sibling_http_config.resolve_collection_params(
+                                                "sibling sub-query",
+                                                sibling.name(),
+                                                item_params.as_ref().unwrap_or(context.params),
+                                            )?;
+                                            let client =
+                                                context.http_client.configured(sibling_http_config);
                                             let response = fetch_single(
                                                 &client,
                                                 FetchRequest {

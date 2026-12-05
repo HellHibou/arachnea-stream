@@ -1,0 +1,967 @@
+id: mewatch-sg
+title: mewatch
+logo: "https://static.mewatch.sg/favicon-192.png?v3"
+description:
+  en: "Singapore's mewatch catalogue: local and international series, movies, news and documentaries, with free and premium titles."
+metadata:
+  languages: [en, zh, ms, ta]
+  geo_countries: [sg]
+  content_types: [movies, series, news, documentaries, anime]
+http:
+  mode: direct
+  error_on_statuses: [400, 401, 403, 404, 429, 500, 502, 503, 504]
+
+constants:
+  - name: base_url
+    value: "https://www.mewatch.sg"
+  - name: api_base
+    value: "https://cdn.mewatch.sg/api"
+  - name: language
+    value: "en"
+  - name: page_size
+    value: "24"
+  - name: catalogue_context
+    value: "sub=Anonymous&segments=all&lang={language}"
+
+shared:
+  media_types: &media_types
+    - collection
+    - video
+    - video/movie
+    - video/show/serie
+
+  media_type_actions: &media_type_actions
+    - type: regex_replace_all
+      pattern: '^/movie/[^?#]+$'
+      replacement: video/movie
+    - type: regex_replace_all
+      pattern: '^/(?:show|season)/[^?#]+$'
+      replacement: video/show/serie
+    - type: regex_replace_all
+      pattern: '^/episode/[^?#]+$'
+      replacement: video
+    - type: regex_replace_all
+      pattern: '^/(?:cmgo|tvb|cinemaworld|simply-south|movies|series|languages|list|spotlight|recently-added)(?:/[^?#]*)?$'
+      replacement: collection
+    - type: regex_find_all
+      pattern: '^(collection|video(?:/movie|/show/serie)?)$'
+      format: "{1}"
+
+  language_codes: &language_codes
+    # mewatch exposes language names; normalise them to ISO 639-1 codes.
+    English: en
+    Hindi: hi
+    Indosesian: id
+    Indonesian: id
+    Thai: th
+    Vietnamese: vi
+    Italian: it
+    Czech: cs
+    Dutch: nl
+    Russian: ru
+    Spanish: es
+    French: fr
+    Norvegian: no
+    Norwegian: no
+    Swedish: sv
+    Polish: pl
+    Japanese: ja
+    German: de
+    Turkish: tr
+    Latvian: lv
+    Korean: ko
+    Ukrenian: uk
+    Ukrainian: uk
+    Icelandic: is
+    Chinese: zh
+    Georgian: ka
+    Mongolian: mn
+    Tamali: ta
+    Tamil: ta
+    # Cantonese has no ISO 639-1 code and is grouped under Chinese.
+    Cantonese: zh-HK
+    Malay: ms-MY
+
+  language_actions: &language_actions
+    - type: map
+      argument: *language_codes
+
+  public_url_actions: &public_url_actions
+    - type: regex_find_all
+      pattern: '^(/[^?#]*)$'
+      format: "{base_url}{1}"
+
+  card_entries: &card_entries
+    - &field_source
+      name: source
+      type: string
+      actions:
+        - type: format_text
+          argument: "{source}"
+    - &field_program_id
+      name: program-id
+      type: string
+      pointer: /id
+      select: first
+    - &field_title
+      name: title
+      type: string
+      pointer: /title
+      select: first
+    - &field_title_alt
+      name: title/alt
+      type: string
+      pointer: /secondaryLanguageTitle
+      select: first
+    - &field_media_type
+      name: media-type
+      type: string[]
+      pointer: /path
+      actions: *media_type_actions
+    - &field_link
+      name: link
+      type: string
+      pointer: /path
+      select: first
+      actions: *public_url_actions
+    - &field_request_query_url
+      name: request > query_url
+      type: string
+      pointer: /path
+      select: first
+      actions: *public_url_actions
+    - &field_web_link
+      name: web-link
+      type: string
+      pointer: /path
+      select: first
+      actions: *public_url_actions
+    - &field_description
+      name: description
+      type: string
+      pointer: /description
+      select: first
+    - &field_year
+      name: year
+      type: number
+      pointer: /releaseYear
+      select: first
+    - &field_duration
+      name: duration
+      type: number
+      pointer: /duration
+      select: first
+    - &field_theme
+      name: theme
+      type: string[]
+      pointer: /genres/*
+    - &field_lang
+      name: lang
+      type: string[]
+      pointer: /customFields/AudioLanguages/*
+      actions: *language_actions
+    - &field_lang_audio
+      name: lang/audio
+      type: string[]
+      pointer: /customFields/AudioLanguages/*
+      actions: *language_actions
+    - &field_content_advisor
+      name: content-advisor
+      type: string
+      pointer: /classification/name
+      select: first
+    # Access taxonomy avoids confusing subscription downloads with paid streaming.
+    - &field_price
+      name: price
+      type: string
+      actions:
+        - type: build_url
+          base: "{badge}|{categories}"
+          fields:
+            badge: /badge
+            categories: /categories
+        - type: regex_replace_all
+          pattern: '^premium\|.*$'
+          replacement: premium
+        - type: regex_replace_all
+          pattern: '^[^|]*\|.*"offertype:paid".*$'
+          replacement: premium
+        - type: regex_replace_all
+          pattern: '^[^|]*\|.*"offertype:free".*$'
+          replacement: free
+        - type: regex_find_all
+          pattern: '^(free|premium)$'
+          format: "{1}"
+    - &field_img_poster_link
+      name: img/poster > link
+      type: string
+      pointer: /images/tile
+      select: first
+    - &field_img_portrait_link
+      name: img/portrait > link
+      type: string
+      pointer: /images/poster
+      select: first
+    - &field_img_landscape_link
+      name: img/landscape > link
+      type: string
+      pointer: /images/wallpaper
+      select: first
+    - &field_img_preview_link
+      name: img/preview > link
+      type: string
+      pointer: /images/tile
+      select: first
+    - &field_img_logo_link
+      name: img/logo > link
+      type: string
+      pointer: /images/logo
+      select: first
+
+  card_filters: &card_filters
+    - &filter_card_type
+      type: filter_items
+      source: entries
+      field: media-type
+      pattern: '^(collection|video(?:/movie|/show/serie)?)$'
+    - &filter_card_title
+      type: filter_items
+      source: entries
+      field: title
+      pattern: '\S'
+    - &filter_collection_fields
+      type: filter_fields
+      source: entries
+      field: media-type
+      pattern: '^collection$'
+      remove: [link, program-id, duration, year, price, lang, lang/audio, content-advisor, theme]
+    - &filter_video_fields
+      type: filter_fields
+      source: entries
+      field: media-type
+      pattern: '^collection$'
+      keep_matching: false
+      remove: [request]
+
+  derive_pagination: &derive_pagination
+    type: derive_pagination
+    next_value_field: next_page
+    next_param: page
+    remove_fields: [next_page]
+
+  rail_entries: &rail_entries
+    - name: key
+      type: string
+      pointer: /list/id
+      select: first
+      actions:
+        - type: regex_find_all
+          pattern: '^(\d+)$'
+          format: "rail:{1}"
+    - name: label
+      type: string
+      pointer: /title
+      select: first
+    - name: link
+      type: string
+      pointer: /list/id
+      select: first
+      actions:
+        - type: regex_find_all
+          pattern: '^(\d+)$'
+          format: "{api_base}/lists/{1}"
+
+  page_entries: &page_entries
+    - &page_entry_source
+      name: source
+      type: string
+      actions:
+        - type: format_text
+          argument: "{source}"
+    # The H1 list is the page carousel. Its items are not prefetched, so expose
+    # the list as a deferred banner collection loaded through `get_banners`.
+    - &page_entry_banners_link
+      name: banners > link
+      type: string
+      pointer: /entries/*[template=H1]/list/path
+      select: first
+      actions:
+        - type: regex_find_all
+          pattern: '^/list/(\d+)$'
+          format: "{api_base}/lists/{1}"
+    - &page_entry_rail_sections
+      name: sections
+      type: object[]
+      pointer: /entries/*[type=ListEntry]
+      entries: *rail_entries
+    - &page_entry_list_sections
+      name: sections
+      type: object[]
+      pointer: /list
+      entries:
+        - name: key
+          type: string
+          pointer: /id
+          select: first
+          actions:
+            - type: format_text
+              argument: "rail:{}"
+        - name: label
+          type: string
+          pointer: /title
+          select: first
+        - name: link
+          type: string
+          pointer: /id
+          select: first
+          actions:
+            - type: regex_find_all
+              pattern: '^(\d+)$'
+              format: "{api_base}/lists/{1}"
+
+  category_entries: &category_entries
+    - name: key
+      type: string
+      pointer: /path
+      select: first
+      actions:
+        - type: regex_find_all
+          pattern: '^/([^/?#]+)$'
+          format: "{1}"
+    - name: label
+      type: string
+      pointer: /label
+      select: first
+    - name: link
+      type: string
+      pointer: /path
+      select: first
+      actions: *public_url_actions
+    - name: request > query_url
+      type: string
+      pointer: /path
+      select: first
+      actions: *public_url_actions
+
+  # Subcategories keep their full public path so nested entries stay unique
+  # across the category they belong to.
+  subcategory_entries: &subcategory_entries
+    - name: key
+      type: string
+      pointer: /path
+      select: first
+      actions:
+        - type: regex_find_all
+          pattern: '^/([^?#]+)$'
+          format: "{1}"
+    - name: label
+      type: string
+      pointer: /label
+      select: first
+    - name: link
+      type: string
+      pointer: /path
+      select: first
+      actions: *public_url_actions
+    - name: request > query_url
+      type: string
+      pointer: /path
+      select: first
+      actions: *public_url_actions
+
+  banner_entries: &banner_entries
+    - name: key
+      type: string
+      pointer: /id
+      select: first
+    - name: title
+      type: string
+      pointer: /title
+      select: first
+    - name: subtitle
+      type: string
+      pointer: /secondaryLanguageTitle
+      select: first
+    - name: description
+      type: string
+      pointer: /shortDescription
+      select: first
+    - name: image
+      type: string
+      pointer: /images/hero3x1
+      select: first
+    - name: logo
+      type: string
+      pointer: /images/brand
+      select: first
+    - name: link
+      type: string
+      pointer: /path
+      select: first
+      actions: *public_url_actions
+    - name: web-link
+      type: string
+      pointer: /path
+      select: first
+      actions: *public_url_actions
+    - name: media-type
+      type: string[]
+      pointer: /path
+      actions: *media_type_actions
+
+  page_filters: &page_filters
+    - type: filter_items
+      source: sections
+      field: label
+      pattern: '\S'
+    - type: filter_items
+      source: sections
+      field: link
+      pattern: '/lists/\d+$'
+    - type: filter_items
+      source: sections
+      field: key
+      pattern: '^rail:137962$'
+      keep_matching: false
+    - type: remove_fields
+      fields: [_config, _category_path]
+
+  media_proxy_headers: &media_proxy_headers
+  #  Arachnea-Proxy-Countries: '["SG"]'
+    Origin: "{base_url}"
+    Referer: "{base_url}/"
+
+  manifest_url_actions: &manifest_url_actions
+    - type: resolve_url
+      proxy: true
+      proxy_headers: *media_proxy_headers
+      proxy_follow_redirects: true
+
+  video_subquery: &video_subquery
+    scraper_type: json
+    context_pointer: /
+    filters:
+      type: [movie, episode]
+    target: players
+    # Action-only context requests apply the sub-query's HTTP policy.
+    request_actions: &video_request_actions
+      - type: json_extract_text
+        path: /id
+      - type: format_text
+        argument: "{api_base}/items/{}/videos?delivery=stream&resolution=External&formats=hls,mpd,mpd:wv,mp4&{catalogue_context}"
+    http:
+      empty_on_statuses: [401, 403]
+      error_on_statuses: [400, 404, 429, 500, 502, 503, 504]
+      proxy_countries: [SG]
+    row_pointer: /
+    entries: &video_player_entries
+      - name: name
+        type: string
+        select: first
+        actions:
+          - type: format_text
+            argument: mewatch
+      - name: streams
+        type: object[]
+        pointer: /*[drmScheme=NONE]
+        entries:
+          - &video_url
+            name: url
+            type: string
+            pointer: /url
+            select: first
+            actions: *manifest_url_actions
+          - &video_type
+            name: type
+            type: string
+            pointer: /format
+            select: first
+            actions:
+              - type: regex_find_all
+                pattern: '^(applehttp|mpegdash|mp4)$'
+                format: "{1}"
+              - type: map
+                argument:
+                  applehttp: hls
+                  mpegdash: dash
+                  mp4: mp4
+          - &video_language
+            name: lang
+            type: string
+            pointer: /language
+            select: first
+            actions: *language_actions
+      - &subtitles_language
+        name: subtitles
+        type: object[]
+        pointer: /0/subtitlesCollection/*
+        entries:
+        - name: label
+          type: string
+          pointer: /language
+        - name: lang
+          type: string
+          pointer: /languageCode
+          actions: *language_actions
+        - name: link
+          type: string
+          pointer: /url
+
+      - name: streams
+        type: object[]
+        pointer: /*[drmScheme=WIDEVINE_CENC]
+        entries:
+          - *video_url
+          - *video_type
+          - *video_language
+          - *subtitles_language
+          - name: license_url
+            type: string
+            pointer: /drm
+            select: first
+            actions:
+              - type: resolve_url
+                proxy: true
+                proxy_headers: *media_proxy_headers
+                proxy_follow_redirects: true
+
+queries:
+  - name: service_stream_metadata
+    scraper_type: static
+    entries:
+      - name: id
+        type: string
+        value: "{service_id}"
+      - name: title
+        type: string
+        value: "{service_title}"
+      - name: logo
+        type: string
+        value: "{service_logo}"
+      - name: description
+        type: object
+        value: "{service_description}"
+      - name: metadata
+        type: object
+        value: "{service_metadata}"
+      - name: category_url_patterns
+        type: string[]
+        value:
+          - '^https://www\.mewatch\.sg/(?:live-tv|languages|series|movies|sports|news|kids|premium|cmgo|tvb|cinemaworld|simply-south|list|spotlight|recently-added)(?:/[^?#]*)?$'
+
+  - name: load_home
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{api_base}/page?path=%2F&list_page_size={page_size}&max_list_prefetch=0&{catalogue_context}"
+    media_types: *media_types
+    row_pointer: /
+    entries:
+      - *page_entry_source
+      # The public header navigation lives in the catalogue config, not in the
+      # home page payload. It supplies the browsable top-level categories.
+      - name: _config
+        type: string
+        actions:
+          - type: format_text
+            argument: "{api_base}/config"
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            row_pointer: /
+            entries:
+              - name: categories
+                type: object[]
+                pointer: /navigation/header/*
+                select: all
+                entries: *category_entries
+      - *page_entry_banners_link
+      - *page_entry_rail_sections
+      - *page_entry_list_sections
+    post_process: *page_filters
+
+  - name: get_category
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions:
+      - type: regex_find_all
+        pattern: '^https://www\.mewatch\.sg(/[^?#]*)$'
+        format: "{api_base}/page?path={1}&list_page_size={page_size}&max_list_prefetch=0&{catalogue_context}"
+    media_types: *media_types
+    row_pointer: /
+    entries:
+      # The page payload exposes this category's public path. The config
+      # sub-query reuses it to select only this category's navigation node.
+      - name: _category_path
+        type: string
+        pointer: /path
+        select: first
+        actions:
+          - type: extract_variables
+            pattern: '^(/.*)$'
+            name: "@category_path"
+            value: "{1}"
+      - *page_entry_source
+      - name: _config
+        type: string
+        actions:
+          - type: format_text
+            argument: "{api_base}/config"
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            row_pointer: /
+            entries:
+              - name: categories
+                type: object[]
+                pointer: /navigation/header/*[path={@category_path}]/children/*/children/*
+                select: all
+                entries: *subcategory_entries
+      - *page_entry_banners_link
+      - *page_entry_rail_sections
+      - *page_entry_list_sections
+    post_process: *page_filters
+
+  - name: get_banners
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions:
+      - type: regex_find_all
+        pattern: '^https://cdn\.mewatch\.sg/api/lists/(\d+)$'
+        format: "{api_base}/lists/{1}?page=1&page_size={page_size}&{catalogue_context}"
+    media_types: *media_types
+    row_pointer: /
+    entries:
+      - name: banners
+        type: object[]
+        pointer: /items/*
+        select: all
+        entries: *banner_entries
+
+  - name: get_section
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions:
+      - type: regex_find_all
+        pattern: '^https://cdn\.mewatch\.sg/api/lists/(\d+)$'
+        format: "{api_base}/lists/{1}?page={page}&page_size={page_size}&{catalogue_context}"
+    media_types: *media_types
+    row_pointer: /
+    entries:
+      - name: source
+        type: string
+        actions:
+          - type: format_text
+            argument: "{source}"
+      - name: entries
+        type: object[]
+        pointer: /items/*
+        entries: *card_entries
+      - name: current_page
+        type: number
+        pointer: /paging/page
+        select: first
+      - name: have_more
+        type: boolean
+        actions:
+          - type: build_url
+            base: "{next}|"
+            fields:
+              next: /paging/next
+          - type: regex_replace_all
+            pattern: '^.*[?&]page=\d+(?:&[^|]*)?\|$'
+            replacement: "true"
+          - type: map
+            argument:
+              "true": "true"
+            default: "false"
+      - name: next_page
+        type: number
+        pointer: /paging/next
+        select: first
+        actions:
+          - type: regex_find_all
+            pattern: '[?&]page=(\d+)(?:&|$)'
+            format: "{1}"
+    post_process:
+      - *derive_pagination
+      - *filter_card_type
+      - *filter_card_title
+      - *filter_collection_fields
+      - *filter_video_fields
+
+  - name: search
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{api_base}/search/lists?term={search_terms}&page={page}&page_size={page_size}&{catalogue_context}"
+    media_types: *media_types
+    row_pointer: /data/*/list
+    entries:
+      - name: source
+        type: string
+        actions:
+          - type: format_text
+            argument: "{source}"
+      - name: entries
+        type: object[]
+        pointer: /items/*
+        entries: *card_entries
+      - name: current_page
+        type: number
+        pointer: /paging/page
+        select: first
+      - name: have_more
+        type: boolean
+        actions:
+          - type: build_url
+            base: "{next}|"
+            fields:
+              next: /paging/next
+          - type: regex_replace_all
+            pattern: '^.*[?&]page=\d+(?:&[^|]*)?\|$'
+            replacement: "true"
+          - type: map
+            argument:
+              "true": "true"
+            default: "false"
+      - name: next_page
+        type: number
+        pointer: /paging/next
+        select: first
+        actions:
+          - type: regex_find_all
+            pattern: '[?&]page=(\d+)(?:&|$)'
+            format: "{1}"
+    post_process:
+      - *derive_pagination
+      - *filter_card_type
+      - *filter_card_title
+      - *filter_collection_fields
+      - *filter_video_fields
+
+  - name: get_entry
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions:
+      - type: regex_find_all
+        pattern: '^https://www\.mewatch\.sg/(?:show|season|episode|movie)/(?:[^/?#]*-)?(\d+)$'
+        format: "{api_base}/items/{1}?expand=all&{catalogue_context}"
+    media_types: *media_types
+    row_pointer: /
+    entries:
+      - *field_source
+      - *field_program_id
+      - *field_title
+      - *field_title_alt
+      - *field_media_type
+      - *field_link
+      - *field_web_link
+      - *field_description
+      - *field_year
+      - *field_duration
+      - *field_theme
+      - *field_lang
+      - *field_lang_audio
+      - *field_content_advisor
+      - *field_price
+      - *field_img_poster_link
+      - *field_img_portrait_link
+      - *field_img_landscape_link
+      - *field_img_preview_link
+      - *field_img_logo_link
+      - name: casting
+        type: string[]
+        pointer: /credits/*[role=actor]/name
+      - name: director
+        type: string[]
+        pointer: /credits/*[role=director]/name
+      - name: count-season
+        type: number
+        pointer: /availableSeasonCount
+        select: first
+      - name: seasons
+        type: object[]
+        pointer: /seasons/items/*
+        entries:
+          - name: label
+            type: string
+            pointer: /title
+            select: first
+          - name: link
+            type: string
+            pointer: /path
+            select: first
+            actions: *public_url_actions
+      - name: seasons
+        type: object[]
+        pointer: /episodes
+        entries:
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Episodes
+          - name: link
+            type: string
+            pointer: /id
+            select: first
+            actions:
+              - type: regex_find_all
+                pattern: '^(\d+)-episodes$'
+                format: "{base_url}/season/{1}"
+    sub_queries:
+      - *video_subquery
+
+  - name: get_players
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions:
+      - type: regex_find_all
+        pattern: '^https://www\.mewatch\.sg/(?:episode|movie)/(?:[^/?#]*-)?(\d+)$'
+        format: "{api_base}/items/{1}?{catalogue_context}"
+    media_types: *media_types
+    row_pointer: /
+    entries:
+      - *field_source
+      - name: geoloc
+        type: string
+        select: first
+        pointer: /customFields/Territory
+        actions:
+          - type: map
+            default: ""
+            argument:
+              "Worldwide": ""
+              "Singapore": "SG"
+            
+    sub_queries:
+      - scraper_type: json
+        context_pointer: /
+        context_entries:
+          - name: chapters
+            type: object[]
+            select: all
+            entries:
+              - name: start
+                type: number
+                pointer: /customFields/IntroStartPositionInSeconds
+                select: first
+              - name: end
+                type: number
+                pointer: /customFields/IntroEndingPositionInSeconds
+                select: first
+              - name: type
+                type: string
+                select: first
+                actions:
+                  - type: format_text
+                    argument: "intro"
+          - name: chapters
+            type: object[]
+            select: all
+            entries:
+              - name: start
+                type: number
+                pointer: /customFields/CreditStartPositionInSeconds
+                select: first
+              - name: end
+                type: number
+                pointer: /customFields/CreditEndingPositionInSeconds
+                select: first
+              - name: type
+                type: string
+                select: first
+                actions:
+                  - type: format_text
+                    argument: "outro"
+        filters:
+          type: [movie, episode]
+        target: players
+        request_actions: *video_request_actions
+        http:
+          # mewatch streams are only geo-restricted for Singapore titles.
+          # `geoloc` yields "SG" or an empty value for worldwide titles.
+          proxy_countries: ["{geoloc}"]
+        row_pointer: /
+        entries: *video_player_entries
+
+  - name: get_season
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions:
+      - type: regex_find_all
+        pattern: '^https://www\.mewatch\.sg/season/(?:[^/?#]*-)?(\d+)$'
+        format: "{api_base}/items/{1}/children?page={page}&page_size={page_size}&{catalogue_context}"
+    media_types: *media_types
+    row_pointer: /
+    entries:
+      - *field_source
+      - name: episodes
+        type: object[]
+        pointer: /items/*
+        entries:
+          - *field_source
+          - *field_program_id
+          - *field_title
+          - *field_title_alt
+          - *field_media_type
+          - *field_link
+          - *field_web_link
+          - *field_description
+          - *field_year
+          - *field_duration
+          - *field_theme
+          - *field_lang
+          - *field_lang_audio
+          - *field_content_advisor
+          - *field_price
+          - *field_img_poster_link
+          - *field_img_portrait_link
+          - *field_img_landscape_link
+          - *field_img_preview_link
+          - *field_img_logo_link
+          - name: episode-number
+            type: string
+            pointer: /episodeNumber
+            select: first
+          - name: season
+            type: string
+            pointer: /seasonNumber
+            select: first
+      - name: current_page
+        type: number
+        pointer: /paging/page
+        select: first
+      - name: have_more
+        type: boolean
+        actions:
+          - type: build_url
+            base: "{next}|"
+            fields:
+              next: /paging/next
+          - type: regex_replace_all
+            pattern: '^.*[?&]page=\d+(?:&[^|]*)?\|$'
+            replacement: "true"
+          - type: map
+            argument:
+              "true": "true"
+            default: "false"
+      - name: next_page
+        type: number
+        pointer: /paging/next
+        select: first
+        actions:
+          - type: regex_find_all
+            pattern: '[?&]page=(\d+)(?:&|$)'
+            format: "{1}"
+    post_process:
+      - type: derive_pagination
+        entries_field: episodes
+        next_value_field: next_page
+        next_param: page
+        remove_fields: [next_page]

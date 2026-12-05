@@ -214,6 +214,14 @@
       "direction": "ltr"
     },
     {
+      "code": "zh-hk",
+      "alpha3": "zho",
+      "name": "Cantonese",
+      "nativeName": "粵語",
+      "flag": "🇭🇰",
+      "direction": "ltr"
+    },
+    {
       "code": "ch",
       "alpha3": "cha",
       "name": "Chamorro",
@@ -818,6 +826,14 @@
       "code": "ms",
       "alpha3": "msa",
       "alpha3Bibliographic": "may",
+      "name": "Malay",
+      "nativeName": "Bahasa Melayu",
+      "flag": "🇲🇾",
+      "direction": "ltr"
+    },
+    {
+      "code": "ms-my",
+      "alpha3": "msa",
       "name": "Malay",
       "nativeName": "Bahasa Melayu",
       "flag": "🇲🇾",

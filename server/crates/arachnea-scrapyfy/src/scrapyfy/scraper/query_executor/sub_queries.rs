@@ -502,7 +502,9 @@ pub(super) fn collect_entry_values_recursive(
 /// [`RowLocator`], and applies the sub-query entries to every row.
 ///
 /// Headers from the sub-query configuration are resolved and sent with the
-/// request.
+/// request. Template-capable HTTP options are resolved against the same
+/// parameters, so entry values can select runtime options such as proxy
+/// countries.
 ///
 /// # Arguments
 ///
@@ -541,9 +543,9 @@ pub(super) async fn fetch_and_extract_for_entry_sub_query(
         url,
         context.parent_response,
     )?;
-    let client = context
-        .http_client
-        .configured(sub_query.http_config().clone());
+    let mut http_config = sub_query.http_config().clone();
+    http_config.resolve_collection_params("entry sub-query", sub_query.name(), params)?;
+    let client = context.http_client.configured(http_config);
     let response = if matches!(
         sub_query.http_config().execution,
         Some(ScraperHttpExecution::PageFetch)

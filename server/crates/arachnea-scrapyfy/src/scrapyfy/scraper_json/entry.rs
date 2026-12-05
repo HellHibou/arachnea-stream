@@ -1,11 +1,15 @@
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Mutex;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
-use crate::scrapyfy::query_helpers::DynamicTemplateVariables;
+use crate::scrapyfy::query_helpers::{
+    build_template_params_with_dynamic_variables, replace_template_placeholders,
+    DynamicTemplateVariables,
+};
 use crate::scrapyfy::scraper::entry_trait::ScraperEntrySpec;
 use crate::scrapyfy::scraper::query_trait::ScraperQuery;
 use crate::scrapyfy::scraper::row_locator::ScraperType;
@@ -140,11 +144,17 @@ impl JsonScraperEntry {
         dynamic_variables: &Mutex<DynamicTemplateVariables>,
         request_url: &str,
     ) -> Result<()> {
+        let pointer = match self {
+            JsonScraperEntry::Field { pointer, .. }
+            | JsonScraperEntry::Group { pointer, .. } => {
+                resolve_entry_pointer(pointer.as_deref(), params, dynamic_variables)?
+            }
+        };
+
         match self {
             JsonScraperEntry::Field {
                 name,
                 output_type,
-                pointer,
                 select,
                 actions,
                 ..
@@ -184,7 +194,6 @@ impl JsonScraperEntry {
             JsonScraperEntry::Group {
                 name,
                 output_type,
-                pointer,
                 select,
                 entries,
                 ..
@@ -700,6 +709,45 @@ pub(crate) fn json_value_to_strings(value: &Value) -> Vec<String> {
         Value::Array(values) => values.iter().flat_map(json_value_to_strings).collect(),
         Value::Object(_) => vec![value.to_string()],
     }
+}
+
+/// Resolves runtime placeholders inside a JSON pointer before extraction.
+///
+/// Pointers are static by default. When one contains `{...}` tokens, standard
+/// runtime parameters and request-scoped dynamic variables are substituted with
+/// their current values so a query can target the payload section described by
+/// previously extracted data.
+///
+/// # Arguments
+///
+/// * `pointer` - Optional pointer that may contain template placeholders.
+/// * `params` - Runtime template parameters.
+/// * `dynamic_variables` - Shared dynamic variables in the reserved `@` namespace.
+///
+/// # Errors
+///
+/// Returns an error when the dynamic variable store lock fails or when merged
+/// template parameters violate the dynamic namespace rules.
+fn resolve_entry_pointer<'a>(
+    pointer: Option<&'a str>,
+    params: &HashMap<String, String>,
+    dynamic_variables: &Mutex<DynamicTemplateVariables>,
+) -> Result<Option<Cow<'a, str>>> {
+    let Some(pointer) = pointer else {
+        return Ok(None);
+    };
+
+    if !pointer.contains('{') {
+        return Ok(Some(Cow::Borrowed(pointer)));
+    }
+
+    let dynamic_variables = dynamic_variables
+        .lock()
+        .map_err(|error| anyhow::anyhow!("Dynamic variable store lock failed: {error}"))?;
+    let merged = build_template_params_with_dynamic_variables(params, &dynamic_variables)?;
+    let (resolved, _) = replace_template_placeholders(pointer, &merged);
+
+    Ok(Some(Cow::Owned(resolved)))
 }
 
 impl ScraperEntrySpec for JsonScraperEntry {

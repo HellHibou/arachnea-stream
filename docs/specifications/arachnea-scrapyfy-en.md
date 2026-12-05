@@ -298,7 +298,9 @@ supports runtime template interpolation. A runtime JSON country list can be
 expanded with `http.proxy_countries: ["{proxy_countries}"]`; static entries can
 be combined with it. A single country must also use a one-item list, for example
 `http.proxy_countries: ["US"]`. The singular `proxy_country` field is not
-accepted.
+accepted. For sub-queries, the template context also includes the entry values
+extracted by the parent item when the sub-query performs its own fetch, so a
+per-title field can select the proxy countries.
 
 `proxy_domain_group` is an optional static list of domain names. The proxy
 normalizes case/IDNA/final dots, ignores invalid entries and deduplicates names.
@@ -890,6 +892,12 @@ Sub-queries chain additional HTTP requests from extracted values. HTML and JSON
 entries support them. Only JSON root queries expose a sibling `sub_queries` list;
 HTML root queries attach follow-up requests to entries instead. Nested HTML/JSON
 sub-queries can themselves declare `sub_queries`. A sub-query attached to a field inside an object group runs separately for each extracted object, so its templates use that object's fields and its result replaces only that field's source URL.
+
+Entry-level sub-queries and sibling sub-queries fetched through `request_actions`
+resolve their template-capable `http` options with the sub-query parameters before
+the request, so `http.proxy_countries` can select proxy countries from an entry
+field. Sibling sub-queries executed through the generic `request_pointer` path keep
+using the parent client's HTTP configuration.
 
 ### Common structure (`SubQueryCommon`)
 
