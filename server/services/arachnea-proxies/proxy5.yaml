@@ -1,0 +1,57 @@
+id: proxy5
+title: Proxy5 free proxy list
+description:
+  en: "Free public HTTP, HTTPS, SOCKS4 and SOCKS5 proxies aggregated by Proxy5 from third-party verified feeds."
+http:
+  mode: auto
+
+# ############################################################################
+# Constants
+# ############################################################################
+constants:
+  - name: base_url
+    value: https://proxy5.net/assets/data
+    description: Base URL used to resolve requests.
+
+
+# ==========================================================
+# Queries
+# ==========================================================
+queries:
+
+  # --------------------------------------------------------------------------
+  # Load proxies by country
+  #
+  # Proxy5 exposes one catalog for every country; rows are selected by their
+  # country code downstream, so the query ignores the requested country.
+  # --------------------------------------------------------------------------
+  - name: list_proxies_for_country
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{base_url}/free-proxies.json"
+    media_types:
+      - application/arachnea-proxy
+    row_pointer: "/results/*"
+    result_item_field: proxies
+    entries:
+      - name: proxies
+        type: object[]
+        pointer: /
+        select: all
+        entries:
+          - name: protocols
+            type: string[]
+            pointer: /protocols/*
+            select: all
+          - name: host
+            type: string
+            pointer: /ip_address
+          - name: port
+            type: number
+            pointer: /port
+          - name: country
+            type: string
+            pointer: /country_code
+          - name: latency_ms
+            type: number
+            pointer: /latency

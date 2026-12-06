@@ -38,12 +38,14 @@ impl ScraperAgregator {
     /// - `group_name`: Loaded proxy source group.
     /// - `query_name`: Source query to execute without conditional validators.
     /// - `params`: Owned source parameters, normally the requested country.
+    /// - `report_loaded_rows`: Whether to log the service and its remote result count at INFO level.
     #[cfg(feature = "arachnea-proxy")]
     pub(crate) fn proxy_source_batches<'a>(
         &'a self,
         group_name: &str,
         query_name: &'a str,
         params: HashMap<String, String>,
+        report_loaded_rows: bool,
     ) -> futures::stream::BoxStream<'a, Result<Vec<HashMap<String, ScraperDataNode>>>> {
         use futures::{FutureExt, StreamExt};
         let Some(group) = self.queries_collection.get(group_name) else {
@@ -95,6 +97,15 @@ impl ScraperAgregator {
                                 vec![query.name().to_string()],
                                 ScraperOutputType::String,
                             ),
+                        );
+                    }
+                    if report_loaded_rows {
+                        tracing::info!(target: "arachnea_scrapyfy::scrapyfy::scraper_agregator",
+                            service = query.name(),
+                            query = query_name,
+                            country = params.get("country").map(String::as_str),
+                            result_count = rows.len(),
+                            "loaded proxy list from remote service"
                         );
                     }
                     #[cfg(feature = "performance-diagnostics")]

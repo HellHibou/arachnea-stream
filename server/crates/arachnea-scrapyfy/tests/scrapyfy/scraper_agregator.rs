@@ -119,7 +119,7 @@ async fn execute_query_async_keeps_successes_in_config_order() {
     #[cfg(feature = "arachnea-proxy")]
     {
         use futures::StreamExt;
-        let mut batches = aggregator.proxy_source_batches("test", "probe", HashMap::new());
+        let mut batches = aggregator.proxy_source_batches("test", "probe", HashMap::new(), false);
         let mut values = Vec::new();
         while let Some(batch) = batches.next().await {
             for row in batch.expect("discovery source should succeed") {

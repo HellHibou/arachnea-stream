@@ -14,5 +14,9 @@
   {
     "path": "proxycompass.yaml",
     "enabled": false
+  },
+  {
+    "path": "proxy5.yaml",
+    "enabled": false
   }
 ]

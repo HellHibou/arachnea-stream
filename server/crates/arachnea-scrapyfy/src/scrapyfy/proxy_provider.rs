@@ -153,8 +153,11 @@ impl ScrapyfyProxyDataProvider {
             PROXIES_GROUP_NAME,
             "list_proxies_for_country",
             params,
+            true,
         );
         let mut source_done = false;
+        let mut total_rows = 0usize;
+        let mut filtered_rows = 0usize;
         let mut pending = HashMap::<IpAddr, Vec<ProxyRecord>>::new();
         let mut resolved = HashMap::<IpAddr, Option<String>>::new();
         let mut requested = HashSet::new();
@@ -169,6 +172,7 @@ impl ScrapyfyProxyDataProvider {
                         Some(Err(error)) => { tracing::warn!(%error, country, "proxy source failed; retaining other sources"); continue; }
                         Some(Ok(rows)) => rows,
                     };
+                    total_rows += rows.len();
                     let mut ready = Vec::new();
                     for row in rows {
                         let Some(mut record) = entry_to_proxy_record(&row) else { continue; };
@@ -189,7 +193,10 @@ impl ScrapyfyProxyDataProvider {
                             geos.push(async move { (ip, self.resolve_shared_ip(ip).await) }.boxed());
                         }
                     }
-                    if !ready.is_empty() { sink.publish(ready).await?; }
+                    if !ready.is_empty() {
+                        filtered_rows += ready.len();
+                        sink.publish(ready).await?;
+                    }
                 }
                 result = geos.next(), if !geos.is_empty() => {
                     if let Some((ip, known)) = result {
@@ -198,12 +205,22 @@ impl ScrapyfyProxyDataProvider {
                             record.country = known.clone();
                             (record.country.as_deref() == Some(country.as_str())).then_some(record)
                         }).collect::<Vec<_>>();
-                        if !records.is_empty() { sink.publish(records).await?; }
+                        if !records.is_empty() {
+                            filtered_rows += records.len();
+                            sink.publish(records).await?;
+                        }
                     }
                 }
                 else => break,
             }
         }
+        tracing::info!(
+            target: "arachnea_scrapyfy::scrapyfy::proxy_provider",
+            country,
+            total_count = total_rows,
+            filtered_count = filtered_rows,
+            "filtered proxy list for country"
+        );
         Ok(())
     }
 
@@ -244,6 +261,7 @@ impl ScrapyfyProxyDataProvider {
                             IP_COUNTRY_GROUP_NAME,
                             "resolve_ip_country",
                             params,
+                            false,
                         );
                         while let Some(batch) = batches.next().await {
                             if let Ok(rows) = batch {

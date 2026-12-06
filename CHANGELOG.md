@@ -889,6 +889,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Added the Proxy5 free proxy list source (`services/arachnea-proxies/proxy5.yaml`), extracting host, port, protocols, country code and latency from the shared `free-proxies.json` catalog. The source is registered disabled in `services/arachnea-proxies/services.json`.
+
 - JSON scraper entry pointers now resolve `{...}` runtime placeholders and `{@...}` dynamic variables extracted earlier in the same execution, so a later entry or sub-query can target the payload section described by a prior extraction. Pointers without placeholders and `row_pointer` keep their existing behavior.
 
 - Sub-query `http.proxy_countries` templates now resolve against the entry values extracted by their parent query. Entry-level sub-queries reuse the parameters already used for request headers and bodies, and sibling sub-queries merge the parent item's entry values before applying their own HTTP configuration. YAML can therefore derive proxy countries such as `proxy_countries: ["{geoloc}"]` without source-specific Rust code.
@@ -979,6 +981,7 @@ All notable changes to the server workspace are recorded here.
 - Add optional `http.proxy_domain_group` configuration and builder support, parent/child inheritance, transport reuse isolation and generic proxy-parameter forwarding. Preserve existing response policies and request budgets.
 
 - Provider source queries now report source/query/country, duration, output rows and completion/error/cancellation separately from downstream inventory publication, without logging query parameters, response bodies or credentials. Existing partial-success and source-order contracts are preserved.
+- Proxy country loading now logs the rows returned by the source queries alongside the rows retained for the requested country (`total_count` / `filtered_count`), making the post-extraction country filter explicit for shared catalogs such as Proxy5.
 
 - Derived scraper HTTP clients share their family's bounded proxy transport pool while retaining independent routing overrides and cookie state. Compatible subsequent requests can reuse an idle transport after fresh route selection and request-context rebinding.
 
@@ -999,6 +1002,8 @@ All notable changes to the server workspace are recorded here.
 - Ghostwire is no longer enabled by default. Consumers that still need the smart Cloudflare solver must explicitly enable the `ghostwire` feature.
 
 - Completed the global rustdoc review of `arachnea-scrapyfy`: reformulated `HtmlScraperEntry::for_each_selected` so the selector, mode, card and callback are described under `# Arguments` without treating `HtmlScraperSelectMode` variants as obsolete parameters. The remaining no-doc functions are trait implementations whose contracts stay on their traits; no schema, API or runtime behavior changed.
+
+- Proxy list loading now logs one INFO line per completed source query with the service name, the requested country and the number of results loaded from the remote site. IP-country lookups keep their existing debug diagnostics and do not emit these lines.
 
 #### Fixed
 
