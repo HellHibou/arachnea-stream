@@ -497,6 +497,23 @@
     }
   },
   "live": {
+    "guideTitle": "Programme TV",
+    "guideDate": "Date du programme",
+    "now": "Maintenant",
+    "refreshGuide": "Actualiser",
+    "guideActionHelp": "Toute sélection ouvre le direct actuel de la chaîne, même pour une émission passée ou future. Les programmes disponibles peuvent ne couvrir qu’une partie de la journée.",
+    "localTimeZone": "Horaires dans votre fuseau : {timeZone}.",
+    "loadingGuide": "Chargement du programme TV…",
+    "retainedGuideDate": "Programmes affichés pour le {date} ; la date demandée n’est pas encore disponible.",
+    "watchLive": "Regarder le direct",
+    "watchCurrentLive": "Ouvrir le direct actuel",
+    "watchChannel": "Regarder {channel} en direct",
+    "openCurrentStream": "{program} sur {channel} — ouvrir le direct actuel de la chaîne",
+    "channelPrograms": "Programmes de {channel}",
+    "selectedChannel": "Chaîne sélectionnée",
+    "onNow": "En cours",
+    "unknownEnd": "Fin non communiquée",
+    "programUnavailable": "Programme indisponible",
     "unavailableTitle": "Live indisponible",
     "unavailableMessage": "Ce live ne peut pas etre ouvert.",
     "title": "Lives",
@@ -505,6 +522,7 @@
     "loadingMessage": "La liste des lives arrive depuis le backend.",
     "prompt": "Selectionne un live a regarder.",
     "direct": "Direct",
+    "staleGuide": "Le guide affiché provient du dernier chargement réussi et peut être périmé.",
     "streams": "Streams"
   },
   "category": {

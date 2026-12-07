@@ -1,8 +1,8 @@
 # Analyse — Programme TV et lecture des directs
 
-Date : 7 décembre 2026. Statut : lots 1 à 4 livrés (lot 4 avec repli mewatch prévu) (contrat, [inventaire complet](live-tv-guide-inventory.md) et [qualification technique](live-tv-guide-qualification.md)) ; lots 5 à 7 à réaliser.
+Date : 7 décembre 2026. Statut : lots 1 à 6 livrés (lot 4 avec repli mewatch prévu) (contrat, [inventaire complet](live-tv-guide-inventory.md) et [qualification technique](live-tv-guide-qualification.md)) ; lot 7 à réaliser.
 
-Révision : format demandé par l'utilisateur intégré — chaque chaîne porte un tableau `programs` ; les métadonnées des émissions sont déplacées dans ses entrées. Les lots 1 à 4 sont documentés et livrés selon leurs limites explicites ; le frontend reste à adapter aux lots 5 et 6.
+Révision : format demandé par l'utilisateur intégré — chaque chaîne porte un tableau `programs` ; les métadonnées des émissions sont déplacées dans ses entrées. Les lots 1 à 6 sont documentés et livrés selon leurs limites explicites ; la validation intégrée reste à réaliser au lot 7.
 
 ## 1. Objectif et périmètre
 
@@ -327,7 +327,15 @@ La pagination M6 distante au-delà d’une page pleine reste non rencontrée en 
 
 Livrable : sorties homogènes de `list_lives`. Critère de sortie : titres, horaires et imagettes d'émissions figurent dans `programs` ; aucune cible de lecture n'utilise l'identifiant d'une émission.
 
-### Lot 5 — Adapter les types et le chargement frontend
+### Lot 5 — Adapter les types et le chargement frontend (terminé)
+
+État livré : types partagés `LiveChannel`, `LiveProgram` et `LiveGuideWindow` dans `front/public-app/src/types/live.ts` ; normalisation de `programs` et bornes dans `services/rustify/live.ts`. Les chaînes et programmes sont dédupliqués par identité stable et les programmes triés ; une émission sans titre/début numérique entier ou avec une fin invalide est ignorée. Une fin inconnue reste absente et ne suffit pas à désigner une émission en cours. Les images, titres alternatifs, descriptions, langues, thèmes et durées reprennent les conventions existantes.
+
+`useLiveTvGuide.ts` charge la journée locale (23/24/25 heures selon la date) ou une fenêtre explicite réactive ; il conserve la sélection et les cibles hors liste, ignore les réponses dépassées et purge les données au changement de session/profil. La liste existante de `LiveEntryDetails.vue` utilise cet adaptateur ; aucune chaîne n'est sélectionnée automatiquement. Les routes et la liste partagent désormais la même identité `get_live` fondée sur `(source, link)`. L'émission actuelle enrichit la présentation, sans modifier la cible ni relancer le lecteur. Une chaîne sans guide reste sélectionnable. L'horloge locale est actualisée toutes les 30 secondes ; la fenêtre couvrant aujourd'hui est rechargée toutes les cinq minutes uniquement lorsque la vue est active et visible, avec arrêt des timers et retrait des écouteurs au démontage. Le passage à minuit renouvelle la journée locale par défaut. Les autres fenêtres se chargent à la demande.
+
+Un échec de rafraîchissement conserve la dernière liste avec un état périmé explicite FR/EN et laisse le lecteur visible. Le transport partagé rejette aussi les réponses d'un ancien profil avant de réutiliser/remplir son cache conditionnel. Les diagnostics d'enrichissement partiel continuent de passer par le mécanisme agrégé existant ; ils ne signifient pas que toute la grille est disponible.
+
+Vérifications du 7 décembre 2026 : `npm run type-check`, `npm run build-only`, `npm run lint:css` réussis. Le build signale les avertissements de taille de chunks et de répertoire de sortie hors racine du projet. Aucun test ajouté. La validation interactive navigateur/Tauri, les lectures réelles et le guide visuel restent aux lots 6 et 7.
 
 1. Définir les types partagés `LiveProgram` et `LiveChannel` ; conserver les conventions d'images et titres existantes.
 2. Adapter `src/services/rustify/live.ts` pour normaliser `programs`, accepter les bornes et garder l'identité stable de la chaîne. Une émission invalide est ignorée sans supprimer la chaîne.
@@ -336,7 +344,17 @@ Livrable : sorties homogènes de `list_lives`. Critère de sortie : titres, hora
 
 Livrable : modèle normalisé et chargement du guide raccordés au parcours live existant. Critère de sortie : une chaîne avec un tableau vide est sélectionnable et une route hors liste reste lisible.
 
-### Lot 6 — Présenter le guide et raccorder la lecture
+### Lot 6 — Présenter le guide et raccorder la lecture (terminé)
+
+État livré : `components/live-tv/LiveTvGuide.vue` présente les dates et états du guide, `LiveTvChannelRow.vue` présente une chaîne et ses créneaux. Le guide remplace la collection de cartes dans `LiveEntryDetails.vue` et occupe la largeur disponible sous le lecteur. Les chaînes exposent nom/logo, source, sélection et bouton « Regarder le direct », même sans programme. Les émissions affichent horaires locaux avec offset UTC, titre, titre d'épisode, imagette éventuelle et indication « En cours ». Les fins inconnues restent explicitement inconnues ; les créneaux traversant minuit affichent leur date aux bornes concernées. L'aide FR/EN précise le fuseau, la couverture partielle et l'ouverture du direct actuel pour tout clic, y compris passé/futur.
+
+La date native et l'action « Maintenant » chargent une journée locale ; revenir à aujourd'hui réactive le suivi de minuit. Les rails de programmes défilent horizontalement sur bureau et deviennent des listes verticales sur mobile. « Maintenant » repositionne les rails de bureau sur leur émission actuelle sans déplacer le focus. Les actions sont des boutons natifs utilisables au clavier, les champs sont étiquetés, les états sont annoncés et les images en échec sont ignorées via le mécanisme existant. La préférence de cadrage des imagettes reste transmise par la vue live.
+
+Toute sélection transmet uniquement `LiveSelectionTarget` de la chaîne. Cliquer à nouveau sur le même direct déjà résolu/en chargement ne le relance pas ; une nouvelle chaîne invalide immédiatement la résolution précédente. Les changements de programme/date ne remplacent pas la source du lecteur. Le guide reste accessible au chargement, en erreur ou vide, y compris avec une route hors liste. La fenêtre du dernier résultat réussi est exposée par le composable pour afficher sa date explicitement si la date demandée n'a pas encore été chargée, tout en conservant les chaînes sélectionnables.
+
+Vérifications du 7 décembre 2026 : `npm run type-check`, `npm run build-only`, `npm run lint:css` et `git diff --check` réussis. Avertissements de build : chunks de plus de 500 kB et sortie hors racine du projet. Aucun test ni infrastructure ajouté au dépôt.
+
+Contrôle navigateur de l'implémentation réelle via un aperçu Vite et Chrome temporaires hors dépôt, avec API/lecteur entièrement simulés : deux chaînes dont une sans programme ; clics passé/futur vers la chaîne ; une seule résolution et même élément iframe après nouveau clic, changement de date et frontière de programme ; conservation des chaînes/lecteur après HTTP 503 ; activation au clavier de la chaîne sans guide ; affichage FR/EN ; 390 px sans débordement horizontal et programmes en colonne ; fenêtres locales de 23/25 heures aux changements d'heure de Luxembourg ; réponse tardive du 9 décembre ignorée après sélection du 10 ; cible événementielle hors liste lisible malgré une liste en échec ; changement de profil supprimant lecteur et sélection. Aucune erreur JavaScript de page observée. Ces contrôles ne prouvent ni une lecture vidéo fournisseur ni le transport natif Tauri ; ces validations restent au lot 7.
 
 1. Ajouter les composants de guide et de ligne de chaîne décrits en section 6, avec props et événements typés.
 2. Remplacer la collection de cartes dans `LiveEntryDetails.vue` par le guide sans refonte des autres vues.

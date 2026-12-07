@@ -596,6 +596,45 @@ opaque `link`. Optional title, artwork, description and public URL survive reloa
 in the existing v1 live route. Restored routes request `get_live` immediately even
 if `list_lives` is pending, empty or fails; stale responses cannot overwrite a
 newer route.
+
+The live list now uses `LiveChannel` / `LiveProgram` (`src/types/live.ts`).
+`listLiveChannels` accepts optional `start`/`end` Unix seconds, normalizes and
+sorts nested programs, and ignores invalid programs while keeping their channel.
+Channel identities use `(source, link)` across listing, refresh and restored routes;
+program keys never become playback identifiers. Unknown program ends remain absent
+and are not used to infer a current program. `liveChannelMediaItem` adapts the
+current program's presentation to the existing player without changing its target.
+
+`useLiveTvGuide` loads the user-local current day by default (including daylight
+saving changes), or accepts a reactive explicit window. It retains selections,
+including off-list targets, discards outdated replies and clears private state on
+account/profile changes. While the view is visible and active, its clock updates
+every 30 seconds and today's guide refreshes every five minutes. Other windows
+load on demand; timers/listeners are disposed with the view. Refresh errors retain
+the last successful list with an explicit stale notice and leave playback available.
+Program changes update metadata without resolving or restarting the active stream.
+`LiveTvGuide` and `LiveTvChannelRow` now replace the live card collection below
+the player. The native date field requests one local day; Now returns to today
+and reveals the current program in desktop rails. Today's selection follows the
+next midnight automatically. Channels show their logo/name, source, selection and
+Watch live action even when their guide is empty. Program cards show local times
+with UTC offsets, cross-day boundary dates, optional artwork/episode titles and an
+On now marker. Unknown ends remain explicitly unknown. Desktop rails scroll
+horizontally; mobile uses vertical lists. Native buttons/date inputs, visible focus
+and live status messages support keyboard and assistive technology users.
+
+French/English help states that any program click opens its channel's current
+stream and that guide coverage can be partial. Selecting a past/future program
+never changes the playback identifier. Clicking an already resolved/loading
+channel preserves its player; date and current-program changes update presentation
+without resolving the stream again. Loading/error/empty states retain date and
+retry controls. Retained data from another requested date shows its own date
+explicitly, while the active stream stays available.
+
+Stage 6 Chrome checks used the actual components with simulated REST/iframe
+responses, covering mobile, keyboard, dates, stale replies and retained playback.
+Native Tauri and real provider playback qualification remain in stage 7.
+
 France TV classifies `is_live` videos per card, keeps collection/category/event
 navigation in its rails, includes live and collection rails, and preserves card
 order. Its static `get_live` emits the existing live resolver without a catalogue

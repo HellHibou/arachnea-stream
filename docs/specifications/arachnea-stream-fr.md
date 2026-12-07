@@ -1142,7 +1142,9 @@ ne nécessite pas de requêtes de reconnaissance d'hébergeur.
 
 #### `list_lives`
 
-Le backend du lot 3 est livré : bornes facultatives conjointes, journée UTC par défaut, tableaux `programs` non nuls, diagnostics des sous-queries facultatives et validateurs du résultat final. Le lot 4 migre les métadonnées et intègre les couvertures ci-dessous ; le frontend reste aux lots 5–6. Voir le [plan](../dev-tracking/live-tv-guide-analysis.md) et l’[inventaire](../dev-tracking/live-tv-guide-inventory.md).
+Le backend du lot 3 est livré : bornes facultatives conjointes, journée UTC par défaut, tableaux `programs` non nuls, diagnostics des sous-queries facultatives et validateurs du résultat final. Le lot 4 a migré les métadonnées et intégré les couvertures ci-dessous. Les lots 5–6 livrent le modèle frontend et le guide par chaîne ; la validation intégrée Tauri/lecture réelle reste au lot 7. Voir le [plan](../dev-tracking/live-tv-guide-analysis.md) et l’[inventaire](../dev-tracking/live-tv-guide-inventory.md).
+
+La vue Directs affiche une journée locale choisie par date, une action « Maintenant » et des créneaux par chaîne (rails sur bureau, listes verticales sur mobile). Les horaires incluent l'offset UTC ; une fin inconnue reste explicitement inconnue. Les messages FR/EN précisent le fuseau, la couverture partielle et l'ouverture du direct actuel pour tout programme passé/futur. Une chaîne sans guide reste sélectionnable. La navigation par date et les changements d'émission conservent le lecteur ; sélectionner à nouveau le même direct ne relance pas sa résolution. Les contrôles restent disponibles pendant les erreurs et chargements, et un résultat conservé indique sa date lorsque la journée demandée diffère.
 
 Déclarer `type: object[]` et `nullable: false` directement sur chaque entrée `programs`. L’enrichissement facultatif utilise `optional: true` sur les sous-queries ; les conversions réutilisent l’action `get_date` avec `timezone` facultatif et formats Unix explicites. Voir la [spécification Scrapyfy](arachnea-scrapyfy-fr.md). Aucune nouvelle configuration d’exécution ni correspondance de paramètres de dates n’est requise.
 

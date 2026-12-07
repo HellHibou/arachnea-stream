@@ -1,4 +1,5 @@
 import { t } from '@/i18n'
+import { profileGeneration } from '@/services/profileContext'
 import { captureSessionFailureReporter, sessionGeneration } from '@/services/sessionEvents'
 import { resolveAppPath } from '@/services/baseUrl'
 import { enqueueErrorNotification, reportFrontendErrorNotification } from '@/composables/useErrorNotifications'
@@ -111,6 +112,7 @@ export async function call_api<T = unknown>(
   options: { rejectExecutionErrors?: boolean } = {},
 ): Promise<T> {
   const generation = sessionGeneration()
+  const profile = profileGeneration()
   const reportSessionFailure = captureSessionFailureReporter()
   const tauriWindow = window as TauriWindow
   const tauriInvoke =
@@ -124,7 +126,7 @@ export async function call_api<T = unknown>(
         ? { ...params, [nativeEtagField]: cachedEntry.etag }
         : params
       const reply = await tauriInvoke<unknown>(fct_name, invokeParams)
-      if (generation !== sessionGeneration()) throw new ReportedApiError('Discarded response from a previous account.')
+      if (generation !== sessionGeneration() || profile !== profileGeneration()) throw new ReportedApiError('Discarded response from a previous account or profile.')
 
       const conditional = readNativeConditionalReply(reply)
       if (conditional) {
@@ -155,8 +157,9 @@ export async function call_api<T = unknown>(
       { method: 'GET', credentials: 'same-origin' },
     )
 
-    if (generation !== sessionGeneration()) throw new ReportedApiError('Discarded response from a previous account.')
+    if (generation !== sessionGeneration() || profile !== profileGeneration()) throw new ReportedApiError('Discarded response from a previous account or profile.')
     const payload = await parseResponseBody(response)
+    if (profile !== profileGeneration()) throw new ReportedApiError('Discarded response from a previous profile.')
     checkSessionReply(payload, generation, reportSessionFailure)
 
     if (!response.ok) {

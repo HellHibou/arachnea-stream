@@ -1100,7 +1100,9 @@ URLs must be HTTP(S). No host-recognition queries are needed for this path.
 
 #### `list_lives`
 
-Stage 3 backend execution is available: paired optional window bounds, UTC-day defaults, non-null `programs` arrays, optional sub-query diagnostics and final-result validators. Stage 4 migrates provider metadata and integrates the coverage below; frontend migration remains stages 5–6. See the [migration plan](../dev-tracking/live-tv-guide-analysis.md) and [inventory](../dev-tracking/live-tv-guide-inventory.md).
+Stage 3 backend execution is available: paired optional window bounds, UTC-day defaults, non-null `programs` arrays, optional sub-query diagnostics and final-result validators. Stage 4 migrated provider metadata and integrated the coverage below. Stages 5–6 deliver the frontend model and channel guide; native Tauri/real-playback qualification remains in stage 7. See the [migration plan](../dev-tracking/live-tv-guide-analysis.md) and [inventory](../dev-tracking/live-tv-guide-inventory.md).
+
+The live view displays a user-local day selected by date, a Now action and channel programs (desktop rails, vertical mobile lists). Times include UTC offsets; unknown ends remain explicitly unknown. French/English help explains the time zone, partial coverage and current-stream action for any past/future program. Channels without programs stay selectable. Date and program changes preserve the player; selecting the same live channel again does not restart resolution. Controls remain available during loading/errors, and retained results identify their own date when it differs from the requested day.
 
 Declare `type: object[]` and `nullable: false` on each `programs` entry. Optional enrichment uses `optional: true` on sub-queries; date conversion uses the existing `get_date` action with an optional `timezone` and explicit Unix formats. See the [Scrapyfy specification](arachnea-scrapyfy-en.md). No new query execution configuration or date parameter mappings are required.
 

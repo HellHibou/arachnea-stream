@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, shallowRef, watch } from 'vue'
 
 import EntryDetails from './EntryDetails.vue'
-import EntryDetailsCatalogSection from './entry-details/EntryDetailsCatalogSection.vue'
+import LiveTvGuide from './live-tv/LiveTvGuide.vue'
 import {
   getLivePlayers,
   liveTargetMediaItem,
-  listLiveMediaItems,
+  liveChannelMediaItem,
   getStream,
 } from '@/services/rustify'
 import { formatLanguageDisplayLabel } from '@/services/rustify/primitives/formatting'
@@ -15,6 +15,9 @@ import {
   resolveIframeMediaSource,
   type ResolvedPlayerMediaSource,
 } from '@/services/players'
+import { formatLiveGuideDate, parseLiveGuideDate } from '@/services/liveGuideDates'
+import type { LiveGuideWindow } from '@/types/live'
+import { localLiveGuideWindow, useLiveTvGuide } from '@/composables/useLiveTvGuide'
 import { useI18n } from '@/i18n'
 import type { EntryDetails as EntryDetailsModel, EntryPlayableItem, EntryPlayer } from '@/types/entry'
 import type { EntryPlayerServerStatus } from '@/composables/entry-details/entryPlayerTypes'
@@ -94,18 +97,33 @@ const emit = defineEmits<{
 /** Internationalization utilities. */
 const { t } = useI18n()
 
-/** List of available live media items. */
-const liveItems = ref<MediaItem[]>([])
+/** Null follows the local current day; explicit windows are selected by the guide. */
+const requestedGuideWindow = shallowRef<LiveGuideWindow | null>(null)
+
+/** Guide loading and presentation do not own or restart the active player. */
+const { channels, window: guideWindow, loadedWindow, now, liveItems, selectedLiveId, selectedLiveItem,
+  isLoading, errorMessage, isStale, contextVersion, refresh: refreshGuide,
+  select: selectGuideItem } = useLiveTvGuide(requestedGuideWindow)
+
+/** Loads a validated local day; selecting today resumes automatic midnight rollover. @param date Local YYYY-MM-DD date. */
+function selectGuideDate(date: string): void {
+  const timestamp = parseLiveGuideDate(date)
+  if (timestamp === null) return
+  requestedGuideWindow.value = date === formatLiveGuideDate(now.value) ? null : localLiveGuideWindow(timestamp)
+}
+
+/** Returns the guide to today's programs without changing playback. */
+function returnGuideToNow(): void {
+  requestedGuideWindow.value = null
+}
+
+/** Opens the channel owning a clicked program, regardless of its broadcast date. @param target Channel live target. */
+function selectGuideTarget(target: LiveSelectionTarget): void {
+  const channel = channels.value.find((candidate) => candidate.source === target.source && candidate.entryUrl === target.channel)
+  void selectLiveItem(channel ? liveChannelMediaItem(channel, now.value) : liveTargetMediaItem(target))
+}
 /** Map of live item IDs to their available players. */
 const livePlayersByItemId = shallowRef<Record<string, EntryPlayer[]>>({})
-/** ID of the currently selected live item. */
-const selectedLiveId = shallowRef<string | null>(null)
-/** Explicitly requested target retained independently from the channel list. */
-const requestedLiveItem = shallowRef<MediaItem | null>(null)
-/** Whether live items are currently loading. */
-const isLoading = shallowRef(false)
-/** Error message from live items loading. */
-const errorMessage = shallowRef<string | null>(null)
 /** Whether a live selection is currently loading. */
 const isLiveSelectionLoading = shallowRef(false)
 /** Error message from live selection loading. */
@@ -153,24 +171,10 @@ function getLiveServerStatus(playerId: string): EntryPlayerServerStatus {
   return liveServerStatuses.value.get(playerId) ?? 'untested'
 }
 
-/** Counter to track the latest live list request ID. */
-let latestListRequestId = 0
 /** Counter to track the latest live selection request ID. */
 let latestSelectionRequestId = 0
 /** Counter to track the latest media resolution request ID. */
 let latestMediaResolutionRequestId = 0
-
-/**
- * Exposes the live item currently selected in the page.
- */
-const selectedLiveItem = computed<MediaItem | null>(() => {
-  if (!selectedLiveId.value) {
-    return null
-  }
-
-  return liveItems.value.find((item) => item.id === selectedLiveId.value) ??
-    (requestedLiveItem.value?.id === selectedLiveId.value ? requestedLiveItem.value : null)
-})
 
 /**
  * Exposes the players already loaded for the selected live item.
@@ -403,57 +407,6 @@ function handleLiveMediaSourceError() {
 }
 
 /**
- * Loads the live list from the backend without selecting any live item.
- */
-async function loadLiveItems() {
-  const requestId = ++latestListRequestId
-
-  isLoading.value = true
-  errorMessage.value = null
-
-  try {
-    const nextLiveItems = await listLiveMediaItems()
-
-    if (requestId !== latestListRequestId) {
-      return
-    }
-
-    liveItems.value = nextLiveItems
-
-    if (nextLiveItems.length === 0 && !requestedLiveItem.value) {
-      errorMessage.value = t('live.none')
-    }
-
-    const requested = requestedLiveItem.value
-    const matching = requested && nextLiveItems.find((item) =>
-      item.source === requested.source && item.entryUrl === requested.entryUrl)
-    if (matching && requested) {
-      requestedLiveItem.value = {
-        ...matching,
-        id: requested.id,
-        title: props.initialTarget?.title ?? matching.title,
-        imageUrl: props.initialTarget?.imageUrl ?? matching.imageUrl,
-        overview: props.initialTarget?.description ?? matching.overview,
-      }
-    }
-  } catch (error) {
-    if (requestId !== latestListRequestId) {
-      return
-    }
-
-    liveItems.value = []
-    if (!requestedLiveItem.value) {
-      selectedLiveId.value = null
-      errorMessage.value = error instanceof Error ? error.message : t('errors.live')
-    }
-  } finally {
-    if (requestId === latestListRequestId) {
-      isLoading.value = false
-    }
-  }
-}
-
-/**
  * Loads the selected live players when needed.
  *
  * @param liveItem Live item selected from the bottom list.
@@ -463,8 +416,20 @@ async function selectLiveItem(liveItem: MediaItem, options: { shouldEmit?: boole
      return
    }
 
+   if (selectedLiveId.value === liveItem.id &&
+       (isLiveSelectionLoading.value || isResolvedLiveMediaLoading.value || resolvedLiveMediaSource.value)) {
+     selectGuideItem(liveItem)
+     scrollToTitleSection()
+     return
+   }
+
    const requestId = ++latestSelectionRequestId
-   selectedLiveId.value = liveItem.id
+   latestMediaResolutionRequestId++
+   resolvedLiveMediaSource.value = null
+   resolvedLiveMediaOpenUrl.value = null
+   resolvedLiveMediaErrorMessage.value = null
+   isResolvedLiveMediaLoading.value = false
+   selectGuideItem(liveItem)
    if (options.shouldEmit ?? true) {
      emit('select-live', liveItem)
    }
@@ -552,8 +517,7 @@ watch(() => JSON.stringify([props.initialSource, props.initialChannel]), () => {
 
   latestSelectionRequestId++
   latestMediaResolutionRequestId++
-  selectedLiveId.value = null
-  requestedLiveItem.value = null
+  selectGuideItem(null)
   activePlayerId.value = null
   isLiveSelectionLoading.value = false
   isResolvedLiveMediaLoading.value = false
@@ -563,27 +527,37 @@ watch(() => JSON.stringify([props.initialSource, props.initialChannel]), () => {
   resolvedLiveMediaErrorMessage.value = null
 
   if (!source || !channel) return
-  errorMessage.value = null
   const item = liveItems.value.find((item) => item.source === source && item.entryUrl === channel) ??
     liveTargetMediaItem({ ...props.initialTarget, source, channel })
-  requestedLiveItem.value = item
   void selectLiveItem(item, { shouldEmit: false })
 }, { immediate: true })
 
+/** Clears player state when the private guide context changes. */
+watch(contextVersion, () => {
+  latestSelectionRequestId++
+  latestMediaResolutionRequestId++
+  livePlayersByItemId.value = {}
+  activePlayerId.value = null
+  resolvedLiveMediaSource.value = null
+  resolvedLiveMediaOpenUrl.value = null
+  liveSelectionErrorMessage.value = null
+  resolvedLiveMediaErrorMessage.value = null
+  isLiveSelectionLoading.value = false
+  isResolvedLiveMediaLoading.value = false
+}, { flush: 'sync' })
+
 onBeforeUnmount(() => {
-  latestListRequestId++
   latestSelectionRequestId++
   latestMediaResolutionRequestId++
 })
 
-void loadLiveItems()
 </script>
 
 <template>
 <EntryDetails
-     :error-message="errorMessage"
-     :is-loading="isLoading && !selectedLiveItem"
-     :has-content="liveItems.length > 0 || Boolean(selectedLiveItem)"
+     :error-message="null"
+     :is-loading="false"
+     :has-content="true"
      :loading-description="t('live.loadingMessage')"
      :background-video-url="null"
      :hero-background-url="heroBackgroundUrl"
@@ -638,22 +612,22 @@ void loadLiveItems()
      :score="null"
     @select-server="handleActivePlayerIdUpdate"
   >
-    <EntryDetailsCatalogSection
-      :group-items="[]"
-      selected-group-label=""
-      :show-item-section="liveItems.length > 0"
-      :group-error-message="null"
-      :is-group-loading="false"
-      :show-group-prompt="false"
-      :show-empty-group-state="false"
-      :displayed-items="liveItems"
-      :displayed-item-label="t('live.streams')"
-      :show-load-more-items="false"
-      :is-loading-more-items="false"
-      :item-section-label="t('live.streams')"
-      :state-eyebrow="t('live.streams')"
-      :thumbnail-image-fit="props.thumbnailImageFit"
-      @select-item="selectLiveItem"
-    />
+    <template #below>
+      <LiveTvGuide
+        :channels="channels"
+        :thumbnail-image-fit="props.thumbnailImageFit"
+        :window="guideWindow"
+        :loaded-window="loadedWindow"
+        :now="now"
+        :selected-id="selectedLiveId"
+        :is-loading="isLoading"
+        :error-message="errorMessage"
+        :is-stale="isStale"
+        @select-date="selectGuideDate"
+        @now="returnGuideToNow"
+        @refresh="refreshGuide"
+        @select-live="selectGuideTarget"
+      />
+    </template>
   </EntryDetails>
 </template>

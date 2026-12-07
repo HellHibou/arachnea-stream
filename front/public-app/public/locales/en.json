@@ -497,6 +497,23 @@
     }
   },
   "live": {
+    "guideTitle": "TV guide",
+    "guideDate": "Guide date",
+    "now": "Now",
+    "refreshGuide": "Refresh",
+    "guideActionHelp": "Every selection opens the channel’s current live stream, including past or future programs. Available programs may cover only part of the day.",
+    "localTimeZone": "Times in your time zone: {timeZone}.",
+    "loadingGuide": "Loading the TV guide…",
+    "retainedGuideDate": "Showing programs for {date}; the requested date is not available yet.",
+    "watchLive": "Watch live",
+    "watchCurrentLive": "Open current live stream",
+    "watchChannel": "Watch {channel} live",
+    "openCurrentStream": "{program} on {channel} — open the channel’s current live stream",
+    "channelPrograms": "Programs on {channel}",
+    "selectedChannel": "Selected channel",
+    "onNow": "On now",
+    "unknownEnd": "End time unavailable",
+    "programUnavailable": "Program unavailable",
     "unavailableTitle": "Live unavailable",
     "unavailableMessage": "This live stream cannot be opened.",
     "title": "Lives",
@@ -505,6 +522,7 @@
     "loadingMessage": "Live streams are loading from the backend.",
     "prompt": "Select a live stream to watch.",
     "direct": "Live",
+    "staleGuide": "The displayed guide is from the last successful load and may be out of date.",
     "streams": "Streams"
   },
   "category": {
