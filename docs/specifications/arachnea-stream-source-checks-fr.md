@@ -445,6 +445,8 @@ boucle, ni pagination automatique dans l'exécuteur.
 | `resolve_stream` | `query_url` HTTP(S) requis | Un objet de flux normalisé contenant `streams` | `NoCache` |
 | `get_episode` | `query_url` requis | Objets individuels de la requête historique d'épisode, généralement avec `players` | `ClientCache` |
 
+Le tableau décrit le runner actuel. Le contrat cible de fenêtre `start`/`end` et de chaînes avec `programs[]` est figé au §5.10 de la [spécification Stream](arachnea-stream-fr.md#510-directs--list_lives-et-get_live) ; sa migration et les fixtures affectées sont recensées dans l’[inventaire du lot 1](../dev-tracking/live-tv-guide-inventory.md). Le lot 1 ne modifie pas encore le runner.
+
 `page` doit être un entier littéral, pas une chaîne ni une référence dynamique. Ne
 placez pas `page` sur la recherche : la recherche s'exécute toujours sur la page 1
 avec des filtres de type de média/thème vides.

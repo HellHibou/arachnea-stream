@@ -1100,16 +1100,59 @@ URLs must be HTTP(S). No host-recognition queries are needed for this path.
 
 #### `list_lives`
 
-Returns a list of MediaItem objects with `key` and `media-type: video/live`:
+The following target contract is frozen in stage 1 of the [migration plan](../dev-tracking/live-tv-guide-analysis.md). **Runtime status: migration not shipped**; the backend currently accepts an empty request and sources still expose program metadata at channel level. Stages 3–6 must migrate execution, YAML, fixtures and consumers together; this transitional state is not a second target contract. The [complete inventory](../dev-tracking/live-tv-guide-inventory.md) identifies affected files and fields.
 
-| YAML field | Description |
-|---|---|
-| `key` | Channel identifier (e.g. `news-live`) |
-| `title` | Channel name |
-| `link` | Identifier or URL for `get_live` |
-| `web-link` | Public live URL |
-| `release-date` | Current programme start time |
-| `expire` | Current programme end time |
+Stage 2 qualification: see the [provider paths, fallbacks and generic implementation decisions](../dev-tracking/live-tv-guide-qualification.md). The current engine propagates sub-query failures to the parent, conditionally validates only the root response, and renders empty object arrays as `null`. The guarantees below therefore require explicit optional enrichment, an enriched-result validator and an empty-array rendering option in stage 3; declaring `type: object[]` alone is insufficient. These options are not yet available YAML fields.
+
+The REST/Tauri command retains the `ScraperAggregationResult` envelope (data, errors and validations). Its data is a list of `LiveChannel` objects, without a per-channel `entries` wrapper.
+
+| `ListLivesRequest` input | JSON type | Rule |
+|---|---|---|
+| `start` | Optional integer | Unix timestamp in seconds, inclusive start |
+| `end` | Optional integer | Unix timestamp in seconds, exclusive end |
+
+Supply both bounds or omit both. Reject non-integer types (including strings, booleans, fractions and `null`), isolated bounds, `end <= start`, and spans exceeding 604800 seconds (seven days). When omitted, resolve the current day separately in each source's editorial timezone before constructing its cache key. The frontend constructs the selected day's midnights in the user's timezone and converts them to UTC instants; a day may last 23 or 25 hours. YAML adapters translate the window into provider parameters without changing the contract's unit.
+
+| `LiveChannel` field | JSON type | Meaning |
+|---|---|---|
+| `source` | String | Source injected by the aggregator |
+| `key` | String | Channel identifier using existing conventions |
+| `title` | String | Channel name, never the program title |
+| `link` | String | Opaque playback target passed as `channel` to `get_live` |
+| `media-type` | Existing `video/live` value | Preserve the string/array forms accepted by the catalog |
+| `web-link` | Optional string | Public live URL |
+| `title/alt`, `description`, `img/*` | Existing conventions, optional | Channel metadata only, including its logo |
+| `programs` | Required array of `LiveProgram` | Always serialized, including `[]` when no guide is available |
+
+| `LiveProgram` field | JSON type | Rule |
+|---|---|---|
+| `title` | Required nonempty string | Program title |
+| `start` | Required integer | Unix timestamp in seconds |
+| `end` | Optional integer | Unix timestamp in seconds, strictly greater than `start` |
+| `key` | Optional string | Provider program identifier |
+| `title/alt`, `description`, `img/landscape` | Existing conventions, optional | Episode title, synopsis and program artwork |
+| Other program metadata | Existing conventions, optional | Languages, themes, classification, duration, etc., when provided |
+
+JSON keys `title/alt` and `img/landscape` are literal; images retain their object structure (for example `"img/landscape": {"link": "https://example.org/program.jpg"}`). In YAML, declare that URL as `img/landscape > link`. Move program metadata into `programs[]`; convert its previous `release-date` / `expire` fields to `start` / `end`, without retaining competing time representations. Preserve actual channel descriptions and logos, and the contracts of other commands sharing YAML anchors.
+
+```json
+{
+  "source": "provider-id",
+  "key": "channel-key",
+  "title": "Channel name",
+  "link": "opaque-live-channel-id",
+  "media-type": "video/live",
+  "programs": [
+    {"key": "program-id", "title": "Program title", "start": 1796670000, "end": 1796673600}
+  ]
+}
+```
+
+Retain programs intersecting `[start, end)`: their start precedes the window end and their known end follows the window start. Without a known end, do not infer duration from the next slot; retain starts within the window and earlier programs whose intersection is confirmed by the provider. An unknown end remains absent, never `0` or `null`. Discard programs without a valid title/start or with an invalid end without removing their channel. Explicitly convert milliseconds and offset-free dates using the editorial timezone; do not lose offsets through intermediate date strings.
+
+Channel identity is `(source, link)`. Programs inherit its `{source, channel: link}` target; their `key` never replaces `channel`. Deduplicate programs by `key`, otherwise by channel identity and `start`, then sort by start and restrict to the window. Never use array indices as identity or merge different providers. Clicking any program opens its channel's current live stream, even for past or future dates. A program is current when `start <= now < end` with a known end; do not invent progress without a verified end.
+
+A missing, empty or failed guide preserves the channel with `programs: []` and its playback target. Do not fabricate a program named after the channel. Guide errors remain contextualized in the envelope without invalidating retrieved channels; main query errors remain visible. An empty array alone cannot distinguish missing coverage from an error. Retain the existing conditional cache: keys include the resolved window and executed sources, validators also reflect programs, and no new functional TTL is introduced.
 
 A player can request geo routing within an allowed country set for a
 `scraper-query` resolution by declaring `resolver > proxy > countries` in YAML as a list of ISO alpha-2
@@ -1287,7 +1330,8 @@ another operation:
 
 | Query | Runtime inputs |
 |---|---|
-| `service_stream_metadata`, `load_home`, `list_lives` | Collection metadata and defaults; no content URL is required |
+| `service_stream_metadata`, `load_home` | Collection metadata and defaults; no content URL is required |
+| `list_lives` | Target contract §5.10: `{start}` and `{end}` resolved per source, in Unix seconds, without a content URL; forwarding to be implemented in stage 3 |
 | `search` | `search_query` (raw text), `search_query_json` (JSON string literal including quotes), `search_terms` (URL-encoded text), `media_types` and `themes` (comma-separated), `page` (at least 1), source-specific continuation parameters. The request-level `services` list selects sources but is not exposed as a YAML parameter |
 | `get_category` | Source descriptors containing `name` or `source`; remaining descriptor keys become per-source parameters, including `query_url` when declared; `page` and continuation parameters. Repeated descriptors for one source are executed independently, each with its own parameters |
 | `get_entry` | `query_url` |

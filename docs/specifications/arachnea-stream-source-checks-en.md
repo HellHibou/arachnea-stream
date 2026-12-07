@@ -404,6 +404,8 @@ there are no runner retries, loops or automatic pagination.
 | `resolve_stream` | Required HTTP(S) `query_url` | One normalized stream object containing `streams` | `NoCache` |
 | `get_episode` | Required `query_url` | Individual legacy episode query objects, usually containing `players` | `ClientCache` |
 
+This table describes the current runner. The target `start`/`end` window and channel `programs[]` contract is frozen in §5.10 of the [Stream specification](arachnea-stream-en.md#510-live-channels--list_lives-and-get_live); its migration and affected fixtures are listed in the [stage 1 inventory](../dev-tracking/live-tv-guide-inventory.md). Stage 1 does not change the runner yet.
+
 `page` must be a literal integer, not a string or a dynamic reference. Do not put
 `page` on search: search always runs page 1 with empty media-type/theme filters.
 URLs and internal query identifiers are passed as source-defined strings; the

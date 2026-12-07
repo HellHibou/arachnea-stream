@@ -1541,6 +1541,14 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Completed live TV guide stage 2 qualification: verified mewatch pagination and UTC schedule windows, the M6 multi-channel guide API, and TF1 regional current-program responses; documented France TV/RTLplay coverage fallbacks and the unverified mewatch playback path (403). Identified required generic fixes for optional enrichment diagnostics, dependency-aware validation, time conversion and explicit empty arrays; runtime code remains unchanged.
+
+- Completed live TV guide stage 1: froze the target `list_lives` window and nested program contract in the French and English Stream specifications, and inventoried all 14 existing source mappings, fixtures and consumers for migration. Runtime migration remains in stages 3–6.
+
+- Added the live TV guide analysis covering the existing live playback flow, five provider investigations, a proposed optional guide API, frontend changes, fallback behavior and validation plan. Implementation awaits confirmation.
+- Revised the live TV guide proposal to nest program metadata in each channel's `programs` array in `list_lives`, and added a seven-stage implementation plan covering contract migration, providers, backend, frontend and validation. Implementation remains pending confirmation.
+- Recorded user approval of the live TV guide contract and implementation plan, including Unix timestamps in seconds, optional listing windows, user-local dates and playable channels without programs. Remaining provider and error-handling checks do not block implementation; runtime code is unchanged.
+
 - Documented the `search` service selection contract, its "all services" default and pagination behavior in the English and French `arachnea-stream` specifications.
 - Added the cross-platform Node.js exporter `tools/makepng/makepng.mjs`, replacing the macOS-only avatar `sources/export.swift` script while preserving opaque 512 × 512 PNG output and source-palette quantization (at most four colors).
 

@@ -1142,16 +1142,59 @@ ne nécessite pas de requêtes de reconnaissance d'hébergeur.
 
 #### `list_lives`
 
-Retourne une liste d'objets MediaItem avec `key` et `media-type: video/live` :
+Le contrat cible ci-dessous est figé au lot 1 du [plan de migration](../dev-tracking/live-tv-guide-analysis.md). **État d'exécution : migration non livrée** ; le backend accepte actuellement une requête vide et les sources exposent encore des métadonnées d'émission à la racine. Les lots 3 à 6 doivent migrer ensemble l'exécution, les YAML, les fixtures et les consommateurs ; cet état transitoire n'est pas un second contrat cible. L'[inventaire exhaustif](../dev-tracking/live-tv-guide-inventory.md) décrit les fichiers et champs concernés.
 
-| Champ YAML | Description |
-|---|---|
-| `key` | Identifiant de la chaîne (ex: `news-live`) |
-| `title` | Nom de la chaîne |
-| `link` | Identifiant ou URL pour `get_live` |
-| `web-link` | URL publique du direct |
-| `release-date` | Début du programme en cours |
-| `expire` | Fin du programme en cours |
+Qualification du lot 2 : voir les [chemins fournisseurs, replis et décisions génériques](../dev-tracking/live-tv-guide-qualification.md). Le moteur actuel propage les erreurs de sous-queries au parent, ne valide conditionnellement que la réponse racine et rend un tableau d'objets vide comme `null`. Les garanties ci-dessous exigent donc un enrichissement facultatif explicite, un validateur du résultat enrichi et une option de rendu des tableaux vides au lot 3 ; déclarer simplement `type: object[]` ne suffit pas. Ces options ne sont pas encore des champs YAML disponibles.
+
+La commande REST/Tauri conserve l'enveloppe `ScraperAggregationResult` (données, erreurs et validations). Ses données sont une liste de chaînes `LiveChannel`, sans enveloppe `entries` par chaîne.
+
+| Entrée de `ListLivesRequest` | Type JSON | Règle |
+|---|---|---|
+| `start` | Entier facultatif | Timestamp Unix en secondes, début inclus |
+| `end` | Entier facultatif | Timestamp Unix en secondes, fin exclue |
+
+Les deux bornes sont fournies ensemble ou omises ensemble. Refuser les types non entiers (y compris chaînes, booléens, fractions et `null`), les bornes isolées, `end <= start` et une amplitude supérieure à 604800 secondes (sept jours). Sans bornes, résoudre la journée courante séparément dans le fuseau éditorial de chaque source, avant la construction de la clé de cache. Le frontend construit les minuits de la journée choisie dans le fuseau utilisateur puis les convertit en instants UTC ; une journée peut durer 23 ou 25 heures. Les adaptateurs YAML traduisent la fenêtre en paramètres fournisseur, sans changer l'unité du contrat.
+
+| Champ de `LiveChannel` | Type JSON | Sens |
+|---|---|---|
+| `source` | Chaîne | Source injectée par l'agrégateur |
+| `key` | Chaîne | Identifiant de chaîne selon les conventions existantes |
+| `title` | Chaîne | Nom de la chaîne, jamais titre de l'émission |
+| `link` | Chaîne | Cible opaque de lecture transmise comme `channel` à `get_live` |
+| `media-type` | Valeur existante `video/live` | Conserver les formes chaîne/tableau admises par le catalogue |
+| `web-link` | Chaîne facultative | URL publique du direct |
+| `title/alt`, `description`, `img/*` | Conventions existantes, facultatifs | Uniquement les métadonnées propres à la chaîne, notamment son logo |
+| `programs` | Tableau de `LiveProgram`, obligatoire | Toujours sérialisé, y compris `[]` sans guide |
+
+| Champ de `LiveProgram` | Type JSON | Règle |
+|---|---|---|
+| `title` | Chaîne non vide, obligatoire | Titre de l'émission |
+| `start` | Entier, obligatoire | Timestamp Unix en secondes |
+| `end` | Entier, facultatif | Timestamp Unix en secondes, strictement supérieur à `start` |
+| `key` | Chaîne facultative | Identifiant fournisseur de l'émission |
+| `title/alt`, `description`, `img/landscape` | Conventions existantes, facultatifs | Épisode, synopsis et imagette de l'émission |
+| Autres métadonnées d'émission | Conventions existantes, facultatifs | Langues, thèmes, classification, durée, etc., lorsqu'ils sont fournis |
+
+Les clés JSON `title/alt` et `img/landscape` sont littérales ; une image garde sa structure objet (par exemple `"img/landscape": {"link": "https://example.org/program.jpg"}`). En YAML, son URL se déclare avec `img/landscape > link`. Déplacer dans `programs[]` les métadonnées qui décrivent l'émission ; convertir ses anciens `release-date` / `expire` en `start` / `end`, sans représentation horaire concurrente. Préserver les descriptions et logos réellement propres à la chaîne, ainsi que les contrats des autres commandes qui partagent des ancres YAML.
+
+```json
+{
+  "source": "provider-id",
+  "key": "channel-key",
+  "title": "Channel name",
+  "link": "opaque-live-channel-id",
+  "media-type": "video/live",
+  "programs": [
+    {"key": "program-id", "title": "Program title", "start": 1796670000, "end": 1796673600}
+  ]
+}
+```
+
+Conserver les émissions qui intersectent `[start, end[` : début antérieur à la borne de fin et fin connue postérieure à la borne de début. Sans fin connue, ne pas déduire une durée depuis le créneau suivant ; conserver les débuts dans la fenêtre et les émissions antérieures dont le fournisseur confirme l'intersection. Une fin inconnue reste absente, jamais `0` ou `null`. Écarter une émission sans titre/début valide ou avec une fin invalide sans supprimer sa chaîne. Convertir explicitement les millisecondes et les dates sans offset avec le fuseau éditorial ; ne pas perdre l'offset via un texte de date intermédiaire.
+
+L'identité de chaîne est `(source, link)`. Les émissions héritent de sa cible `{source, channel: link}` ; leur `key` ne remplace jamais `channel`. Dédupliquer les émissions par `key`, sinon par identité de chaîne et `start`, puis trier par début et borner à la fenêtre. Ne jamais utiliser leur index comme identité ni fusionner deux fournisseurs. Un clic sur n'importe quelle émission ouvre le direct actuel de sa chaîne, même pour une date passée ou future. Une émission est en cours si `start <= now < end` avec une fin connue ; sans fin vérifiée, ne pas inventer de progression.
+
+Un guide absent, vide ou en erreur conserve la chaîne avec `programs: []` et sa cible de lecture. Ne pas fabriquer une émission portant le nom de la chaîne. Les échecs de guide restent contextualisés dans l'enveloppe, sans invalider les chaînes récupérées ; les erreurs de requête principale restent visibles. Le tableau vide seul ne distingue pas absence de couverture et erreur. Conserver le cache conditionnel existant : clés comprenant la fenêtre résolue et les sources exécutées, validateur reflétant aussi les programmes, sans nouveau TTL fonctionnel.
 
 Un lecteur peut demander un routage géographique ordonné pour une résolution
 `scraper-query` en déclarant `resolver > proxy > countries` dans le YAML comme
@@ -1329,7 +1372,8 @@ pas supposer qu'elles existent pour les autres opérations :
 
 | Requête | Entrées d'exécution |
 |---|---|
-| `service_stream_metadata`, `load_home`, `list_lives` | Métadonnées et valeurs par défaut ; aucune URL de contenu nécessaire |
+| `service_stream_metadata`, `load_home` | Métadonnées et valeurs par défaut ; aucune URL de contenu nécessaire |
+| `list_lives` | Contrat cible §5.10 : `{start}` et `{end}` résolus par source, en secondes Unix, sans URL de contenu ; transmission à implémenter au lot 3 |
 | `search` | `search_query` (texte brut), `search_query_json` (chaîne JSON littérale avec guillemets), `search_terms` (texte encodé URL), `media_types` et `themes` (séparés par des virgules), `page` (au moins 1), paramètres de continuation propres à la source. La liste `services` de la requête sélectionne les sources mais n'est pas exposée comme paramètre YAML |
 | `get_category` | Descripteurs contenant `name` ou `source` ; les autres clés deviennent des paramètres propres à la source, dont `query_url` s'il est déclaré ; `page` et paramètres de continuation. Les descripteurs répétés d'une même source sont exécutés indépendamment, chacun avec ses propres paramètres |
 | `get_entry` | `query_url` |
