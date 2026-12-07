@@ -1142,9 +1142,14 @@ ne nécessite pas de requêtes de reconnaissance d'hébergeur.
 
 #### `list_lives`
 
-Le backend du lot 3 est livré : bornes facultatives conjointes, journée UTC par défaut, tableaux `programs` non nuls, diagnostics des sous-queries facultatives et validateurs du résultat final. La migration des métadonnées et les guides fournisseurs restent au lot 4 ; le frontend aux lots 5–6. Voir le [plan](../dev-tracking/live-tv-guide-analysis.md) et l’[inventaire](../dev-tracking/live-tv-guide-inventory.md).
+Le backend du lot 3 est livré : bornes facultatives conjointes, journée UTC par défaut, tableaux `programs` non nuls, diagnostics des sous-queries facultatives et validateurs du résultat final. Le lot 4 migre les métadonnées et intègre les couvertures ci-dessous ; le frontend reste aux lots 5–6. Voir le [plan](../dev-tracking/live-tv-guide-analysis.md) et l’[inventaire](../dev-tracking/live-tv-guide-inventory.md).
 
 Déclarer `type: object[]` et `nullable: false` directement sur chaque entrée `programs`. L’enrichissement facultatif utilise `optional: true` sur les sous-queries ; les conversions réutilisent l’action `get_date` avec `timezone` facultatif et formats Unix explicites. Voir la [spécification Scrapyfy](arachnea-scrapyfy-fr.md). Aucune nouvelle configuration d’exécution ni correspondance de paramètres de dates n’est requise.
+
+Couvertures livrées au lot 4 : France TV (créneaux présents dans la grille HTML et diffusion mobile, rattachés par slug), M6/W9/6ter/Gulli (API journalière), TF1 et RTBF (émission actuelle), RTLplay (émission actuelle lorsque le storefront répond). Les autres chaînes restent disponibles sans programme fiable ; M6 conserve aussi les émissions actuelles des chaînes FAST lorsqu’elles ont des dates valides. ARTE et LN24 n’exposent plus leurs métadonnées d’émission à la racine lorsqu’aucun début fiable n’est disponible. RTLplay part de ses six chaînes déclaratives : un 403 du guide conserve ces chaînes avec diagnostic. Aucun endpoint journalier TF1/RTLplay ou de navigation par date France TV n’est supposé. mewatch reste sans capacité live après un nouveau 403 vidéo ; son ajout est non livré, conformément au repli qualifié.
+
+M6 découpe les bornes en journées éditoriales couvrantes (marge UTC d’une journée de part et d’autre), puis filtre strictement les instants convertis dans la fenêtre. Chaque journée utilise au plus trois pages de 100 éléments par chaîne ; une dernière page pleine fait échouer uniquement l’enrichissement avec diagnostic. Le budget générique de huit secondes et de 10 000 éléments peut aussi limiter une longue fenêtre. Les dates locales ambiguës/inexistantes ne sont pas devinées. Une erreur de grille conserve les éventuels créneaux actuels déjà extraits de la liste principale. Voir le [bilan du lot 4](../dev-tracking/live-tv-guide-analysis.md#bilan-du-lot-4).
+
 
 La commande REST/Tauri conserve l'enveloppe `ScraperAggregationResult` (données, erreurs et validations). Ses données sont une liste de chaînes `LiveChannel`, sans enveloppe `entries` par chaîne.
 

@@ -1500,25 +1500,14 @@ queries:
         pointer: /*/*
         select: all
         entries:
-          - name: programs
-            type: object[]
-            nullable: false
           - name: title
             type: string
             select: first
             pointer: /service_display/title
-          - name: title/alt
-            type: string
-            select: first
-            pointer: /title
           - name: key
             type: string
             select: first
             pointer: /live/channel/code_url
-          - name: description
-            type: string
-            select: first
-            pointer: /description
           - name: link
             type: string
             select: first
@@ -1538,21 +1527,158 @@ queries:
             actions:
               - type: format_text
                 argument: "{base_url}/{}/direct"
-          - name: img/landscape > link
-            type: string
-            select: first
-            pointer: /display_image/external_key
-            actions: *actions_image_key_to_url
-          - name: release-date
-            type: string
-            select: first
-            pointer: /diffusion_start_date
-            actions: *actions_extract_release_date
-          - name: expire
-            type: string
-            select: first
-            pointer: /diffusion_end_date
-            actions: *actions_extract_release_date
+          - name: programs
+            type: object[]
+            nullable: false
+            entries:
+              - name: key
+                type: string
+                select: first
+                pointer: /id
+              - name: title
+                type: string
+                select: first
+                pointer: /title
+              - name: title/alt
+                type: string
+                select: first
+                pointer: /subtitle
+              - name: description
+                type: string
+                select: first
+                pointer: /description
+              - name: img/landscape > link
+                type: string
+                select: first
+                pointer: /display_image/external_key
+                actions: *actions_image_key_to_url
+              - name: start
+                type: number
+                select: first
+                pointer: /diffusion_start_date
+                actions:
+                  - type: get_date
+                    format: unix_timestamp
+                    timezone: Europe/Paris
+              - name: end
+                type: number
+                select: first
+                pointer: /diffusion_end_date
+                actions:
+                  - type: get_date
+                    format: unix_timestamp
+                    timezone: Europe/Paris
+    sub_queries:
+      - scraper_type: json
+        optional: true
+        request_actions:
+          - type: format_text
+            argument: |
+              var urls = [];
+              var first = Math.floor(({start} - 86400) / 86400) * 86400;
+              for (var day = first; day < {end} + 86400; day += 86400) {
+                var from = new Date(day * 1000).toISOString().slice(0, 10);
+                var to = new Date((day + 86400) * 1000).toISOString().slice(0, 10);
+                urls.push("{api_root}/6play/guidetv?channel=M6,W9,6T,gulli&from=" + from + "%2000%3A00%3A00&to=" + to + "%2000%3A00%3A00&limit=100&offset=0&with=realdiffusiondates");
+              }
+              document.write(urls.join("\n"));
+          - {type: exec_js, timeout_ms: 1000}
+          - type: regex_find_all
+            pattern: '(?s)^document_write=(.+)$'
+            format: '{1}'
+          - type: split
+            argument: "\n"
+        row_pointer: /
+        entries: &m6_live_guide_entries
+          - name: guide
+            type: object[]
+            pointer: /*/*
+            select: all
+            entries: &m6_live_program_fields
+              - {name: channel, type: string, pointer: /channel/code}
+              - {name: key, type: string, pointer: /id}
+              - {name: title, type: string, pointer: /title}
+              - {name: title/alt, type: string, pointer: /subtitle}
+              - {name: description, type: string, pointer: /description}
+              - name: start
+                type: number
+                select: first
+                pointer: /real_diffusion_start_date
+                actions: &m6_live_utc
+                  - {type: get_date, format: unix_timestamp, timezone: Europe/Paris}
+              - name: start
+                type: number
+                select: first
+                pointer: /diffusion_start_date
+                actions: *m6_live_utc
+              - name: end
+                type: number
+                select: first
+                pointer: /real_diffusion_end_date
+                actions: *m6_live_utc
+              - name: end
+                type: number
+                select: first
+                pointer: /diffusion_end_date
+                actions: *m6_live_utc
+              - name: img/landscape > link
+                type: string
+                select: first
+                pointer: /display_image/external_key
+                actions: *actions_image_key_to_url
+        sub_queries:
+          - scraper_type: json
+            context_pointer: /*/99
+            context_select: first
+            request_pointer: /
+            request_actions:
+              - {type: format_text, argument: "{request_url}"}
+              - type: regex_replace_all
+                pattern: 'offset=0(&|$)'
+                replacement: 'offset=100$1'
+            row_pointer: /
+            entries: *m6_live_guide_entries
+            sub_queries:
+              - scraper_type: json
+                context_pointer: /*/99
+                context_select: first
+                request_pointer: /
+                request_actions:
+                  - {type: format_text, argument: "{request_url}"}
+                  - type: regex_replace_all
+                    pattern: 'offset=100(&|$)'
+                    replacement: 'offset=200$1'
+                row_pointer: /
+                entries:
+                  - name: guide
+                    type: object[]
+                    pointer: /*/*
+                    select: all
+                    entries: *m6_live_program_fields
+                  # A full final page fails optional enrichment instead of truncating it.
+                  - name: pagination-limit
+                    type: string
+                    pointer: /*/99/id
+                    select: all
+                    actions:
+                      - type: format_text
+                        argument: 'throw new Error("Live guide pagination limit exceeded");'
+                      - {type: exec_js, timeout_ms: 1000}
+    post_process:
+      - type: join_items
+        source: entries
+        key: link
+        enrichment: guide
+        foreign_key: channel
+        target: programs
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
+
 
   # ---------------------------------------------------------------
   # Get live

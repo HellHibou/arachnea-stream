@@ -1100,9 +1100,14 @@ URLs must be HTTP(S). No host-recognition queries are needed for this path.
 
 #### `list_lives`
 
-Stage 3 backend execution is available: paired optional window bounds, UTC-day defaults, non-null `programs` arrays, optional sub-query diagnostics and final-result validators. Provider program metadata and guide integration remain stage 4; frontend migration remains stages 5–6. See the [migration plan](../dev-tracking/live-tv-guide-analysis.md) and [inventory](../dev-tracking/live-tv-guide-inventory.md).
+Stage 3 backend execution is available: paired optional window bounds, UTC-day defaults, non-null `programs` arrays, optional sub-query diagnostics and final-result validators. Stage 4 migrates provider metadata and integrates the coverage below; frontend migration remains stages 5–6. See the [migration plan](../dev-tracking/live-tv-guide-analysis.md) and [inventory](../dev-tracking/live-tv-guide-inventory.md).
 
 Declare `type: object[]` and `nullable: false` on each `programs` entry. Optional enrichment uses `optional: true` on sub-queries; date conversion uses the existing `get_date` action with an optional `timezone` and explicit Unix formats. See the [Scrapyfy specification](arachnea-scrapyfy-en.md). No new query execution configuration or date parameter mappings are required.
+
+Stage 4 coverage: France TV (broadcasts in the semantic HTML guide and mobile response, joined by channel slug), M6/W9/6ter/Gulli (daily API), TF1 and RTBF (current program), and RTLplay (current program when its storefront responds). Other channels retain empty guides when no reliable start is available; M6 also retains dated current FAST programs. ARTE and LN24 no longer expose unqualified program metadata at channel level. RTLplay starts from its six declarative channels, preserving them and a diagnostic on guide 403 errors. No daily TF1/RTLplay endpoint or France TV date-navigation endpoint is assumed. mewatch still has no live capability after another video 403; its live integration remains undelivered under the qualified fallback.
+
+M6 requests covering editorial days (one UTC-day margin on either side), converts local instants using `Europe/Paris`, then filters the requested window. Each day has at most three pages of 100 items per channel; a full final page fails optional enrichment with a diagnostic. The generic eight-second/10,000-slot budget can also limit long windows. Ambiguous or nonexistent local dates are not guessed. Failed guide enrichment preserves any current programs already extracted from the primary list. See the [stage 4 report](../dev-tracking/live-tv-guide-analysis.md#bilan-du-lot-4).
+
 
 The REST/Tauri command retains the `ScraperAggregationResult` envelope (data, errors and validations). Its data is a list of `LiveChannel` objects, without a per-channel `entries` wrapper.
 

@@ -1327,17 +1327,14 @@ queries:
         pointer: /data/content/*
         select: all
         entries:
-          - name: programs
-            type: object[]
-            nullable: false
           - name: title
             type: string
             select: first
             pointer: /title
-          - name: title/alt
+          - name: title
             type: string
             select: first
-            pointer: /subtitle
+            pointer: /channelLabel
           - name: key
             type: string
             select: first
@@ -1363,28 +1360,62 @@ queries:
             actions:
               - type: format_text
                 argument: "https://auvio.rtbf.be{}"
-          - name: release-date
-            type: string
-            select: first
-            pointer: /scheduledFrom
-            actions: *actions_get_date_yyyy_mm_dd_hh_mm_ss
-          - name: expire
-            type: string
-            select: first
-            pointer: /scheduledTo
-            actions: *actions_get_date_yyyy_mm_dd_hh_mm_ss
           - name: channel
             type: string
             select: first
             pointer: /channelLabel
-          - name: img/poster > link
-            type: string
-            select: first
-            pointer: /illustration/m
-          - name: img/landscape > link
-            type: string
-            select: first
-            pointer: /illustration/xl
+          - name: programs
+            type: object[]
+            nullable: false
+            entries:
+              - name: key
+                type: string
+                select: first
+                pointer: /id
+              - name: title
+                type: string
+                select: first
+                pointer: /title
+              - name: title/alt
+                type: string
+                select: first
+                pointer: /subtitle
+              - name: start
+                type: number
+                select: first
+                pointer: /scheduledFrom
+                actions:
+                  - type: get_date
+                    format: unix_timestamp
+                    timezone: GMT
+              - name: end
+                type: number
+                select: first
+                pointer: /scheduledTo
+                actions:
+                  - type: get_date
+                    format: unix_timestamp
+                    timezone: GMT
+              - name: img/poster > link
+                type: string
+                select: first
+                pointer: /illustration/m
+              - name: img/landscape > link
+                type: string
+                select: first
+                pointer: /illustration/xl
+    post_process:
+      - type: merge_items_by_field
+        source: entries
+        field: link
+        merge_fields: [programs]
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
 
 
   # ---------------------------------------------------------------

@@ -1,6 +1,8 @@
 # Programme TV — Inventaire de migration du lot 1
 
-Mise à jour lot 3 : les 14 sources déclarent maintenant `programs` avec `type: object[]` et `nullable: false`. Les tableaux vides sont garantis par le moteur ; la migration des métadonnées et les guides restent au lot 4. Les tableaux ci-dessous conservent l’inventaire initial du lot 1.
+Mise à jour lot 4 : les métadonnées sont migrées et les couvertures réelles figurent dans le [bilan du lot 4](live-tv-guide-analysis.md#bilan-du-lot-4). Les six sources sans métadonnées à déplacer conservent leurs déclarations du lot 3.
+
+Historique lot 3 : les 14 sources déclarent maintenant `programs` avec `type: object[]` et `nullable: false`. Les tableaux vides sont garantis par le moteur ; la migration des métadonnées et les guides restent au lot 4. Les tableaux ci-dessous conservent l’inventaire initial du lot 1.
 
 Date : 7 décembre 2026. Lot 1 terminé : contrat figé et inventaire local complet. Aucune migration d'exécution n'est livrée par ce lot.
 
@@ -31,7 +33,7 @@ Tous les chemins de cette table sont relatifs à `server/services/arachnea-strea
 | `tf1-fr.yaml` | `/live/liveChannel/label` → `title/channel`, `streamId` transformé par `actions_live_channel_id` → `key/link`, slug → URL live | `/live/title`, `liveDecoration/description`, `startAt/endAt` et images de décoration sont les données d'émission ; déplacer et convertir les instants originaux en secondes. Vérifier la nature du repli `/image` ; ne jamais remplacer la cible par l'UUID de programme. |
 | `tv5mondeplus-fr.yaml` | Quatre entrées statiques : clés, noms, URLs HLS `link`, URLs publiques, descriptions éditoriales et images/logos de chaîne | Les descriptions actuelles décrivent bien les chaînes ; les conserver. Ajouter `programs: []` à chaque entrée, sans créer de fausse émission. |
 
-`mewatch-sg.yaml` ne déclare pas `list_lives` ni `get_live` : son ajout reste au lot 4 après qualification au lot 2. Sa fixture homonyme existe et devra annoncer/vérifier les nouvelles capacités dans le cadre existant. Les autres sources sans `list_lives` ne produisent aucune liste à migrer ; le défaut générique `programs: []` doit toutefois couvrir les futurs producteurs.
+`mewatch-sg.yaml` ne déclare pas `list_lives` ni `get_live` : son ajout reste différé après le repli du lot 4. Aucune fixture homonyme n’existe dans le dépôt actuel ; elle ne doit pas être annoncée comme disponible. Le lot 4 conserve l’absence de capacités live après le nouveau 403 de résolution vidéo. Les autres sources sans `list_lives` ne produisent aucune liste à migrer ; le défaut générique `programs: []` doit toutefois couvrir les futurs producteurs.
 
 Points transversaux : conserver `source`, `link`, `web-link` et les logos vérifiés ; ne pas prendre un identifiant d'émission pour une identité de chaîne. Les sources sans début fiable peuvent déplacer des métadonnées seulement lorsqu'un programme exploitable est établi ; sinon elles gardent la chaîne avec un tableau vide. La qualification sémantique restante ne constitue pas un fournisseur déjà intégré.
 
@@ -57,7 +59,7 @@ Les composants `LiveTvGuide.vue`, `LiveTvChannelRow.vue`, le composable `useLive
 
 ## Fixtures et contrôles existants
 
-Les 14 fixtures homonymes déclarent chacune la capacité `list_lives` et un step `operation: list_lives`. Ce sont des scénarios de vérification des sources distantes, pas des captures JSON d'une grille. Leurs assertions actuelles de chaîne (par exemple titre et lien non vides) ne valident pas encore `programs`, ses types ou sa fenêtre. Ne pas annoncer ces contrôles comme acquis ; adapter les scénarios existants au lot 4 sans créer de nouvelle infrastructure ou de nouveaux scénarios.
+Les 14 fixtures homonymes déclarent chacune la capacité `list_lives` et un step `operation: list_lives`. Ce sont des scénarios de vérification des sources distantes, pas des captures JSON d'une grille. Les 14 scénarios existants déclarent désormais le type tableau de `programs`. Leur adaptateur commun vérifie aussi les champs temporels entiers, titres, ordre, identités et absence des anciennes représentations horaires. Les captures et appels manuels du lot 4 complètent ces assertions sans créer de scénarios supplémentaires.
 
 | Fichier | Dépendance à migrer ou vérifier |
 |---|---|

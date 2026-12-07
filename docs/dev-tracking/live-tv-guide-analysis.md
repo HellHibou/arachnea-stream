@@ -1,8 +1,8 @@
 # Analyse — Programme TV et lecture des directs
 
-Date : 7 décembre 2026. Statut : lots 1 à 3 terminés (contrat, [inventaire complet](live-tv-guide-inventory.md) et [qualification technique](live-tv-guide-qualification.md)) ; lots 4 à 7 à réaliser.
+Date : 7 décembre 2026. Statut : lots 1 à 4 livrés (lot 4 avec repli mewatch prévu) (contrat, [inventaire complet](live-tv-guide-inventory.md) et [qualification technique](live-tv-guide-qualification.md)) ; lots 5 à 7 à réaliser.
 
-Révision : format demandé par l'utilisateur intégré — chaque chaîne porte un tableau `programs` ; les métadonnées des émissions sont déplacées dans ses entrées. Les lots 1 et 2 sont documentés ; les lots suivants restent à implémenter.
+Révision : format demandé par l'utilisateur intégré — chaque chaîne porte un tableau `programs` ; les métadonnées des émissions sont déplacées dans ses entrées. Les lots 1 à 4 sont documentés et livrés selon leurs limites explicites ; le frontend reste à adapter aux lots 5 et 6.
 
 ## 1. Objectif et périmètre
 
@@ -286,11 +286,38 @@ Correction demandée pendant le lot 3 : aucune nouvelle configuration `query_exe
 4. Garantir un tableau `programs` vide par défaut via la configuration ou un traitement générique, y compris sur les sources non dotées de guide.
 5. Vérifier les clés de cache, les validateurs des sous-requêtes, les erreurs contextualisées et la conservation des chaînes lors d'une erreur de guide.
 
-État livré : validation des fenêtres et transmission REST/Tauri, `programs: []` sur les 14 sources existantes, sous-queries facultatives bornées (8 secondes, deux requêtes simultanées, 10000 éléments), extraction JSON embarqué, jointure et normalisation des intervalles. Les validateurs reflètent le résultat final ; une erreur de guide conserve les chaînes avec diagnostic et invalide le cache enrichi. Les vérifications existantes couvrent les erreurs principales, les erreurs de guide et délais dépassés, le changement de guide sans changement de racine, les limites temporelles et la persistance. Les guides fournisseurs et la migration de leurs métadonnées restent au lot 4.
+État livré : validation des fenêtres et transmission REST/Tauri, `programs: []` sur les 14 sources existantes, sous-queries facultatives bornées (8 secondes, deux requêtes simultanées, 10000 éléments), extraction JSON embarqué, jointure et normalisation des intervalles. Les validateurs reflètent le résultat final ; une erreur de guide conserve les chaînes avec diagnostic et invalide le cache enrichi. Les vérifications existantes couvrent les erreurs principales, les erreurs de guide et délais dépassés, le changement de guide sans changement de racine, les limites temporelles et la persistance. Les guides fournisseurs et la migration de leurs métadonnées sont décrits au lot 4 ci-dessous.
 
 Livrable : chemin REST/Tauri capable de retourner des chaînes enrichies dans la fenêtre demandée. Critère de sortie : une erreur d'enrichissement ne détruit pas les chaînes récupérées ; les erreurs principales restent visibles.
 
-### Lot 4 — Migrer les YAML et intégrer les guides
+### Lot 4 — Migrer les YAML et intégrer les guides (livré avec repli mewatch)
+
+État livré : migration des métadonnées des huit sources concernées ; les six autres gardent leurs tableaux vides déjà déclarés au lot 3. France TV rapproche les cartes HTML sémantiques des slugs mobiles et conserve les instants de diffusion mobiles ; la fin HTML utilise la durée ISO explicite. M6 utilise le guide multi-chaînes avec journées couvrantes, offsets 0/100/200 conditionnels, diagnostic si la dernière page est pleine et conversion `Europe/Paris`. TF1, RTBF et RTLplay exposent leurs émissions actuelles ; la base déclarative RTLplay conserve les six chaînes et le diagnostic du storefront lors d'un 403. Les 14 fixtures existantes vérifient le type tableau et leur adaptateur commun contrôle les créneaux, l'ordre, les identités et les anciens champs horaires.
+
+**Limite explicite : l'ajout live et la pagination mewatch ne sont pas livrés.** Le descripteur vidéo exact a de nouveau répondu 403 le 7 décembre 2026. Le repli validé au lot 2 s'applique : aucune nouvelle capacité `list_lives` / `get_live` n'est annoncée pour cette source. Ce point reste suivi, sans présenter sa grille comme jouable. Aucun frontend n'est modifié dans ce lot.
+
+#### Bilan du lot 4
+
+Vérifications du 7 décembre 2026, sans nouveau scénario de test ni infrastructure ajoutée :
+
+| Contrôle | Résultat et limites |
+| --- | --- |
+| `cargo check -p arachnea-stream` | Réussi |
+| `cargo test -p arachnea-stream --lib` | 14 réussis, 5 scénarios distants ignorés ; les serveurs locaux nécessitent une exécution hors restriction de sockets du bac à sable |
+| Chargement/aller-retour des YAML Scrapyfy | Scénario existant `service_configs_load_and_round_trip` réussi |
+| Erreurs facultatives et cache enrichi | Scénario existant `execute_query_async_preserves_partial_success_and_error_code` réussi (403, délai, erreurs principales et changement du guide seul) |
+| Captures conservées du lot 2, exécutées avec les YAML migrés | France TV : 16 chaînes, 65 créneaux ; M6 : quatre chaînes, 94 créneaux ; TF1 : dix chaînes, dix émissions actuelles. Vérification manuelle via un exécutable et des serveurs HTTP temporaires hors dépôt ; la réponse principale M6 est reconstituée depuis les données qualifiées, les réponses de grille restent celles du lot 2 |
+| Pagination M6 adaptée temporairement | Une première page de 100 éléments déclenche `offset=100` et restitue 101 créneaux M6. Trois pages pleines déclenchent un diagnostic d’enrichissement, conservent les quatre chaînes et les éventuels créneaux actuels ; aucune grille tronquée n’est présentée comme complète |
+| RTLplay 403 local | Six chaînes conservées avec `programs: []` et diagnostic |
+| Listes distantes réelles | France TV : 16 chaînes/82 créneaux ; M6 : huit chaînes/100 créneaux (dont des émissions FAST actuelles) ; TF1 : dix/dix ; RTLplay : six/six ; RTBF : sept entrées/sept créneaux avant déduplication des cibles ; ARTE : une/aucun ; LN24 : une/aucun ; RMC BFM : seize/aucun |
+| mewatch | `/items/97098/videos` avec les paramètres YAML : nouveau HTTP 403 ; aucune capacité live ajoutée |
+| Formatage | `rustfmt --check` réussi sur l’aide modifiée et `git diff --check` réussi ; `cargo fmt --all --check` signale un espacement préexistant dans `src/services/francetv_resolver.rs:49`, hors périmètre et laissé intact |
+
+Ces nombres sont des observations ponctuelles, pas des garanties de couverture ni des preuves de lecture vidéo. Le storefront RTLplay, refusé au lot 2, est accessible lors de cette vérification ; seul son programme actuel est intégré. Les émissions RTBF sont regroupées par cible `link` lorsque le widget répète une chaîne. Les contrôles existants de sources vérifient désormais tableaux, titres/débuts, fins strictement postérieures, ordre, identités et absence de `release-date`/`expire` concurrents. Le type et les bornes restent ceux du lot 3.
+
+La pagination M6 distante au-delà d’une page pleine reste non rencontrée en production ; son parcours est vérifié localement avec les primitives existantes. Les fins HTML France TV sont calculées uniquement depuis les durées ISO explicites ; aucun horaire de replay ni créneau suivant n’est utilisé. Les dates non couvertes donnent un guide vide. Les grilles restent partielles, les changements d’heure restent soumis au rejet des instants locaux ambigus/inexistants, et le budget facultatif peut réduire la couverture des fenêtres longues. Le frontend, REST/Tauri de bout en bout et la lecture réelle restent aux lots 5 à 7.
+
+Étapes du périmètre :
 
 1. Migrer les métadonnées d'émission vers `programs[]` dans toutes les sources concernées par le nouveau contrat. Utiliser `programs: []` lorsque rien n'est disponible.
 2. Ajouter la liste et la lecture live mewatch, puis l'extraction de ses horaires. Borner et parcourir toutes les pages de chaînes.

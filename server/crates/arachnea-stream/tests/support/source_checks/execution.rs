@@ -291,16 +291,72 @@ pub(super) async fn execute(
     };
     for root in &roots {
         validate_source(root, &source)?;
-        if matches!(operation, Operation::ListLives)
-            && !root.get("programs").is_some_and(Value::is_array)
-        {
-            return Err(anyhow::anyhow!(
-                "Live channel must expose a programs array, including when empty"
-            )
-            .into());
+        if matches!(operation, Operation::ListLives) {
+            validate_live_programs(root)?;
         }
     }
     Ok(roots)
+}
+
+/// Validates the live array contract in existing provider scenarios, including empty guides.
+///
+/// # Arguments
+/// * `channel` - One serialized channel returned by `list_lives`.
+///
+/// # Errors
+/// Rejects missing arrays, invalid intervals, duplicate identities and unsorted slots.
+fn validate_live_programs(channel: &Value) -> Result<()> {
+    let programs = channel
+        .get("programs")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            anyhow::anyhow!("Live channel must expose a programs array, including when empty")
+        })?;
+    ensure!(
+        channel.get("release-date").is_none() && channel.get("expire").is_none(),
+        "Live program dates must be nested in programs"
+    );
+    let mut previous = None;
+    let mut identities = std::collections::HashSet::new();
+    for program in programs {
+        ensure!(
+            program
+                .get("title")
+                .and_then(Value::as_str)
+                .is_some_and(|title| !title.trim().is_empty()),
+            "Live program requires a nonblank title"
+        );
+        let start = program
+            .get("start")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| anyhow::anyhow!("Live program requires integer Unix-second start"))?;
+        if let Some(end) = program.get("end") {
+            ensure!(
+                end.as_i64().is_some_and(|end| end > start),
+                "Invalid live program end"
+            );
+        }
+        ensure!(
+            previous.is_none_or(|previous| previous <= start),
+            "Live programs must be sorted"
+        );
+        previous = Some(start);
+        let identity = program
+            .get("key")
+            .and_then(Value::as_str)
+            .filter(|key| !key.trim().is_empty())
+            .map(|key| format!("key:{key}"))
+            .unwrap_or_else(|| format!("start:{start}"));
+        ensure!(
+            identities.insert(identity),
+            "Duplicate live program identity"
+        );
+        ensure!(
+            program.get("release-date").is_none() && program.get("expire").is_none(),
+            "Live programs must use start/end exclusively"
+        );
+    }
+    Ok(())
 }
 
 fn envelope<T: Serialize>(

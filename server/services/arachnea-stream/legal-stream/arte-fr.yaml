@@ -873,26 +873,9 @@ queries:
           - name: title
             type: string
             select: first
-            pointer: /title
             actions:
               - type: format_text
-                argument: "ARTE en direct — {}"
-          - name: title/alt
-            type: string
-            select: first
-            pointer: /subtitle
-          - name: description
-            type: string
-            select: first
-            pointer: /shortDescription
-            actions:
-              - type: html_to_text
-          - name: description
-            type: string
-            select: first
-            pointer: /fullDescription
-            actions:
-              - type: html_to_text
+                argument: "ARTE"
           - name: key
             type: string
             actions:
@@ -918,10 +901,6 @@ queries:
             actions:
               - type: format_text
                 argument: "ARTE"
-          - name: img/landscape > link
-            type: string[]
-            pointer: /images/landscape/resolutions/*/url
-            select: all
 
   - name: get_live
     scraper_type: static

@@ -1651,14 +1651,6 @@ queries:
             type: string
             select: first
             pointer: /titre
-          - name: title/alt
-            type: string
-            select: first
-            pointer: /background_image/alt
-          - name: description
-            type: string
-            select: first
-            pointer: /description
           - name: media-type
             type: string[]
             actions:
@@ -1680,10 +1672,6 @@ queries:
             select: first
             pointer: /call_to_actions/*[type=lien]/url
             actions: *actions_web_link
-          - name: img/landscape > link
-            type: string
-            select: first
-            pointer: /background_image/url
 
   - name: get_live
     scraper_type: static

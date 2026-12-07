@@ -1697,17 +1697,10 @@ queries:
         pointer: /data/homeSliders/*[__typename=SliderOfLive]/items/*
         select: all
         entries:
-          - name: programs
-            type: object[]
-            nullable: false
           - name: title
             type: string
             select: first
             pointer: /live/liveChannel/label
-          - name: title/alt
-            type: string
-            select: first
-            pointer: /live/title
           - name: key
             type: string
             select: first
@@ -1730,42 +1723,65 @@ queries:
             actions:
               - type: format_text
                 argument: "{base_url}/{}/direct"
-          - name: description
-            type: string
-            select: first
-            pointer: /live/liveDecoration/description
-          - name: release-date
-            type: string
-            select: first
-            pointer: /live/startAt
-            actions: *actions_live_date
-          - name: expire
-            type: string
-            select: first
-            pointer: /live/endAt
-            actions: *actions_live_date
           - name: channel
             type: string
             select: first
             pointer: /live/liveChannel/label
-          - name: img/poster > link
-            type: string
-            select: first
-            pointer: /live/liveDecoration/image/sourcesWithScales/0/src
-            actions: *actions_android_photo_url
-          - name: img/poster > link
-            type: string
-            select: first
-            pointer: /live/playerDecoration/image/sourcesWithScales/0/url
-          - name: img/landscape > link
-            type: string
-            select: first
-            pointer: /image/sourcesWithScales/0/src
-            actions: *actions_android_photo_url
-          - name: img/landscape > link
-            type: string
-            select: first
-            pointer: /live/playerDecoration/image/sourcesWithScales/0/url
+          - name: programs
+            type: object[]
+            nullable: false
+            entries:
+              - name: key
+                type: string
+                pointer: /live/id
+              - name: title
+                type: string
+                select: first
+                pointer: /live/title
+              - name: description
+                type: string
+                select: first
+                pointer: /live/liveDecoration/description
+              - name: start
+                type: number
+                pointer: /live/startAt
+                actions:
+                  - type: get_date
+                    format: unix_timestamp
+                    timezone: GMT
+              - name: end
+                type: number
+                pointer: /live/endAt
+                actions:
+                  - type: get_date
+                    format: unix_timestamp
+                    timezone: GMT
+              - name: img/poster > link
+                type: string
+                select: first
+                pointer: /live/liveDecoration/image/sourcesWithScales/0/src
+                actions: *actions_android_photo_url
+              - name: img/poster > link
+                type: string
+                select: first
+                pointer: /live/playerDecoration/image/sourcesWithScales/0/url
+              - name: img/landscape > link
+                type: string
+                select: first
+                pointer: /image/sourcesWithScales/0/src
+                actions: *actions_android_photo_url
+              - name: img/landscape > link
+                type: string
+                select: first
+                pointer: /live/playerDecoration/image/sourcesWithScales/0/url
+    post_process:
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
 
 
   # ---------------------------------------------------------------

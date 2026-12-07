@@ -1283,130 +1283,108 @@ queries:
   # List lives
   # ---------------------------------------------------------------
   - name: list_lives
-    scraper_type: json
+    scraper_type: html
     base_url: "{base_url}"
-    query_url: "{api_root}/storefronts/accueil?temsPerSwimlane=20"
-    request_headers: *rtlplay_request_headers
-    media_types:
-      - video/live
-    row_pointer: /
+    query_url: "{base_url}"
+    input_html: "<html></html>"
+    row_selector: html
+    media_types: [video/live]
     result_item_field: entries
     entries:
       - name: entries
         type: object[]
-        pointer: /rows/*[rowType=LIVE_CHANNELS]/teasers/*
-        select: all
+        selector: channel
         entries:
           - name: programs
             type: object[]
             nullable: false
-          - name: title
-            type: string
-            select: first
-            pointer: /title
-          - name: title/alt
-            type: string
-            select: first
-            pointer: /name
-          - name: key
-            type: string
-            select: first
-            pointer: /channelSeoKey
-            actions: *actions_normalize_live_channel
-          - name: channel-id
-            type: string
-            select: first
-            pointer: /channelId
-          - name: description
-            type: string
-            select: first
-            pointer: /description
-          - name: subtitle
-            type: string
-            select: first
-            pointer: /editorialByline
-          - name: media-type
-            type: string[]
-            actions:
-              - type: format_text
-                argument: "video/live"
-          - name: link
-            type: string
-            select: first
-            pointer: /channelSeoKey
-            actions: *actions_normalize_live_channel
-          - name: web-link
-            type: string
-            select: first
-            pointer: /channelSeoKey
-            actions:
-              - type: map
-                default: '{}'
-                argument:
-                  rtl_tvi: tvi
-                  club_rtl: club
-                  plug_rtl: plug
-                  rtl_play: rtlplay
-                  rtl_district: RTLdistrict
-              - type: format_text
-                argument: "{base_url}/rtlplay/direct/{}"
-          - name: year
-            type: number
-            pointer: /labels/*[accessibilityLabel=Année de production]/label
-            select: all
-          - name: duration
-            type: string
-            pointer: /labels/*[accessibilityLabel=Durée]/label
-            select: all
-          - name: release-date
-            type: string
-            pointer: /labels/*[accessibilityLabel=Date de diffusion]/label
-            select: all
-            actions: *actions_release_date_label
-          - name: release-date
-            type: string
-            select: first
-            pointer: /startsAt
-            actions:
-              - type: get_date
-                format: yyyy_mm_dd
-          - name: expire
-            type: string
-            select: first
-            pointer: /endsAt
-            actions:
-              - type: get_date
-                format: yyyy_mm_dd
-          - name: count-season
-            type: number
-            pointer: /labels/*/label
-            select: all
-            actions:
-              - type: regex_find_all
-                pattern: '^([0-9]+)\s+saisons?$'
-                format: "{1}"
-          - name: theme
-            type: string[]
-            pointer: /labels/*[accessibilityLabel=Genre]/label
-            select: all
-          - name: genre
-            type: string[]
-            pointer: /labels/*[accessibilityLabel=Genre]/label
-            select: all
-          - name: img/poster > link
-            type: string
-            select: first
-            pointer: /teaserImageUrl
-            actions: *actions_artwork_url
-          - name: img/landscape > link
-            type: string
-            select: first
-            pointer: /heroImageUrl
-            actions: *actions_artwork_url
-          - name: img/logo > link
-            type: string
-            select: first
-            pointer: /titleArtImageUrl
+      - name: guide-url
+        type: string
+        actions:
+          - type: format_text
+            argument: "{api_root}/storefronts/accueil?temsPerSwimlane=20"
+        sub_queries:
+          - scraper_type: json
+            optional: true
+            target: parent
+            request_headers: *rtlplay_request_headers
+            http:
+              error_on_statuses: [403]
+            row_pointer: /
+            entries:
+              - name: guide
+                type: object[]
+                pointer: /rows/*[rowType=LIVE_CHANNELS]/teasers/*
+                select: all
+                entries:
+                  - name: channel
+                    type: string
+                    pointer: /channelSeoKey
+                    actions: *actions_normalize_live_channel
+                  - name: title
+                    type: string
+                    select: first
+                    pointer: /title
+                  - name: title/alt
+                    type: string
+                    select: first
+                    pointer: /name
+                  - name: description
+                    type: string
+                    select: first
+                    pointer: /description
+                  - name: subtitle
+                    type: string
+                    select: first
+                    pointer: /editorialByline
+                  - name: year
+                    type: number
+                    pointer: /labels/*[accessibilityLabel=Année de production]/label
+                    select: all
+                  - name: duration
+                    type: string
+                    pointer: /labels/*[accessibilityLabel=Durée]/label
+                    select: all
+                  - name: start
+                    type: number
+                    pointer: /startsAt
+                    actions:
+                      - {type: get_date, format: unix_timestamp, timezone: GMT}
+                  - name: end
+                    type: number
+                    pointer: /endsAt
+                    actions:
+                      - {type: get_date, format: unix_timestamp, timezone: GMT}
+                  - name: count-season
+                    type: number
+                    pointer: /labels/*/label
+                    select: all
+                    actions:
+                      - type: regex_find_all
+                        pattern: '^([0-9]+)\s+saisons?$'
+                        format: "{1}"
+                  - name: theme
+                    type: string[]
+                    pointer: /labels/*[accessibilityLabel=Genre]/label
+                    select: all
+                  - name: genre
+                    type: string[]
+                    pointer: /labels/*[accessibilityLabel=Genre]/label
+                    select: all
+                  - name: img/poster > link
+                    type: string
+                    select: first
+                    pointer: /teaserImageUrl
+                    actions: *actions_artwork_url
+                  - name: img/landscape > link
+                    type: string
+                    select: first
+                    pointer: /heroImageUrl
+                    actions: *actions_artwork_url
+                  - name: img/title-art > link
+                    type: string
+                    select: first
+                    pointer: /titleArtImageUrl
     post_process:
       - type: append_static_items
         target: entries
@@ -1442,6 +1420,19 @@ queries:
             link: RTLdistrict
             web-link: "{base_url}/rtlplay/direct/RTLdistrict"
             media-type: video/live
+      - type: join_items
+        source: entries
+        key: link
+        enrichment: guide
+        foreign_key: channel
+        target: programs
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
 
 
   # ---------------------------------------------------------------

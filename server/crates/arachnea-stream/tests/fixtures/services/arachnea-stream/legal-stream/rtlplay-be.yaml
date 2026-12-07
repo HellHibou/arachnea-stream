@@ -134,6 +134,9 @@ steps:
       required_non_empty:
         - ["title"]
         - ["link"]
+      optional_fields:
+        - path: ["programs"]
+          type: array
 
   - id: live
     operation: get_live

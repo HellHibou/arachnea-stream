@@ -1239,9 +1239,6 @@ queries:
         pointer: /items/*
         select: all
         entries:
-          - name: programs
-            type: object[]
-            nullable: false
           - name: title
             type: string
             select: first
@@ -1250,34 +1247,6 @@ queries:
             type: string
             select: first
             pointer: /partner/label
-          - name: title/alt
-            type: string
-            select: first
-            pointer: /program/label
-          - name: title/alt
-            type: string
-            select: first
-            pointer: /title
-          - name: description
-            type: string
-            select: first
-            pointer: /program/description
-            actions:
-              - type: html_to_text
-          - name: description
-            type: string
-            select: first
-            pointer: /description
-            actions:
-              - type: html_to_text
-          - name: key
-            type: string
-            select: first
-            pointer: /channel/channel_path
-          - name: key
-            type: string
-            select: first
-            pointer: /partner/partner_path
           - name: key
             type: string
             select: first
@@ -1286,6 +1255,14 @@ queries:
             type: string
             select: first
             pointer: /partner/si_id
+          - name: key
+            type: string
+            select: first
+            pointer: /channel/channel_path
+          - name: key
+            type: string
+            select: first
+            pointer: /partner/partner_path
           - name: media-type
             type: string[]
             actions:
@@ -1321,22 +1298,139 @@ queries:
             type: string
             select: first
             pointer: /partner/label
-          - name: img/landscape > link
+          - name: img/logo > link
             type: string
-            pointer: /images/*[type=vignette_16x9]/urls/w:1024
-            select: first
-          - name: img/landscape > link
+            pointer: /channel/images/*[type=logo]/urls/w:300
+          - name: img/logo > link
             type: string
-            pointer: /program/images/*[type=vignette_16x9]/urls/w:1024
-            select: first
-          - name: img/landscape > link
-            type: string
-            pointer: /images/*[type=background_16x9]/urls/w:2500
-            select: first
-          - name: img/landscape > link
-            type: string
-            pointer: /program/images/*[type=background_16x9]/urls/w:2500
-            select: first
+            pointer: /partner/images/*[type=logo]/urls/w:300
+          - name: programs
+            type: object[]
+            nullable: false
+            entries:
+              - name: start
+                type: number
+                pointer: /broadcast_begin_date
+                actions:
+                  - {type: get_date, format: unix_seconds}
+              - name: end
+                type: number
+                pointer: /broadcast_end_date
+                actions:
+                  - {type: get_date, format: unix_seconds}
+              - name: title
+                type: string
+                select: first
+                pointer: /title
+              - name: title
+                type: string
+                select: first
+                pointer: /program/label
+              - name: title/alt
+                type: string
+                select: first
+                pointer: /title
+              - name: description
+                type: string
+                select: first
+                pointer: /program/description
+                actions:
+                  - type: html_to_text
+              - name: description
+                type: string
+                select: first
+                pointer: /description
+                actions:
+                  - type: html_to_text
+              - name: img/landscape > link
+                type: string
+                pointer: /images/*[type=vignette_16x9]/urls/w:1024
+                select: first
+              - name: img/landscape > link
+                type: string
+                pointer: /program/images/*[type=vignette_16x9]/urls/w:1024
+                select: first
+              - name: img/landscape > link
+                type: string
+                pointer: /images/*[type=background_16x9]/urls/w:2500
+                select: first
+              - name: img/landscape > link
+                type: string
+                pointer: /program/images/*[type=background_16x9]/urls/w:2500
+                select: first
+      - name: guide-url
+        type: string
+        actions:
+          - type: format_text
+            argument: "{base_url}/chaines/"
+        sub_queries:
+          - scraper_type: html
+            optional: true
+            target: parent
+            row_selector: li
+            entries:
+              - name: guide
+                type: object[]
+                entries:
+                  - name: channel
+                    type: string
+                    selector: 'a[data-card-link]'
+                    select: first
+                    actions:
+                      - {type: get_attribut, argument: href}
+                      - type: regex_find_all
+                        pattern: '^/([^/]+)/'
+                        format: '{1}'
+                  - name: title
+                    type: string
+                    selector: 'time[datetime]:not([datetime^="P"]) + div > span:first-child'
+                    select: first
+                    actions:
+                      - type: get_text
+                  - name: title/alt
+                    type: string
+                    selector: 'time[datetime]:not([datetime^="P"]) + div > span:nth-child(2)'
+                    select: first
+                    actions:
+                      - type: get_text
+                  - name: start
+                    type: number
+                    selector: 'time[datetime]:not([datetime^="P"])'
+                    select: first
+                    actions:
+                      - {type: get_attribut, argument: datetime}
+                      - {type: get_date, format: unix_timestamp, timezone: GMT}
+                  - name: end
+                    type: number
+                    actions:
+                      - type: get_html
+                      - type: regex_find_all
+                        pattern: '(?s)datetime="([0-9T:Z.\-]+)".*?datetime="P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?"'
+                        format: 'document.write(Math.floor(Date.parse("{1}") / 1000) + Number("{2}") * 86400 + Number("{3}") * 3600 + Number("{4}") * 60 + Number("{5}"));'
+                      - {type: exec_js, timeout_ms: 1000}
+                      - type: regex_find_all
+                        pattern: '^document_write=(\d+)$'
+                        format: '{1}'
+                  - name: img/landscape > link
+                    type: string
+                    selector: 'a[data-card-link] img'
+                    select: first
+                    actions:
+                      - {type: get_attribut, argument: src}
+    post_process:
+      - type: join_items
+        source: entries
+        key: key
+        enrichment: guide
+        foreign_key: channel
+        target: programs
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
 
 
   # ---------------------------------------------------------------

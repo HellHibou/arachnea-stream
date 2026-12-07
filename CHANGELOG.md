@@ -401,6 +401,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Live guide stage 4 nests provider program metadata and Unix-second intervals, adds France TV semantic HTML/mobile enrichment and bounded M6 daily guide pagination, and preserves current TF1/RTBF/RTLplay programs. RTLplay keeps its six declarative channels on storefront errors. All 14 existing source-check fixtures assert guide arrays; shared assertions validate program intervals and identities. mewatch live remains undelivered under the qualified fallback after another video 403; frontend work remains stages 5–6.
+
 - Live guide backend windows accept paired integer Unix-second bounds and default to the current UTC day before cache lookup. All 14 existing live sources declare non-null `programs` arrays; provider metadata and guide migration remain stage 4.
 
 - mewatch now returns its top-level header categories (Live TV, Languages, Series, Movies, Sports, News, Kids and Premium) from the catalogue config and loads the home and category page carousels through deferred banners served by `get_banners`.
