@@ -585,6 +585,14 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- mewatch `get_entry` now exposes the first available trailer through `trailer.resolver`, with a `resolve_stream` query reusing the existing video extraction.
+
+- mewatch trailer resolution now returns upstream HTTP(S) stream URLs with explicit Origin and Referer headers, letting `get_stream` validate and proxy them instead of rejecting pre-proxied relative URLs.
+
+- mewatch Live TV sections now retain channel cards as `video/live` instead of filtering every item out. Channel watch and public URLs are accepted by detail/player queries, including Singapore-only channel routing.
+
+- mewatch live cards now expose channel tile artwork as landscape and omit portrait/poster fields so Live TV sections use wide cards.
+
 - mewatch `get_players` now derives the video sub-query proxy countries from the title's `geoloc` value instead of always forcing Singapore. Titles marked `Worldwide` request the video API without a country hint, while Singapore titles keep the Singapore egress.
 
 - mewatch `get_players` now copies the intro and outro chapters onto every player entry instead of leaving them at the response root, so resolved players expose the chapter markers needed by skip controls and auto-skip preferences.

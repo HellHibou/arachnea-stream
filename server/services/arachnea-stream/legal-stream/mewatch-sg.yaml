@@ -29,6 +29,7 @@ shared:
     - video
     - video/movie
     - video/show/serie
+    - video/live
 
   media_type_actions: &media_type_actions
     - type: regex_replace_all
@@ -41,10 +42,13 @@ shared:
       pattern: '^/episode/[^?#]+$'
       replacement: video
     - type: regex_replace_all
+      pattern: '^/(?:watch/\d+|(?:channels|watch-live)/(?:[^?#]*[-/])?\d+)$'
+      replacement: video/live
+    - type: regex_replace_all
       pattern: '^/(?:cmgo|tvb|cinemaworld|simply-south|movies|series|languages|list|spotlight|recently-added)(?:/[^?#]*)?$'
       replacement: collection
     - type: regex_find_all
-      pattern: '^(collection|video(?:/movie|/show/serie)?)$'
+      pattern: '^(collection|video(?:/movie|/show/serie|/live)?)$'
       format: "{1}"
 
   language_codes: &language_codes
@@ -207,6 +211,17 @@ shared:
       type: string
       pointer: /images/wallpaper
       select: first
+    - name: img/landscape > link
+      type: string
+      actions:
+        - type: build_url
+          base: "{path}|{tile}"
+          fields:
+            path: /path
+            tile: /images/tile
+        - type: regex_find_all
+          pattern: '^/(?:watch|channels|watch-live)/[^|]+\|(https?://.+)$'
+          format: "{1}"
     - &field_img_preview_link
       name: img/preview > link
       type: string
@@ -219,11 +234,17 @@ shared:
       select: first
 
   card_filters: &card_filters
+    - &filter_live_images
+      type: filter_fields
+      source: entries
+      field: media-type
+      pattern: '^video/live$'
+      remove: [img/poster, img/portrait]
     - &filter_card_type
       type: filter_items
       source: entries
       field: media-type
-      pattern: '^(collection|video(?:/movie|/show/serie)?)$'
+      pattern: '^(collection|video(?:/movie|/show/serie|/live)?)$'
     - &filter_card_title
       type: filter_items
       source: entries
@@ -441,7 +462,7 @@ shared:
     scraper_type: json
     context_pointer: /
     filters:
-      type: [movie, episode]
+      type: [movie, episode, channel]
     target: players
     # Action-only context requests apply the sub-query's HTTP policy.
     request_actions: &video_request_actions
@@ -687,6 +708,7 @@ queries:
             format: "{1}"
     post_process:
       - *derive_pagination
+      - *filter_live_images
       - *filter_card_type
       - *filter_card_title
       - *filter_collection_fields
@@ -736,6 +758,7 @@ queries:
             format: "{1}"
     post_process:
       - *derive_pagination
+      - *filter_live_images
       - *filter_card_type
       - *filter_card_title
       - *filter_collection_fields
@@ -747,7 +770,7 @@ queries:
     query_url: "{query_url}"
     request_url_actions:
       - type: regex_find_all
-        pattern: '^https://www\.mewatch\.sg/(?:show|season|episode|movie)/(?:[^/?#]*-)?(\d+)$'
+        pattern: '^https://www\.mewatch\.sg/(?:show|season|episode|movie|watch|watch-live|channels)/(?:[^?#]*[-/])?(\d+)$'
         format: "{api_base}/items/{1}?expand=all&{catalogue_context}"
     media_types: *media_types
     row_pointer: /
@@ -778,6 +801,33 @@ queries:
       - name: director
         type: string[]
         pointer: /credits/*[role=director]/name
+      - name: trailer
+        type: object
+        pointer: /trailers/*
+        select: first
+        entries:
+          - name: resolver
+            type: object
+            select: first
+            entries:
+              - name: kind
+                type: string
+                actions:
+                  - type: format_text
+                    argument: scraper-query
+              - name: source
+                type: string
+                actions:
+                  - type: format_text
+                    argument: "{source}"
+              - name: target_id
+                type: string
+                pointer: /id
+                select: first
+                actions:
+                  - type: regex_find_all
+                    pattern: '^(\d+)$'
+                    format: "{api_base}/items/{1}/videos"
       - name: count-season
         type: number
         pointer: /availableSeasonCount
@@ -815,13 +865,67 @@ queries:
     sub_queries:
       - *video_subquery
 
+  - name: resolve_stream
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions:
+      - type: regex_find_all
+        pattern: '^https://cdn\.mewatch\.sg/api/items/(\d+)/videos$'
+        format: "{api_base}/items/{1}/videos?delivery=stream&resolution=External&formats=hls,mpd,mpd:wv,mp4&{catalogue_context}"
+    http:
+      proxy_countries: ["{proxy_countries}"]
+    row_pointer: /
+    entries:
+      # get_stream validates upstream URLs before applying the public proxy.
+      - name: streams
+        type: object[]
+        pointer: /*[drmScheme=NONE]
+        entries:
+          - &resolver_video_url
+            name: url
+            type: string
+            pointer: /url
+            select: first
+          - *video_type
+          - *video_language
+          - &resolver_video_headers
+            name: stream_headers
+            type: object
+            select: first
+            entries:
+              - name: Origin
+                type: string
+                actions:
+                  - type: format_text
+                    argument: "{base_url}"
+              - name: Referer
+                type: string
+                actions:
+                  - type: format_text
+                    argument: "{base_url}/"
+      - *subtitles_language
+      - name: streams
+        type: object[]
+        pointer: /*[drmScheme=WIDEVINE_CENC]
+        entries:
+          - *resolver_video_url
+          - *video_type
+          - *video_language
+          - *resolver_video_headers
+          - *subtitles_language
+          - name: license_url
+            type: string
+            pointer: /drm
+            select: first
+
   - name: get_players
     scraper_type: json
     base_url: "{base_url}"
     query_url: "{query_url}"
     request_url_actions:
       - type: regex_find_all
-        pattern: '^https://www\.mewatch\.sg/(?:episode|movie)/(?:[^/?#]*-)?(\d+)$'
+        pattern: '^https://www\.mewatch\.sg/(?:episode|movie|watch|watch-live|channels)/(?:[^?#]*[-/])?(\d+)$'
         format: "{api_base}/items/{1}?{catalogue_context}"
     media_types: *media_types
     row_pointer: /
@@ -837,6 +941,7 @@ queries:
             argument:
               "Worldwide": ""
               "Singapore": "SG"
+              "Singapore(VPN ON)": "SG"
             
     sub_queries:
       - scraper_type: json
@@ -879,7 +984,7 @@ queries:
                   - type: format_text
                     argument: "outro"
         filters:
-          type: [movie, episode]
+          type: [movie, episode, channel]
         target: players
         request_actions: *video_request_actions
         http:
