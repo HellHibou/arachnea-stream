@@ -1142,6 +1142,9 @@ queries:
         pointer: /result/channels/*
         select: all
         entries:
+          - name: programs
+            type: object[]
+            nullable: false
           - name: key
             type: string
             select: first

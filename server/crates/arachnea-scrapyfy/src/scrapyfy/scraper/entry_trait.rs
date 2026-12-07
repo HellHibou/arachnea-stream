@@ -30,6 +30,16 @@ pub trait ScraperEntrySpec: Send + Sync {
     /// in the extracted data (unless overridden by other configurations).
     fn name(&self) -> &str;
 
+    /// Returns whether an absent extracted field may serialize as null.
+    fn nullable(&self) -> bool {
+        true
+    }
+
+    /// Returns the JSON type declared by this entry, when available.
+    fn output_type(&self) -> Option<crate::scrapyfy::ScraperOutputType> {
+        None
+    }
+
     /// Returns the entry type discriminant.
     ///
     /// Returns [`super::ScraperType::Html`] for HTML entries or [`super::ScraperType::Json`] for JSON entries.

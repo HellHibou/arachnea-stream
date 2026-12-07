@@ -197,7 +197,14 @@ pub(super) async fn execute(
             operation,
         )?,
         Operation::ListLives => envelope(
-            scraper.list_lives(context).await?.0,
+            scraper
+                .list_lives(
+                    context,
+                    inputs.get("start").and_then(Value::as_i64),
+                    inputs.get("end").and_then(Value::as_i64),
+                )
+                .await?
+                .0,
             false,
             &source,
             operation,
@@ -284,6 +291,14 @@ pub(super) async fn execute(
     };
     for root in &roots {
         validate_source(root, &source)?;
+        if matches!(operation, Operation::ListLives)
+            && !root.get("programs").is_some_and(Value::is_array)
+        {
+            return Err(anyhow::anyhow!(
+                "Live channel must expose a programs array, including when empty"
+            )
+            .into());
+        }
     }
     Ok(roots)
 }

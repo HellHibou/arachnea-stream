@@ -85,6 +85,23 @@ queries:
   - name: service_stream_metadata
     scraper_type: static
     entries:
+      - {name: programs, type: "object[]", nullable: false}
+      - {name: nullable_programs, type: "object[]"}
+      - name: utc_start
+        type: number
+        value: "2026-03-25T20:15:00+01:00"
+        actions:
+          - {type: get_date, format: unix_timestamp, timezone: GMT}
+      - name: utc_text
+        type: string
+        value: "2026-03-25T20:15:00+01:00"
+        actions:
+          - {type: get_date, format: yyyy_mm_dd_hh_mm_ss, timezone: GMT}
+      - name: ambiguous_start
+        type: number
+        value: "2026-10-25 02:30:00"
+        actions:
+          - {type: get_date, format: unix_timestamp, timezone: Europe/Paris}
       - name: metadata
         type: object
         value: "{service_metadata}"
@@ -244,6 +261,95 @@ queries:
         logo.as_deref(),
         Some("/api/proxy/https://changed.test/logo.png")
     );
+
+    assert_eq!(
+        serde_json::to_value(&rows[0]["programs"])?,
+        serde_json::json!([])
+    );
+    assert!(serde_json::to_value(&rows[0]["nullable_programs"])?.is_null());
+    let expected = chrono::DateTime::parse_from_rfc3339("2026-03-25T19:15:00Z")?.timestamp();
+    assert_eq!(
+        serde_json::to_value(&rows[0]["utc_start"])?,
+        serde_json::json!(expected)
+    );
+    assert_eq!(
+        serde_json::to_value(&rows[0]["utc_text"])?,
+        serde_json::json!("2026-03-25 19:15:00")
+    );
+    assert!(serde_json::to_value(&rows[0]["ambiguous_start"])?.is_null());
+
+    let extracted = crate::scrapyfy::apply_pre_processes(
+        r#"<script>window.__data = {"escaped":"a}b","items":[{"id":"a"}]}; ignored()</script>"#
+            .into(),
+        &[serde_yaml::from_str(
+            "type: extract_json\nstart: 'window.__data ='\npointer: /items",
+        )?],
+        "discovery",
+        "",
+        &std::collections::HashMap::new(),
+    )?;
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&extracted)?,
+        serde_json::json!([{"id":"a"}])
+    );
+    let nested = crate::scrapyfy::apply_pre_processes(
+        r#"state={"json":"{\"items\":[]}"};"#.into(),
+        &[serde_yaml::from_str(
+            "type: extract_json\nstart: 'state='\npointer: /json\ndecode_string: true",
+        )?],
+        "nested",
+        "",
+        &std::collections::HashMap::new(),
+    )?;
+    assert_eq!(nested, r#"{"items":[]}"#);
+
+    let scalar = |value: &str| {
+        crate::ScraperDataNode::from_values_typed(
+            vec![value.into()],
+            crate::ScraperOutputType::String,
+        )
+    };
+    let mut root = crate::ScraperDataNode::default();
+    let mut left = crate::ScraperDataNode::default();
+    left.output_type = Some(crate::ScraperOutputType::ObjectArray);
+    for id in ["a", "b"] {
+        left.items.push(crate::ScraperDataNode {
+            children: std::collections::HashMap::from([
+                ("id".into(), scalar(id)),
+                ("programs".into(), rows[0]["programs"].clone()),
+            ]),
+            ..Default::default()
+        });
+    }
+    let mut right = crate::ScraperDataNode::default();
+    right.output_type = Some(crate::ScraperOutputType::ObjectArray);
+    right.items.push(crate::ScraperDataNode {
+        children: std::collections::HashMap::from([
+            ("channel".into(), scalar("a")),
+            ("title".into(), scalar("Matched")),
+        ]),
+        ..Default::default()
+    });
+    root.children.insert("channels".into(), left);
+    root.children.insert("guide".into(), right);
+    let join: crate::ScraperPostProcess = serde_yaml::from_str("type: join_items\nsource: channels\nkey: id\nenrichment: guide\nforeign_key: channel\ntarget: programs")?;
+    let variables =
+        std::sync::Mutex::new(crate::scrapyfy::query_helpers::DynamicTemplateVariables::new());
+    let client = crate::HttpClient::new("");
+    join.apply(
+        &mut root,
+        &crate::ScraperPostProcessContext {
+            params: &params,
+            request_url: "",
+            response_body: None,
+            dynamic_variables: &variables,
+            http_client: &client,
+        },
+    )
+    .await?;
+    let joined = serde_json::to_value(root)?;
+    assert_eq!(joined["channels"][0]["programs"][0]["title"], "Matched");
+    assert_eq!(joined["channels"][1]["programs"], serde_json::json!([]));
 
     Ok(())
 }

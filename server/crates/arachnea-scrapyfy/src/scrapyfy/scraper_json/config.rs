@@ -203,19 +203,33 @@ impl EntrySubQueryRaw {
     pub(crate) fn apply_parent_http(&mut self, parent_http: &ScraperHttpConfig) {
         match self {
             Self::Html {
-                ref mut common,
-                ref mut sub_queries,
-                ..
-            }
-            | Self::Json {
-                ref mut common,
-                ref mut sub_queries,
+                common,
+                entries,
+                context_entries,
+                sub_queries,
                 ..
             } => {
                 common.apply_parent_http(parent_http);
-                let child_http = common.http.clone();
-                for child in sub_queries.iter_mut() {
-                    child.apply_parent_http(&child_http);
+                for entry in entries.iter_mut().chain(context_entries.iter_mut()) {
+                    entry.apply_parent_http(&common.http);
+                }
+                for child in sub_queries {
+                    child.apply_parent_http(&common.http);
+                }
+            }
+            Self::Json {
+                common,
+                entries,
+                context_entries,
+                sub_queries,
+                ..
+            } => {
+                common.apply_parent_http(parent_http);
+                for entry in entries.iter_mut().chain(context_entries.iter_mut()) {
+                    entry.apply_parent_http(&common.http);
+                }
+                for child in sub_queries {
+                    child.apply_parent_http(&common.http);
                 }
             }
         }
@@ -305,6 +319,7 @@ impl EntrySubQueryRaw {
                         .collect::<Result<Vec<_>>>()?;
 
                 let SubQueryCommon {
+                    optional,
                     pre_process,
                     post_process,
                     context_pointer,
@@ -335,6 +350,7 @@ impl EntrySubQueryRaw {
                         anyhow::anyhow!("Invalid row_selector '{}': {}", row_selector, e)
                     })?;
                 let query = crate::scrapyfy::scraper_html::query::HtmlScraperQuery {
+                    optional,
                     name: "html-sub-query".to_string(),
                     base_url: base_url.to_string(),
                     base_url_template: base_url.to_string(),
@@ -406,6 +422,7 @@ impl EntrySubQueryRaw {
                         .collect::<Result<Vec<_>>>()?;
 
                 let SubQueryCommon {
+                    optional,
                     pre_process,
                     post_process,
                     context_pointer,
@@ -443,6 +460,7 @@ impl EntrySubQueryRaw {
                 )?;
                 query.context_entries = context_entries;
                 query.extract_next_data = extract_next_data;
+                query.optional = optional;
                 query.request_method = request_method;
                 query.request_body_pointer = request_body_pointer;
                 query.request_body_select = request_body_select;
@@ -640,6 +658,9 @@ impl JsonScraperQueryRaw {
     /// * `collection_http` - HTTP configuration inherited from the parent collection.
     pub(crate) fn apply_collection_http(&mut self, collection_http: &ScraperHttpConfig) {
         self.common.apply_collection_http(collection_http);
+        for entry in &mut self.entries {
+            entry.apply_parent_http(&self.common.http);
+        }
         for sub_query in &mut self.sub_queries {
             sub_query.apply_parent_http(&self.common.http);
         }

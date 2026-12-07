@@ -29,6 +29,9 @@ pub struct TextScraperEntryRaw {
     /// JSON output type expected for this entry.
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub output_type: Option<ScraperOutputType>,
+    /// Whether an empty field may serialize as null.
+    #[serde(default = "crate::scrapyfy::scraper_data_node::default_nullable")]
+    pub nullable: bool,
     /// Index 1-based du champ après split par `field_delimiter`.
     /// Exemple: `field: 2` sélectionne le 2ème champ splitté.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,6 +78,8 @@ pub enum TextScraperEntry {
         name: String,
         /// JSON output type requested by this field entry.
         output_type: ScraperOutputType,
+        /// Whether an empty field may serialize as null.
+        nullable: bool,
         /// 1-based index of the field after splitting the row.
         field_index: Option<usize>,
         /// Ordered extraction steps executed on the selected value.
@@ -86,6 +91,8 @@ pub enum TextScraperEntry {
         name: String,
         /// JSON output type requested by this group entry.
         output_type: ScraperOutputType,
+        /// Whether an empty field may serialize as null.
+        nullable: bool,
         /// Child entries applied to each text row.
         entries: Vec<TextScraperEntry>,
     },
@@ -113,11 +120,13 @@ impl TextScraperEntry {
             TextScraperEntry::Field {
                 name,
                 output_type,
+                nullable,
                 field_index,
                 actions,
             } => {
                 let path: Vec<&str> = name.split('>').map(|s| s.trim()).collect();
                 root.set_output_type(&path, *output_type);
+                root.set_nullable(&path, *nullable);
 
                 let mut values: Vec<String> = Vec::new();
                 if let Some(idx) = field_index {
@@ -150,10 +159,12 @@ impl TextScraperEntry {
             TextScraperEntry::Group {
                 name,
                 output_type,
+                nullable,
                 entries,
             } => {
                 let path: Vec<&str> = name.split('>').map(|s| s.trim()).collect();
                 root.set_output_type(&path, *output_type);
+                root.set_nullable(&path, *nullable);
                 let mut item = ScraperDataNode::default();
                 for entry in entries {
                     entry.apply_to(&mut item, fields, params, dynamic_variables, request_url)?;
@@ -209,6 +220,7 @@ impl TryFrom<TextScraperEntryRaw> for TextScraperEntry {
         let TextScraperEntryRaw {
             name,
             output_type,
+            nullable,
             field,
             actions,
             entries,
@@ -220,6 +232,7 @@ impl TryFrom<TextScraperEntryRaw> for TextScraperEntry {
             Ok(TextScraperEntry::Field {
                 name,
                 output_type,
+                nullable,
                 field_index: field,
                 actions,
             })
@@ -232,6 +245,7 @@ impl TryFrom<TextScraperEntryRaw> for TextScraperEntry {
             Ok(TextScraperEntry::Group {
                 name,
                 output_type,
+                nullable,
                 entries,
             })
         }
@@ -239,6 +253,18 @@ impl TryFrom<TextScraperEntryRaw> for TextScraperEntry {
 }
 
 impl ScraperEntrySpec for TextScraperEntry {
+    fn nullable(&self) -> bool {
+        match self {
+            Self::Field { nullable, .. } | Self::Group { nullable, .. } => *nullable,
+        }
+    }
+
+    fn output_type(&self) -> Option<ScraperOutputType> {
+        match self {
+            Self::Field { output_type, .. } | Self::Group { output_type, .. } => Some(*output_type),
+        }
+    }
+
     /// Returns a reference to this entry as a trait object.
     fn as_any(&self) -> &dyn Any {
         self
@@ -322,11 +348,13 @@ impl From<&TextScraperEntry> for TextScraperEntryRaw {
             TextScraperEntry::Field {
                 name,
                 output_type,
+                nullable,
                 field_index,
                 actions,
             } => Self {
                 name: name.clone(),
                 output_type: Some(*output_type),
+                nullable: *nullable,
                 field: *field_index,
                 actions: actions.clone(),
                 entries: Vec::new(),
@@ -334,10 +362,12 @@ impl From<&TextScraperEntry> for TextScraperEntryRaw {
             TextScraperEntry::Group {
                 name,
                 output_type,
+                nullable,
                 entries,
             } => Self {
                 name: name.clone(),
                 output_type: Some(*output_type),
+                nullable: *nullable,
                 field: None,
                 actions: Vec::new(),
                 entries: entries.iter().map(TextScraperEntryRaw::from).collect(),

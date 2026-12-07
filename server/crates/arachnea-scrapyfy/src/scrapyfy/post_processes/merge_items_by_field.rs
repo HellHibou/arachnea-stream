@@ -100,6 +100,7 @@ pub(super) fn apply(
         root,
         &split_path(source),
         ScraperDataNode {
+            nullable: true,
             output_type,
             values: Vec::new(),
             children: Default::default(),

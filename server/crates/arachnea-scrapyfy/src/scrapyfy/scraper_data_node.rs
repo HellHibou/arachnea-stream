@@ -16,11 +16,13 @@ use std::collections::HashMap;
 /// need their own YAML type.
 ///
 /// If a node has both values and children, the values are emitted under the `_` key.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(try_from = "ScraperDataNodeRaw")]
 pub struct ScraperDataNode {
     /// JSON output type requested by the YAML entry that owns this node.
     pub output_type: Option<ScraperOutputType>,
+    /// Whether this field may render as null when it has no extracted value.
+    pub nullable: bool,
     /// Scalar values stored at this node level.
     pub values: Vec<String>,
     /// Named child nodes for hierarchical fields.
@@ -29,7 +31,37 @@ pub struct ScraperDataNode {
     pub items: Vec<ScraperDataNode>,
 }
 
+/// Default nullability shared by YAML entries and cached nodes.
+pub(crate) fn default_nullable() -> bool {
+    true
+}
+
+impl Default for ScraperDataNode {
+    fn default() -> Self {
+        Self {
+            output_type: None,
+            nullable: true,
+            values: Vec::new(),
+            children: HashMap::new(),
+            items: Vec::new(),
+        }
+    }
+}
+
 impl ScraperDataNode {
+    /// Sets field nullability on a `>`-split path, creating an empty typed slot.
+    ///
+    /// # Arguments
+    /// * `path` - Nested output path owned by the YAML entry.
+    /// * `nullable` - Whether an empty result may serialize as null.
+    pub fn set_nullable(&mut self, path: &[&str], nullable: bool) {
+        let mut node = self;
+        for part in path {
+            node = node.children.entry((*part).into()).or_default();
+        }
+        node.nullable &= nullable;
+    }
+
     /// Creates a node containing only values and no children.
     ///
     /// # Arguments
@@ -38,6 +70,7 @@ impl ScraperDataNode {
     pub fn from_values(values: Vec<String>) -> Self {
         Self {
             output_type: None,
+            nullable: true,
             values,
             children: HashMap::new(),
             items: Vec::new(),
@@ -53,6 +86,7 @@ impl ScraperDataNode {
     pub fn from_values_typed(values: Vec<String>, output_type: ScraperOutputType) -> Self {
         Self {
             output_type: Some(output_type),
+            nullable: true,
             values,
             children: HashMap::new(),
             items: Vec::new(),
@@ -294,6 +328,7 @@ impl ScraperDataNode {
     ///
     /// * `other` - Node whose values, children, and items are merged into `self`.
     pub fn merge(&mut self, other: ScraperDataNode) {
+        self.nullable &= other.nullable;
         if self.output_type.is_none() {
             self.output_type = other.output_type;
         }
@@ -321,6 +356,7 @@ impl ScraperDataNode {
     /// * `other` - Node whose children/items are merged; its scalar values
     ///   are discarded.
     pub fn merge_first(&mut self, other: &ScraperDataNode) {
+        self.nullable &= other.nullable;
         if self.output_type.is_none() {
             self.output_type = other.output_type;
         }

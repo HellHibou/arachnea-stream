@@ -1142,9 +1142,9 @@ ne nécessite pas de requêtes de reconnaissance d'hébergeur.
 
 #### `list_lives`
 
-Le contrat cible ci-dessous est figé au lot 1 du [plan de migration](../dev-tracking/live-tv-guide-analysis.md). **État d'exécution : migration non livrée** ; le backend accepte actuellement une requête vide et les sources exposent encore des métadonnées d'émission à la racine. Les lots 3 à 6 doivent migrer ensemble l'exécution, les YAML, les fixtures et les consommateurs ; cet état transitoire n'est pas un second contrat cible. L'[inventaire exhaustif](../dev-tracking/live-tv-guide-inventory.md) décrit les fichiers et champs concernés.
+Le backend du lot 3 est livré : bornes facultatives conjointes, journée UTC par défaut, tableaux `programs` non nuls, diagnostics des sous-queries facultatives et validateurs du résultat final. La migration des métadonnées et les guides fournisseurs restent au lot 4 ; le frontend aux lots 5–6. Voir le [plan](../dev-tracking/live-tv-guide-analysis.md) et l’[inventaire](../dev-tracking/live-tv-guide-inventory.md).
 
-Qualification du lot 2 : voir les [chemins fournisseurs, replis et décisions génériques](../dev-tracking/live-tv-guide-qualification.md). Le moteur actuel propage les erreurs de sous-queries au parent, ne valide conditionnellement que la réponse racine et rend un tableau d'objets vide comme `null`. Les garanties ci-dessous exigent donc un enrichissement facultatif explicite, un validateur du résultat enrichi et une option de rendu des tableaux vides au lot 3 ; déclarer simplement `type: object[]` ne suffit pas. Ces options ne sont pas encore des champs YAML disponibles.
+Déclarer `type: object[]` et `nullable: false` directement sur chaque entrée `programs`. L’enrichissement facultatif utilise `optional: true` sur les sous-queries ; les conversions réutilisent l’action `get_date` avec `timezone` facultatif et formats Unix explicites. Voir la [spécification Scrapyfy](arachnea-scrapyfy-fr.md). Aucune nouvelle configuration d’exécution ni correspondance de paramètres de dates n’est requise.
 
 La commande REST/Tauri conserve l'enveloppe `ScraperAggregationResult` (données, erreurs et validations). Ses données sont une liste de chaînes `LiveChannel`, sans enveloppe `entries` par chaîne.
 
@@ -1153,7 +1153,7 @@ La commande REST/Tauri conserve l'enveloppe `ScraperAggregationResult` (données
 | `start` | Entier facultatif | Timestamp Unix en secondes, début inclus |
 | `end` | Entier facultatif | Timestamp Unix en secondes, fin exclue |
 
-Les deux bornes sont fournies ensemble ou omises ensemble. Refuser les types non entiers (y compris chaînes, booléens, fractions et `null`), les bornes isolées, `end <= start` et une amplitude supérieure à 604800 secondes (sept jours). Sans bornes, résoudre la journée courante séparément dans le fuseau éditorial de chaque source, avant la construction de la clé de cache. Le frontend construit les minuits de la journée choisie dans le fuseau utilisateur puis les convertit en instants UTC ; une journée peut durer 23 ou 25 heures. Les adaptateurs YAML traduisent la fenêtre en paramètres fournisseur, sans changer l'unité du contrat.
+Les deux bornes sont fournies ensemble ou omises ensemble. Refuser les types non entiers (y compris chaînes, booléens, fractions et `null`), les bornes isolées, `end <= start` et une amplitude supérieure à 604800 secondes (sept jours). Sans bornes, résoudre la journée UTC courante commune, avant la construction de la clé de cache. Le frontend construit les minuits de la journée choisie dans le fuseau utilisateur puis les convertit en instants UTC ; une journée peut durer 23 ou 25 heures. Les adaptateurs YAML traduisent la fenêtre en paramètres fournisseur, sans changer l'unité du contrat.
 
 | Champ de `LiveChannel` | Type JSON | Sens |
 |---|---|---|
@@ -1373,7 +1373,7 @@ pas supposer qu'elles existent pour les autres opérations :
 | Requête | Entrées d'exécution |
 |---|---|
 | `service_stream_metadata`, `load_home` | Métadonnées et valeurs par défaut ; aucune URL de contenu nécessaire |
-| `list_lives` | Contrat cible §5.10 : `{start}` et `{end}` résolus par source, en secondes Unix, sans URL de contenu ; transmission à implémenter au lot 3 |
+| `list_lives` | `{start}` et `{end}` toujours résolus en secondes Unix avant exécution et cache (§5.10) ; sans bornes, journée UTC courante |
 | `search` | `search_query` (texte brut), `search_query_json` (chaîne JSON littérale avec guillemets), `search_terms` (texte encodé URL), `media_types` et `themes` (séparés par des virgules), `page` (au moins 1), paramètres de continuation propres à la source. La liste `services` de la requête sélectionne les sources mais n'est pas exposée comme paramètre YAML |
 | `get_category` | Descripteurs contenant `name` ou `source` ; les autres clés deviennent des paramètres propres à la source, dont `query_url` s'il est déclaré ; `page` et paramètres de continuation. Les descripteurs répétés d'une même source sont exécutés indépendamment, chacun avec ses propres paramètres |
 | `get_entry` | `query_url` |

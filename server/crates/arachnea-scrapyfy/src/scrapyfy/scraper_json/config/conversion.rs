@@ -28,6 +28,7 @@ impl TryFrom<JsonScraperQueryRaw> for JsonScraperQuery {
         } = config;
 
         let ScraperQueryCommon {
+            optional,
             name,
             base_url,
             resolved_base_url,
@@ -85,6 +86,7 @@ impl TryFrom<JsonScraperQueryRaw> for JsonScraperQuery {
             entries,
             sub_queries,
         )?;
+        query.optional = optional;
         query.base_url_template = base_url;
         query.extract_next_data = extract_next_data;
         query.request_method = request_method;
@@ -126,6 +128,7 @@ impl From<&JsonScraperQuery> for JsonScraperQueryRaw {
     fn from(query: &JsonScraperQuery) -> Self {
         Self {
             common: ScraperQueryCommon {
+                optional: query.optional,
                 name: query.name.clone(),
                 base_url: query.base_url_template.clone(),
                 resolved_base_url: None,
@@ -218,6 +221,7 @@ impl TryFrom<JsonScraperSubQueryRaw> for JsonScraperSubQuery {
         } = config;
 
         let SubQueryCommon {
+            optional,
             context_pointer,
             context_select,
             filters,
@@ -275,6 +279,7 @@ impl TryFrom<JsonScraperSubQueryRaw> for JsonScraperSubQuery {
             .collect::<Result<Vec<_>>>()?;
 
         Ok(Self {
+            optional,
             context_pointer,
             context_select,
             filters,
@@ -315,6 +320,7 @@ impl From<&JsonScraperSubQuery> for JsonScraperSubQueryRaw {
     fn from(sub_query: &JsonScraperSubQuery) -> Self {
         Self {
             common: SubQueryCommon {
+                optional: sub_query.optional,
                 context_pointer: sub_query.context_pointer.clone(),
                 context_select: sub_query.context_select,
                 filters: sub_query.filters.clone(),

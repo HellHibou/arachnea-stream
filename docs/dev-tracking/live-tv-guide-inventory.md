@@ -1,5 +1,7 @@
 # Programme TV — Inventaire de migration du lot 1
 
+Mise à jour lot 3 : les 14 sources déclarent maintenant `programs` avec `type: object[]` et `nullable: false`. Les tableaux vides sont garantis par le moteur ; la migration des métadonnées et les guides restent au lot 4. Les tableaux ci-dessous conservent l’inventaire initial du lot 1.
+
 Date : 7 décembre 2026. Lot 1 terminé : contrat figé et inventaire local complet. Aucune migration d'exécution n'est livrée par ce lot.
 
 ## Contrat de référence et périmètre

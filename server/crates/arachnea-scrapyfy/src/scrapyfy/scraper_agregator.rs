@@ -486,7 +486,8 @@ impl ScraperAgregator {
         // `execute_query_pass` so both sides derive the same key.
         let mut merged_params = params.clone();
         if let Some(source_params) = source_params {
-            if let Some(params_for_source) = source_params.get(source_name)
+            if let Some(params_for_source) = source_params
+                .get(source_name)
                 .or_else(|| source_params.get(configured_source))
             {
                 merged_params.extend(params_for_source.clone());

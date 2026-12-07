@@ -401,6 +401,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Added
 
+- Live guide backend windows accept paired integer Unix-second bounds and default to the current UTC day before cache lookup. All 14 existing live sources declare non-null `programs` arrays; provider metadata and guide migration remain stage 4.
+
 - mewatch now returns its top-level header categories (Live TV, Languages, Series, Movies, Sports, News, Kids and Premium) from the catalogue config and loads the home and category page carousels through deferred banners served by `get_banners`.
 
 - mewatch category pages now publish the current category's subcategories from the matching header navigation node (for example Dramas, Comedies and Entertainment for Series) instead of leaving `categories` empty or repeating the site-wide list returned by `load_home`.
@@ -896,6 +898,10 @@ All notable changes to the server workspace are recorded here.
 ### <u>arachnea-scrapyfy</u>
 
 #### Added
+
+- Optional sub-queries preserve primary data with contextual diagnostics and bounded execution. Embedded JSON extraction, left joins and interval normalization support guide enrichment; final-result validators detect guide-only changes. Entry constraints apply to generated rows, HTTP error policies reach nested entry queries, and degraded enrichment invalidates cached successes.
+
+- YAML entries can declare `nullable: false` to retain empty arrays as `[]`. The existing `get_date` action now accepts an optional GMT/UTC or IANA timezone and explicit Unix-second/millisecond formats; `normalize_duration` accepts fixed ISO 8601 durations. Frontend display remains responsible for conversion from UTC instants to local time.
 
 - Added the Proxy5 free proxy list source (`services/arachnea-proxies/proxy5.yaml`), extracting host, port, protocols, country code and latency from the shared `free-proxies.json` catalog. The source is registered disabled in `services/arachnea-proxies/services.json`.
 

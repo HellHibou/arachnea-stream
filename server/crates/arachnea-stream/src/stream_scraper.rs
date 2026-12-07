@@ -145,7 +145,22 @@ pub(crate) struct GetSeasonRequest {
 
 /// Live-channel listing request payload.
 #[derive(Serialize, Deserialize)]
-pub(crate) struct ListLivesRequest {}
+pub(crate) struct ListLivesRequest {
+    /// Inclusive Unix-second boundary, supplied together with `end`.
+    #[serde(default, deserialize_with = "deserialize_live_boundary")]
+    pub(crate) start: Option<i64>,
+    /// Exclusive Unix-second boundary, supplied together with `start`.
+    #[serde(default, deserialize_with = "deserialize_live_boundary")]
+    pub(crate) end: Option<i64>,
+}
+
+/// Deserializes a present integral live boundary while rejecting explicit null.
+fn deserialize_live_boundary<'de, D>(deserializer: D) -> std::result::Result<Option<i64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    i64::deserialize(deserializer).map(Some)
+}
 
 /// Live-channel detail request payload.
 #[derive(Serialize, Deserialize)]

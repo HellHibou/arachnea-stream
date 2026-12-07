@@ -1,5 +1,6 @@
 use anyhow::{bail, Result};
-use chrono::{DateTime, Duration, Local, NaiveDateTime};
+use chrono::{DateTime, Duration, Local, NaiveDateTime, TimeZone, Utc};
+use chrono_tz::Tz;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -21,6 +22,12 @@ pub enum GetDateSource {
     DaysFromToday,
     /// Matches date-times like `2026-03-25T20:15:00+01:00` or `2026-03-25 20:15:00`.
     YyyyMmDdHhMmSs,
+    /// Converts RFC 3339 or a local date-time with an explicit timezone to Unix seconds.
+    UnixTimestamp,
+    /// Validates explicitly identified integral Unix seconds.
+    UnixSeconds,
+    /// Converts explicitly identified integral Unix milliseconds to whole seconds.
+    UnixMilliseconds,
 }
 
 /// One or many input formats accepted by `get_date`.
@@ -79,6 +86,7 @@ impl GetDateSources {
 /// * `format` - One or more input formats tried in declaration order.
 /// * `months` - Month lookup required when `format` includes
 ///   `GetDateSource::DdMonthYyyy`.
+/// * `timezone` - Optional target zone for date-time text and source zone for naive timestamps.
 ///
 /// # Returns
 ///
@@ -88,10 +96,29 @@ pub(super) fn apply(
     texts: Vec<String>,
     format: &GetDateSources,
     months: &HashMap<String, u32>,
+    timezone: Option<&str>,
 ) -> Vec<String> {
     texts
         .into_iter()
-        .map(|value| get_date(&value, format, months).unwrap_or(value))
+        .filter_map(|value| {
+            let parsed = get_date(&value, format, months, timezone.and_then(parse_timezone));
+            if format
+                .find_map(|source| {
+                    matches!(
+                        source,
+                        GetDateSource::UnixTimestamp
+                            | GetDateSource::UnixSeconds
+                            | GetDateSource::UnixMilliseconds
+                    )
+                    .then_some(())
+                })
+                .is_some()
+            {
+                parsed
+            } else {
+                Some(parsed.unwrap_or(value))
+            }
+        })
         .collect()
 }
 
@@ -103,6 +130,7 @@ pub(super) fn apply(
 /// * `owner` - Human-readable owner kind used in validation errors.
 /// * `format` - Configured source list to validate.
 /// * `months` - Configured month lookup table to validate.
+/// * `timezone` - Optional GMT/UTC alias or IANA timezone identifier.
 ///
 /// # Errors
 ///
@@ -113,7 +141,13 @@ pub(super) fn validate(
     owner: &str,
     format: &GetDateSources,
     months: &HashMap<String, u32>,
+    timezone: Option<&str>,
 ) -> Result<()> {
+    if let Some(timezone) = timezone {
+        if parse_timezone(timezone).is_none() {
+            bail!("get_date for {owner} {name} has invalid timezone `{timezone}`");
+        }
+    }
     if format.is_empty() {
         bail!(
             "get_date for {} {} requires at least one format",
@@ -161,12 +195,18 @@ pub(super) fn validate(
 /// * `value` - Raw text to parse (will be trimmed).
 /// * `format` - Source list tried in declaration order.
 /// * `months` - Month lookup used by `GetDateSource::DdMonthYyyy`.
+/// * `timezone` - Optional conversion/interpretation timezone.
 ///
 /// # Returns
 ///
 /// A normalized date string (`YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`) or `None`
 /// when no source matched.
-fn get_date(value: &str, format: &GetDateSources, months: &HashMap<String, u32>) -> Option<String> {
+fn get_date(
+    value: &str,
+    format: &GetDateSources,
+    months: &HashMap<String, u32>,
+    timezone: Option<Tz>,
+) -> Option<String> {
     let trimmed = value.trim();
 
     format.find_map(|format| match format {
@@ -174,9 +214,43 @@ fn get_date(value: &str, format: &GetDateSources, months: &HashMap<String, u32>)
         GetDateSource::DdMmYyyy => normalize_day_month_year_date(trimmed),
         GetDateSource::DdMmYy => normalize_day_month_short_year_date(trimmed),
         GetDateSource::DdMonthYyyy => normalize_named_month_date(trimmed, months),
-        GetDateSource::DaysFromToday => normalize_days_from_today(trimmed),
-        GetDateSource::YyyyMmDdHhMmSs => normalize_iso_like_date_time(trimmed),
+        GetDateSource::DaysFromToday => normalize_days_from_today(trimmed, timezone),
+        GetDateSource::YyyyMmDdHhMmSs => normalize_iso_like_date_time(trimmed, timezone),
+        GetDateSource::UnixTimestamp => {
+            if let Ok(instant) = DateTime::parse_from_rfc3339(trimmed) {
+                return Some(instant.timestamp().to_string());
+            }
+            let zone = timezone?;
+            let local = NaiveDateTime::parse_from_str(trimmed, "%F %T")
+                .or_else(|_| NaiveDateTime::parse_from_str(trimmed, "%FT%T"))
+                .ok()?;
+            Some(
+                zone.from_local_datetime(&local)
+                    .single()?
+                    .timestamp()
+                    .to_string(),
+            )
+        }
+        GetDateSource::UnixSeconds | GetDateSource::UnixMilliseconds => {
+            let value = trimmed.parse::<i64>().ok()?;
+            let seconds = if format == GetDateSource::UnixMilliseconds {
+                value.div_euclid(1_000)
+            } else {
+                value
+            };
+            DateTime::<Utc>::from_timestamp(seconds, 0)?;
+            Some(seconds.to_string())
+        }
     })
+}
+
+/// Resolves GMT/UTC aliases and IANA timezone identifiers.
+fn parse_timezone(value: &str) -> Option<Tz> {
+    if matches!(value.to_ascii_uppercase().as_str(), "GMT" | "UTC" | "Z") {
+        Some(Tz::UTC)
+    } else {
+        value.parse().ok()
+    }
 }
 
 /// Extracts and normalizes a date matching `YYYY-MM-DD` from `value`.
@@ -204,18 +278,28 @@ fn normalize_iso_like_date(value: &str) -> Option<String> {
 ///
 /// * `value` - Text searched with the ISO-like date-time regex or the
 ///   `chrono` parsers.
+/// * `timezone` - Optional target timezone for offset-bearing input.
 ///
 /// # Returns
 ///
 /// The normalized `YYYY-MM-DD HH:MM:SS` date-time or `None` when no match
 /// was found or the captured values form an invalid date.
-fn normalize_iso_like_date_time(value: &str) -> Option<String> {
+fn normalize_iso_like_date_time(value: &str, timezone: Option<Tz>) -> Option<String> {
     if let Ok(date_time) = DateTime::parse_from_rfc3339(value) {
-        return Some(date_time.format("%F %T").to_string());
+        return Some(match timezone {
+            Some(zone) => date_time.with_timezone(&zone).format("%F %T").to_string(),
+            None => date_time.format("%F %T").to_string(),
+        });
     }
 
     if let Ok(date_time) = NaiveDateTime::parse_from_str(value, "%F %T") {
+        if let Some(zone) = timezone {
+            zone.from_local_datetime(&date_time).single()?;
+        }
         return Some(date_time.format("%F %T").to_string());
+    }
+    if timezone.is_some() {
+        return None;
     }
 
     let captures = iso_like_date_time_regex().captures(value)?;
@@ -323,9 +407,11 @@ fn normalize_named_month_date(value: &str, months: &HashMap<String, u32>) -> Opt
 ///
 /// The resulting local date formatted as `YYYY-MM-DD`, or `None` when the
 /// input is not a valid integer or causes a date overflow.
-fn normalize_days_from_today(value: &str) -> Option<String> {
+fn normalize_days_from_today(value: &str, timezone: Option<Tz>) -> Option<String> {
     let days = value.trim().parse::<i64>().ok()?;
-    let today = Local::now().date_naive();
+    let today = timezone
+        .map(|zone| Utc::now().with_timezone(&zone).date_naive())
+        .unwrap_or_else(|| Local::now().date_naive());
     let target_date = today.checked_add_signed(Duration::days(days))?;
 
     Some(target_date.format("%F").to_string())

@@ -648,7 +648,11 @@ pub(super) async fn fetch_responses(
         });
 
     let results: Vec<Result<(usize, (String, FetchedResponse))>> = stream::iter(jobs)
-        .buffer_unordered(DEFAULT_FETCH_CONCURRENCY)
+        .buffer_unordered(if query.optional() {
+            crate::QUERY_OPTIONAL_FETCH_CONCURRENCY
+        } else {
+            DEFAULT_FETCH_CONCURRENCY
+        })
         .collect()
         .await;
 

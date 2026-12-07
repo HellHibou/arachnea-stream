@@ -259,6 +259,7 @@ fn derive_pagination_for_node(
                 root,
                 &split_path(source_params_target),
                 ScraperDataNode {
+                    nullable: true,
                     output_type: Some(crate::scrapyfy::ScraperOutputType::ObjectArray),
                     values: Vec::new(),
                     children: HashMap::new(),

@@ -50,6 +50,7 @@ impl From<&HtmlScraperEntry> for HtmlScraperEntryRaw {
             } => Self {
                 name: name.clone(),
                 output_type: Some(*output_type),
+                nullable: entry.nullable(),
                 selector: HtmlScraperEntry::serialize_selector(selector_template, selector),
                 resolved_selector: None,
                 select: *select,
@@ -70,6 +71,7 @@ impl From<&HtmlScraperEntry> for HtmlScraperEntryRaw {
             } => Self {
                 name: name.clone(),
                 output_type: Some(*output_type),
+                nullable: entry.nullable(),
                 selector: HtmlScraperEntry::serialize_selector(selector_template, selector),
                 resolved_selector: None,
                 select: *select,
@@ -100,5 +102,20 @@ impl Serialize for HtmlScraperEntry {
         S: Serializer,
     {
         HtmlScraperEntryRaw::from(self).serialize(serializer)
+    }
+}
+
+impl HtmlScraperEntryRaw {
+    /// Inherits HTTP options for entry sub-queries and nested declarations.
+    ///
+    /// # Arguments
+    /// * `http` - Effective parent query HTTP configuration; child overrides win.
+    pub(crate) fn apply_parent_http(&mut self, http: &crate::scrapyfy::ScraperHttpConfig) {
+        for query in &mut self.sub_queries {
+            query.apply_parent_http(http);
+        }
+        for entry in &mut self.entries {
+            entry.apply_parent_http(http);
+        }
     }
 }

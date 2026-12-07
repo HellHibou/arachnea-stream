@@ -581,3 +581,11 @@ Returned JavaScript promises are awaited; native asynchronous APIs and
 `quickjs-jit-stdlib` crypto are deferred. Byse keeps its JavaScript crypto helpers.
 See the [English YAML contract](../../../docs/specifications/arachnea-scrapyfy-en.md#exec_js)
 for resource limits, error behavior and the preserved source/output formats.
+
+## UTC dates and entry nullability
+
+Use the existing `get_date` action with `format: unix_timestamp` and `timezone: GMT` to produce Unix seconds from offset-bearing timestamps or GMT dates. For offset-free provider dates in another timezone, supply their IANA source zone; the result remains UTC seconds. Existing textual date formats retain their behavior when `timezone` is omitted. Frontend display owns conversion to user-local time. See the [complete action reference](../../../docs/specifications/arachnea-scrapyfy-en.md#get_date).
+
+Declare `nullable: false` directly on a YAML entry beside its `name` and `type` to retain an empty array as `[]`; entries remain nullable by default. These settings require no query-level execution block or parameter mappings.
+
+Optional sub-queries (`optional: true`) retain primary results on failure and expose contextual diagnostics, with an eight-second shared budget, two concurrent optional HTTP requests and a 10000-slot result limit. Enriched queries validate their final rendered result; degraded results have no validator and invalidate prior cache data. Entry `nullable: false` constraints also apply after post-processing. Generic `extract_json` preprocessing and `join_items` / `normalize_intervals` post-processors support embedded guide data. See the [specification](../../../docs/specifications/arachnea-scrapyfy-en.md) for parameters and limits.

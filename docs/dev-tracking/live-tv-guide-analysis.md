@@ -1,6 +1,6 @@
 # Analyse — Programme TV et lecture des directs
 
-Date : 7 décembre 2026. Statut : lots 1 et 2 terminés (contrat, [inventaire complet](live-tv-guide-inventory.md) et [qualification technique](live-tv-guide-qualification.md)) ; lots 3 à 7 à réaliser, exécution inchangée.
+Date : 7 décembre 2026. Statut : lots 1 à 3 terminés (contrat, [inventaire complet](live-tv-guide-inventory.md) et [qualification technique](live-tv-guide-qualification.md)) ; lots 4 à 7 à réaliser.
 
 Révision : format demandé par l'utilisateur intégré — chaque chaîne porte un tableau `programs` ; les métadonnées des émissions sont déplacées dans ses entrées. Les lots 1 et 2 sont documentés ; les lots suivants restent à implémenter.
 
@@ -153,7 +153,7 @@ La page demandée utilise le contexte `fr-be`, alors que la source existante est
 
 - Conserver `get_live` et la cible `{source, channel}` sans changement.
 - Étendre les éléments de `list_lives` avec `programs`, toujours sérialisé comme un tableau, éventuellement vide. Ne pas ajouter de commande `get_live_programs` dans cette première version.
-- Pour la navigation par date, étendre `ListLivesRequest` avec les paramètres facultatifs `start` et `end`, fournis ensemble. Sans fenêtre explicite, charger la journée courante dans le fuseau éditorial de chaque source. Le frontend fournit sa fenêtre pour afficher une journée cohérente dans le fuseau utilisateur.
+- Pour la navigation par date, étendre `ListLivesRequest` avec les paramètres facultatifs `start` et `end`, fournis ensemble. Sans fenêtre explicite, charger la journée UTC courante commune. Le frontend fournit sa fenêtre pour afficher une journée cohérente dans le fuseau utilisateur.
 - `start` et `end` sont des **timestamps Unix entiers en secondes**, en entrée comme dans les programmes. Fenêtre semi-ouverte `[start, end[`. Retourner les émissions qui intersectent cette fenêtre, y compris celles ayant commencé avant minuit.
 - Le backend valide les types, la présence conjointe des bornes, leur ordre et l'amplitude maximale. Sept jours maximum (604800 secondes) par appel ; le frontend demande une journée à la fois.
 - Les adaptateurs YAML traduisent cette fenêtre vers les paramètres du fournisseur. Les conversions de fuseaux et de durées qui nécessitent du Rust doivent être génériques ; leur faisabilité avec les actions existantes doit être vérifiée avant de choisir une extension de schéma.
@@ -266,7 +266,7 @@ Livrable : contrat unique documenté et liste des fichiers à migrer. Critère d
 
 ### Lot 2 — Qualifier les fournisseurs et les primitives génériques (terminé)
 
-État livré : [rapport de qualification](live-tv-guide-qualification.md), avec API M6 multi-chaînes vérifiée, pagination et horaires UTC mewatch vérifiés, couverture partielle France TV/TF1 et replis explicites. Lecture mewatch non validée (403), RTLplay inaccessible (403). Audit du moteur : erreurs de sous-queries fatales, validation limitée à la racine et tableau d’objets vide rendu `null` ; extensions génériques requises au lot 3, non implémentées ici. Les conclusions actualisées de ce rapport complètent les observations initiales de la section 3.
+État livré : [rapport de qualification](live-tv-guide-qualification.md), avec API M6 multi-chaînes vérifiée, pagination et horaires UTC mewatch vérifiés, couverture partielle France TV/TF1 et replis explicites. Lecture mewatch non validée (403), RTLplay inaccessible (403). Audit préalable au lot 3 du moteur : erreurs de sous-queries fatales, validation limitée à la racine et tableau d’objets vide rendu `null` ; extensions génériques identifiées au lot 2 et livrées au lot 3. Les conclusions actualisées de ce rapport complètent les observations initiales de la section 3.
 
 1. Confirmer les paramètres temporels et la pagination de mewatch ; vérifier son parcours de lecture de chaîne.
 2. Qualifier les dates et identifiants France TV, les grilles multi-chaînes M6, le contexte FR/BE et la couverture TF1, puis les accès API RTLplay.
@@ -275,13 +275,18 @@ Livrable : contrat unique documenté et liste des fichiers à migrer. Critère d
 
 Livrable : choix d'extraction par fournisseur, correspondances des identifiants et limites de couverture. Critère de sortie : chaque source a un chemin d'extraction vérifié ou un repli explicite sans programme ; aucun endpoint hypothétique n'est considéré comme livré.
 
-### Lot 3 — Étendre l'exécution backend
+### Lot 3 — Étendre l'exécution backend (terminé)
+
+Correction demandée pendant le lot 3 : aucune nouvelle configuration `query_execution` ni aucun nouveau `query_param_mappings` pour les dates. La nullabilité se déclare directement sur les entrées (`nullable: false`, `true` par défaut). Les conversions vers les instants UTC réutilisent l'action `get_date`, avec `timezone` facultatif et formats Unix explicites ; l'affichage en heure locale reste au frontend. Sans bornes explicites, la journée UTC commune est résolue avant le cache, conformément au choix confirmé par l’utilisateur.
+
 
 1. Ajouter les bornes facultatives à `ListLivesRequest` dans `stream_scraper.rs`, valider leur présence conjointe et leurs limites.
 2. Faire transiter ces bornes dans l'enregistrement existant de `list_lives` dans `reloadable_stream_scraper.rs`, puis dans `stream_scraper/catalog.rs` comme paramètres de queries. Ne pas y façonner les données propres aux sources.
 3. Fournir les conversions temporelles et le mécanisme générique d'enrichissement facultatif identifiés au lot 2, si les primitives actuelles ne suffisent pas. Lire les instructions des crates concernées avant modification.
 4. Garantir un tableau `programs` vide par défaut via la configuration ou un traitement générique, y compris sur les sources non dotées de guide.
 5. Vérifier les clés de cache, les validateurs des sous-requêtes, les erreurs contextualisées et la conservation des chaînes lors d'une erreur de guide.
+
+État livré : validation des fenêtres et transmission REST/Tauri, `programs: []` sur les 14 sources existantes, sous-queries facultatives bornées (8 secondes, deux requêtes simultanées, 10000 éléments), extraction JSON embarqué, jointure et normalisation des intervalles. Les validateurs reflètent le résultat final ; une erreur de guide conserve les chaînes avec diagnostic et invalide le cache enrichi. Les vérifications existantes couvrent les erreurs principales, les erreurs de guide et délais dépassés, le changement de guide sans changement de racine, les limites temporelles et la persistance. Les guides fournisseurs et la migration de leurs métadonnées restent au lot 4.
 
 Livrable : chemin REST/Tauri capable de retourner des chaînes enrichies dans la fenêtre demandée. Critère de sortie : une erreur d'enrichissement ne détruit pas les chaînes récupérées ; les erreurs principales restent visibles.
 
@@ -350,4 +355,4 @@ L'utilisateur a validé le contrat et le plan d'implémentation de la section 8 
 - Couverture partielle acceptée selon le fournisseur.
 - Maintien de l'affichage et de la lecture des chaînes sans programme, avec `programs: []`.
 
-Les conclusions du lot 2 sont consignées dans le [rapport de qualification](live-tv-guide-qualification.md) : les limites d'accès et de couverture y sont explicites, notamment la lecture mewatch non validée. Aucune clarification fonctionnelle bloquante ne reste nécessaire pour le lot 3. Les vérifications techniques à mener pendant l'implémentation portent notamment sur l'accès au guide RTLplay, la couverture journalière complète de TF1 et la propagation des erreurs de guide sans perte des chaînes. Ces vérifications ne bloquent pas le démarrage du plan et ne garantissent pas une grille complète chez tous les fournisseurs. Un changement de périmètre ou de contrat qui en découlerait devra être présenté à l'utilisateur avant sa mise en œuvre.
+Les conclusions du lot 2 sont consignées dans le [rapport de qualification](live-tv-guide-qualification.md) : les limites d'accès et de couverture y sont explicites, notamment la lecture mewatch non validée. Aucune clarification fonctionnelle bloquante ne reste nécessaire pour le lot 3. Les vérifications techniques à mener pendant l'implémentation portent notamment sur l'accès au guide RTLplay, la couverture journalière complète de TF1 et la propagation des erreurs de guide sans perte des chaînes (vérifiée au lot 3). Ces vérifications ne bloquent pas le démarrage du plan et ne garantissent pas une grille complète chez tous les fournisseurs. Un changement de périmètre ou de contrat qui en découlerait devra être présenté à l'utilisateur avant sa mise en œuvre.

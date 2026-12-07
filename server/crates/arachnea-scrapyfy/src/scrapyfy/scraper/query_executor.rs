@@ -47,6 +47,8 @@ fn empty_path() -> &'static [&'static str] {
 /// This context is passed through the execution chain to provide access to
 /// runtime parameters, request URLs, response bodies, and HTTP clients.
 pub struct QueryContext<'a> {
+    /// Optional enrichment recovery state shared by all nested execution.
+    pub optional_state: Option<&'a crate::scrapyfy::optional_queries::OptionalQueryState>,
     /// Runtime template parameters (pre-resolved by the caller with collection
     /// defaults and `query_param_mappings` already applied).
     ///
@@ -201,6 +203,7 @@ pub async fn execute_query_items(
     for item in items {
         root.merge(item);
     }
+    apply_entry_constraints(&query.entries(), &mut root);
 
     Ok(vec![root.children])
 }
@@ -231,7 +234,42 @@ pub async fn execute_query_items(
 /// # Errors
 ///
 /// Returns an error if any step in the execution pipeline fails.
-async fn execute_query_internal(
+fn execute_query_internal<'a>(
+    query: &'a dyn ScraperQuery,
+    context: &'a QueryContext<'_>,
+) -> futures::future::BoxFuture<'a, Result<Vec<ScraperDataNode>>> {
+    Box::pin(async move {
+        if query.optional() {
+            if let Some(state) = context.optional_state {
+                return match tokio::time::timeout_at(
+                    state.deadline(),
+                    execute_query_required(query, context),
+                )
+                .await
+                {
+                    Ok(Ok(rows)) => match state.check_items(&rows) {
+                        Ok(()) => Ok(rows),
+                        Err(error) => {
+                            state.record(query.name(), error);
+                            Ok(Vec::new())
+                        }
+                    },
+                    Ok(Err(error)) => {
+                        state.record(query.name(), format!("{error:#}"));
+                        Ok(Vec::new())
+                    }
+                    Err(_) => {
+                        state.record(query.name(), "enrichment budget exceeded");
+                        Ok(Vec::new())
+                    }
+                };
+            }
+        }
+        execute_query_required(query, context).await
+    })
+}
+
+async fn execute_query_required(
     query: &dyn ScraperQuery,
     context: &QueryContext<'_>,
 ) -> Result<Vec<ScraperDataNode>> {
@@ -386,6 +424,7 @@ async fn execute_query_internal(
 
                                 if sibling.request_pointer().is_some() {
                                     let sub_context = QueryContext {
+                                        optional_state: context.optional_state,
                                         params: context.params,
                                         dynamic_template_variables: context
                                             .dynamic_template_variables,
@@ -488,6 +527,7 @@ async fn execute_query_internal(
                                             if sibling_rows.is_empty() {
                                                 for child_sibling in sibling.sub_queries() {
                                                     let child_context = QueryContext {
+                                                        optional_state: context.optional_state,
                                                         params: context.params,
                                                         dynamic_template_variables: context
                                                             .dynamic_template_variables,
@@ -512,6 +552,7 @@ async fn execute_query_internal(
                                                 for (mut row_item, row_value) in sibling_rows {
                                                     for child_sibling in sibling.sub_queries() {
                                                         let child_context = QueryContext {
+                                                            optional_state: context.optional_state,
                                                             params: context.params,
                                                             dynamic_template_variables: context
                                                                 .dynamic_template_variables,
@@ -575,6 +616,7 @@ async fn execute_query_internal(
                     _ => None,
                 };
                 let sub_context = QueryContext {
+                    optional_state: context.optional_state,
                     params: context.params,
                     dynamic_template_variables: context.dynamic_template_variables,
                     request_url: &request_url,
@@ -610,6 +652,8 @@ async fn execute_query_internal(
                 context.dynamic_template_variables,
             )
             .await?;
+
+            apply_entry_constraints(&query.entries(), &mut item);
 
             // e. Apply field filtering.
             if context.fields_filters.is_none()
@@ -685,6 +729,7 @@ pub(crate) fn measure_root_body(
     );
     let dynamic_template_variables = Mutex::new(DynamicTemplateVariables::new());
     let context = QueryContext {
+        optional_state: None,
         params,
         dynamic_template_variables: &dynamic_template_variables,
         request_url: "",
@@ -711,3 +756,6 @@ pub(crate) fn measure_root_body(
             .unwrap_or(0)
     }))
 }
+
+mod entry_constraints;
+use entry_constraints::apply_entry_constraints;

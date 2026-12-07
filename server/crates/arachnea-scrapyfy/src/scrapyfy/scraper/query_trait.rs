@@ -32,6 +32,10 @@ use super::row_locator::RowLocator;
 /// The [`Self::config`] method returns a unified [`ScraperQueryConfig`] that
 /// will eventually replace the individual legacy getters.
 pub trait ScraperQuery: Send + Sync {
+    /// Whether this sub-query may fail without discarding its parent result.
+    fn optional(&self) -> bool {
+        false
+    }
     // --- Unified config (migration target) ---
 
     /// Returns the unified query configuration.

@@ -250,6 +250,247 @@ async fn execute_query_async_preserves_partial_success_and_error_code() {
         assert!(result.global_etag.is_none());
         std::fs::remove_dir_all(fallback_dir).unwrap();
     }
+    // Extend partial-success coverage to a failed guide on a successful channel list.
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let state = Arc::new(std::sync::Mutex::new(("First".to_string(), 200u16, 200u16)));
+    let server_state = Arc::clone(&state);
+    let server_origin = origin.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                head.push(socket.read_u8().await.unwrap());
+                assert!(head.len() < 8192);
+            }
+            let head = String::from_utf8(head).unwrap();
+            let guide = head.starts_with("GET /guide ");
+            let (title, guide_status, root_status) = server_state.lock().unwrap().clone();
+            // A stable root ETag cannot validate the independent guide response.
+            assert!(!head.to_ascii_lowercase().contains("if-none-match:"));
+            if guide && title == "Timeout" {
+                tokio::time::sleep(std::time::Duration::from_secs(9)).await;
+            }
+            let status = if guide { guide_status } else { root_status };
+            let body = if guide {
+                serde_json::json!({"programs": [
+                    {"key":"show", "title":title, "start":90, "end":110},
+                    {"key":"show", "title":"duplicate", "start":90, "end":110},
+                    {"title":"Ended", "start":80, "end":100},
+                    {"title":"Future", "start":200, "end":210},
+                    {"title":"Unknown end", "start":150},
+                    {"title":"Broken interval", "start":160, "end":159},
+                    {"title":"Missing start"}
+                ]})
+            } else {
+                serde_json::json!({"channels": [
+                    {"title":"Channel", "link":"a", "guide":format!("{server_origin}/guide")},
+                    {"title":"No guide", "link":"b"}
+                ]})
+            }
+            .to_string();
+            let reason = if status == 200 { "OK" } else { "Forbidden" };
+            socket.write_all(format!("HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nETag: \"fixed-root\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+        }
+    });
+    let yaml = r#"
+id: optional
+http:
+  mode: direct
+  error_on_statuses: [403]
+queries:
+  - name: probe
+    scraper_type: json
+    base_url: ORIGIN
+    query_url: ORIGIN/channels
+    row_pointer: /
+    result_item_field: entries
+    entries:
+      - name: entries
+        type: object[]
+        pointer: /channels/*
+        entries:
+          - {name: value, type: string, pointer: /title}
+          - {name: link, type: string, pointer: /link}
+          - name: programs
+            type: object[]
+            nullable: false
+            pointer: /guide
+            sub_queries:
+              - scraper_type: json
+                optional: true
+                row_pointer: /
+                entries:
+                  - name: programs
+                    type: object[]
+                    pointer: /programs/*
+                    entries:
+                      - {name: key, type: string, pointer: /key}
+                      - {name: title, type: string, pointer: /title}
+                      - {name: start, type: number, pointer: /start}
+                      - {name: end, type: number, pointer: /end}
+    post_process:
+      - type: append_static_items
+        target: entries
+        unique_field: link
+        items:
+          - {link: c, value: Static}
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
+"#
+    .replace("ORIGIN", &origin);
+    let (enriched, guide_dir) = setup_aggregator_sources(&[("optional", &yaml)]);
+    let params = HashMap::from([("start".into(), "100".into()), ("end".into(), "200".into())]);
+    let mut tag = None;
+    for (title, guide_status, root_status) in [
+        ("First", 200, 200),
+        ("First", 200, 200),
+        ("Changed", 200, 200),
+        ("Changed", 403, 200),
+        ("Changed", 200, 403),
+        ("Timeout", 200, 200),
+    ] {
+        *state.lock().unwrap() = (title.into(), guide_status, root_status);
+        let mut context = RequestControlerContext::default();
+        if let Some(value) = &tag {
+            context = context.with_header("If-None-Match", value);
+        }
+        let reply = enriched
+            .execute_query_async(
+                &context,
+                QueryParameters::from_cache_type(CacheType::FullCache),
+                "test",
+                "probe",
+                &params,
+                crate::ScraperAggregationOptions {
+                    source_params: None,
+                    scrapper_list: None,
+                    query_media_type_filter: None,
+                    fields_filters: None,
+                    source_field_name: Some("source"),
+                    operation: "list_lives",
+                },
+            )
+            .await;
+        if root_status == 403 {
+            assert!(reply.data.is_empty());
+            assert_eq!(reply.errors.len(), 1);
+            assert!(reply.global_etag.is_none());
+        } else if guide_status == 403 || title == "Timeout" {
+            assert_eq!(
+                reply.data.len(),
+                3,
+                "guide failure diagnostics: {:?}",
+                reply.errors
+            );
+            assert_eq!(reply.errors.len(), 1);
+            assert_eq!(reply.errors[0].source.as_deref(), Some("optional"));
+            assert!(reply.errors[0].message.contains("optional enrichment"));
+            if title == "Timeout" {
+                assert!(reply.errors[0].message.contains("budget exceeded"));
+            }
+            assert!(reply.global_etag.is_none());
+            for row in &reply.data {
+                assert_eq!(
+                    serde_json::to_value(&row["programs"]).unwrap(),
+                    serde_json::json!([])
+                );
+            }
+            let key = server_cache_key(
+                "test",
+                "optional",
+                "probe",
+                &params,
+                None,
+                None,
+                enriched
+                    .get_query_collection("test", "optional")
+                    .unwrap()
+                    .yaml_hash(),
+            );
+            assert!(enriched.server_cache.load_entry(&key).await.is_none());
+        } else {
+            assert!(reply.errors.is_empty(), "{:?}", reply.errors);
+            if title == "First" && tag.is_some() {
+                assert_eq!(reply.global_etag, tag);
+                assert!(
+                    reply.data.is_empty(),
+                    "unchanged enriched result should use the conditional response"
+                );
+            } else {
+                assert_eq!(reply.data.len(), 3);
+                let programs = serde_json::to_value(&reply.data[0]["programs"]).unwrap();
+                assert_eq!(programs.as_array().unwrap().len(), 2);
+                assert_eq!(programs[0]["title"], title);
+                assert_eq!(programs[0]["start"], 90);
+                assert!(programs[1].get("end").is_none());
+                assert_eq!(
+                    serde_json::to_value(&reply.data[1]["programs"]).unwrap(),
+                    serde_json::json!([])
+                );
+                assert_eq!(
+                    serde_json::to_value(&reply.data[2]["programs"]).unwrap(),
+                    serde_json::json!([])
+                );
+                if tag.is_some() {
+                    assert_ne!(
+                        reply.global_etag, tag,
+                        "guide-only changes must invalidate the result"
+                    );
+                }
+            }
+            tag = reply.global_etag;
+            let key = server_cache_key(
+                "test",
+                "optional",
+                "probe",
+                &params,
+                None,
+                None,
+                enriched
+                    .get_query_collection("test", "optional")
+                    .unwrap()
+                    .yaml_hash(),
+            );
+            let cached = enriched.server_cache.load_entry(&key).await.unwrap();
+            assert_eq!(
+                serde_json::to_value(&cached.rows[2]["programs"]).unwrap(),
+                serde_json::json!([])
+            );
+            let mut tomorrow = params.clone();
+            tomorrow.insert("start".into(), "200".into());
+            tomorrow.insert("end".into(), "300".into());
+            assert_ne!(
+                key,
+                server_cache_key(
+                    "test",
+                    "optional",
+                    "probe",
+                    &tomorrow,
+                    None,
+                    None,
+                    enriched
+                        .get_query_collection("test", "optional")
+                        .unwrap()
+                        .yaml_hash()
+                )
+            );
+        }
+    }
+    assert!(
+        !server.is_finished(),
+        "HTTP fixture failed before validation completed"
+    );
+    server.abort();
+    std::fs::remove_dir_all(guide_dir).unwrap();
+
     std::fs::remove_dir_all(dir).expect("test service directory should be removed");
 }
 

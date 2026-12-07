@@ -142,6 +142,8 @@ pub(super) enum Input {
     Literal(String),
     /// Literal 1-based page, allowed only for paged operations.
     Page(usize),
+    /// Signed Unix timestamp used only by live listing windows.
+    Timestamp(i64),
     /// A value discovered in a successful upstream step.
     Reference(InputReference),
 }
@@ -456,7 +458,31 @@ impl Step {
         if let Some(key) = required {
             ensure!(self.inputs.contains_key(key), "Missing input `{key}`");
         }
+        if matches!(self.operation, Operation::ListLives) {
+            let boundary = |name: &str| -> Result<Option<i64>> {
+                self.inputs
+                    .get(name)
+                    .map(|input| match input {
+                        Input::Page(value) => i64::try_from(*value).map_err(Into::into),
+                        Input::Timestamp(value) => Ok(*value),
+                        _ => anyhow::bail!("Live boundary `{name}` must be an integer"),
+                    })
+                    .transpose()
+            };
+            match (boundary("start")?, boundary("end")?) {
+                (Some(start), Some(end)) => {
+                    arachnea_scrapyfy::temporal::validate_window(start, end)?
+                }
+                (None, None) => {}
+                _ => anyhow::bail!("Live listing requires start and end together"),
+            }
+        }
         for (key, input) in &self.inputs {
+            if matches!(self.operation, Operation::ListLives)
+                && matches!(key.as_str(), "start" | "end")
+            {
+                continue;
+            }
             if key == "page"
                 && matches!(
                     self.operation,
@@ -485,7 +511,9 @@ impl Step {
                             );
                         }
                     }
-                    Input::Page(_) => anyhow::bail!("Input `{key}` must be a string or reference"),
+                    Input::Page(_) | Input::Timestamp(_) => {
+                        anyhow::bail!("Input `{key}` must be a string or reference")
+                    }
                 }
             }
         }
@@ -523,7 +551,7 @@ impl Step {
                         );
                     }
                 }
-                Input::Page(_) => {
+                Input::Page(_) | Input::Timestamp(_) => {
                     anyhow::bail!("Source parameter `{key}` must be a string or reference")
                 }
             }

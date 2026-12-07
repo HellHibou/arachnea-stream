@@ -438,14 +438,14 @@ boucle, ni pagination automatique dans l'exécuteur.
 | `get_entry` | `query_url` requis : chaîne non vide ou référence | Un objet d'entrée/détail | `ClientCache` |
 | `get_players` | `query_url` requis : chaîne non vide ou référence | Un objet de résultat de lecteur | `ClientCache` |
 | `get_season` | `query_url` requis ; `page` entier positif optionnel, `1` par défaut | Un objet de saison (généralement `episodes`) | `ClientCache` |
-| `list_lives` | Aucune entrée | Objets de chaîne individuels, sans enveloppe `entries` | `FullCache` |
+| `list_lives` | Entiers facultatifs conjoints `start`/`end` ; journée UTC courante sans bornes | Objets de chaîne individuels, sans enveloppe `entries` | `FullCache` |
 | `get_live` | `query_url` requis, transmis comme identifiant ou URL de canal à la façade | Un objet contenant `players` | `ClientCache` |
 | `get_banners` | `query_url` requis | Un objet contenant `banners` | `ClientCache` |
 | `get_recommendations` | `query_url` requis ; `page` entier positif optionnel, `1` par défaut | Un objet contenant `entries` | `FullCache` |
 | `resolve_stream` | `query_url` HTTP(S) requis | Un objet de flux normalisé contenant `streams` | `NoCache` |
 | `get_episode` | `query_url` requis | Objets individuels de la requête historique d'épisode, généralement avec `players` | `ClientCache` |
 
-Le tableau décrit le runner actuel. Le contrat cible de fenêtre `start`/`end` et de chaînes avec `programs[]` est figé au §5.10 de la [spécification Stream](arachnea-stream-fr.md#510-directs--list_lives-et-get_live) ; sa migration et les fixtures affectées sont recensées dans l’[inventaire du lot 1](../dev-tracking/live-tv-guide-inventory.md). Le lot 1 ne modifie pas encore le runner.
+Le runner transmet les bornes et exige un tableau `programs` sur chaque chaîne, y compris `[]`. Les métadonnées et fixtures des guides fournisseurs migrent au lot 4 du [plan](../dev-tracking/live-tv-guide-analysis.md).
 
 `page` doit être un entier littéral, pas une chaîne ni une référence dynamique. Ne
 placez pas `page` sur la recherche : la recherche s'exécute toujours sur la page 1

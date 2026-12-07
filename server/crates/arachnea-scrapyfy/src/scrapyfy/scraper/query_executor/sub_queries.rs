@@ -107,7 +107,11 @@ pub(super) async fn execute_entry_sub_queries_for_entries(
                             }
                         });
                         let mut results: Vec<(usize, ScraperDataNode)> = stream::iter(jobs)
-                            .buffer_unordered(DEFAULT_ISOLATED_PAGE_CLICK_CONCURRENCY)
+                            .buffer_unordered(if sub_query.optional() {
+                                crate::QUERY_OPTIONAL_FETCH_CONCURRENCY
+                            } else {
+                                DEFAULT_ISOLATED_PAGE_CLICK_CONCURRENCY
+                            })
                             .collect::<Vec<Result<(usize, ScraperDataNode)>>>()
                             .await
                             .into_iter()
@@ -163,6 +167,15 @@ pub(super) async fn execute_entry_sub_queries_for_entries(
                         target.items.clear();
                         let leaf_name = path.last().copied().unwrap_or_default();
                         if let Some(child) = merged.children.get(leaf_name) {
+                            if merged.children.len() == 1
+                                && target.output_type == Some(ScraperOutputType::ObjectArray)
+                                && child.output_type == Some(ScraperOutputType::ObjectArray)
+                                && child.children.is_empty()
+                            {
+                                target.items = child.items.clone();
+                                target.nullable &= child.nullable;
+                                continue;
+                            }
                             if merged.children.len() == 1
                                 && child.children.is_empty()
                                 && ((!child.items.is_empty()
@@ -323,6 +336,7 @@ pub(super) async fn execute_entry_sub_queries_for_entries(
                 } else {
                     // Non-default request_pointer → fall through to generic executor.
                     let sub_context = QueryContext {
+                        optional_state: context.optional_state,
                         params: context.params,
                         dynamic_template_variables: context.dynamic_template_variables,
                         request_url,
@@ -339,6 +353,7 @@ pub(super) async fn execute_entry_sub_queries_for_entries(
             } else {
                 // No parent values available — try the generic executor path.
                 let sub_context = QueryContext {
+                    optional_state: context.optional_state,
                     params: context.params,
                     dynamic_template_variables: context.dynamic_template_variables,
                     request_url,
@@ -522,6 +537,37 @@ pub(super) fn collect_entry_values_recursive(
 ///
 /// Returns an error if the HTTP request fails or if entry application fails.
 pub(super) async fn fetch_and_extract_for_entry_sub_query(
+    query: &dyn ScraperQuery,
+    url: &str,
+    item: &mut ScraperDataNode,
+    context: &QueryContext<'_>,
+    params: &HashMap<String, String>,
+) -> Result<()> {
+    if query.optional() {
+        if let Some(state) = context.optional_state {
+            let mut staged = item.clone();
+            match tokio::time::timeout_at(
+                state.deadline(),
+                fetch_and_extract_required(query, url, &mut staged, context, params),
+            )
+            .await
+            {
+                Ok(Ok(())) => match state.check_items(std::slice::from_ref(&staged)) {
+                    Ok(()) => {
+                        *item = staged;
+                    }
+                    Err(error) => state.record(query.name(), error),
+                },
+                Ok(Err(error)) => state.record(query.name(), format!("{error:#}")),
+                Err(_) => state.record(query.name(), "enrichment budget exceeded"),
+            }
+            return Ok(());
+        }
+    }
+    fetch_and_extract_required(query, url, item, context, params).await
+}
+
+async fn fetch_and_extract_required(
     sub_query: &dyn ScraperQuery,
     url: &str,
     item: &mut ScraperDataNode,
@@ -763,6 +809,7 @@ pub(super) async fn fetch_and_extract_for_entry_sub_query(
 
     if !sub_query.entries().is_empty() {
         let sub_context = QueryContext {
+            optional_state: context.optional_state,
             params: context.params,
             dynamic_template_variables: context.dynamic_template_variables,
             request_url: url,

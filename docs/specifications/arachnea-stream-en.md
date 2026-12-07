@@ -1100,9 +1100,9 @@ URLs must be HTTP(S). No host-recognition queries are needed for this path.
 
 #### `list_lives`
 
-The following target contract is frozen in stage 1 of the [migration plan](../dev-tracking/live-tv-guide-analysis.md). **Runtime status: migration not shipped**; the backend currently accepts an empty request and sources still expose program metadata at channel level. Stages 3–6 must migrate execution, YAML, fixtures and consumers together; this transitional state is not a second target contract. The [complete inventory](../dev-tracking/live-tv-guide-inventory.md) identifies affected files and fields.
+Stage 3 backend execution is available: paired optional window bounds, UTC-day defaults, non-null `programs` arrays, optional sub-query diagnostics and final-result validators. Provider program metadata and guide integration remain stage 4; frontend migration remains stages 5–6. See the [migration plan](../dev-tracking/live-tv-guide-analysis.md) and [inventory](../dev-tracking/live-tv-guide-inventory.md).
 
-Stage 2 qualification: see the [provider paths, fallbacks and generic implementation decisions](../dev-tracking/live-tv-guide-qualification.md). The current engine propagates sub-query failures to the parent, conditionally validates only the root response, and renders empty object arrays as `null`. The guarantees below therefore require explicit optional enrichment, an enriched-result validator and an empty-array rendering option in stage 3; declaring `type: object[]` alone is insufficient. These options are not yet available YAML fields.
+Declare `type: object[]` and `nullable: false` on each `programs` entry. Optional enrichment uses `optional: true` on sub-queries; date conversion uses the existing `get_date` action with an optional `timezone` and explicit Unix formats. See the [Scrapyfy specification](arachnea-scrapyfy-en.md). No new query execution configuration or date parameter mappings are required.
 
 The REST/Tauri command retains the `ScraperAggregationResult` envelope (data, errors and validations). Its data is a list of `LiveChannel` objects, without a per-channel `entries` wrapper.
 
@@ -1111,7 +1111,7 @@ The REST/Tauri command retains the `ScraperAggregationResult` envelope (data, er
 | `start` | Optional integer | Unix timestamp in seconds, inclusive start |
 | `end` | Optional integer | Unix timestamp in seconds, exclusive end |
 
-Supply both bounds or omit both. Reject non-integer types (including strings, booleans, fractions and `null`), isolated bounds, `end <= start`, and spans exceeding 604800 seconds (seven days). When omitted, resolve the current day separately in each source's editorial timezone before constructing its cache key. The frontend constructs the selected day's midnights in the user's timezone and converts them to UTC instants; a day may last 23 or 25 hours. YAML adapters translate the window into provider parameters without changing the contract's unit.
+Supply both bounds or omit both. Reject non-integer types (including strings, booleans, fractions and `null`), isolated bounds, `end <= start`, and spans exceeding 604800 seconds (seven days). When omitted, resolve the common current UTC day before constructing its cache key. The frontend constructs the selected day's midnights in the user's timezone and converts them to UTC instants; a day may last 23 or 25 hours. YAML adapters translate the window into provider parameters without changing the contract's unit.
 
 | `LiveChannel` field | JSON type | Meaning |
 |---|---|---|
@@ -1331,7 +1331,7 @@ another operation:
 | Query | Runtime inputs |
 |---|---|
 | `service_stream_metadata`, `load_home` | Collection metadata and defaults; no content URL is required |
-| `list_lives` | Target contract §5.10: `{start}` and `{end}` resolved per source, in Unix seconds, without a content URL; forwarding to be implemented in stage 3 |
+| `list_lives` | `{start}` and `{end}` are always resolved in Unix seconds before execution and cache lookup (§5.10); omitted bounds select the current UTC day |
 | `search` | `search_query` (raw text), `search_query_json` (JSON string literal including quotes), `search_terms` (URL-encoded text), `media_types` and `themes` (comma-separated), `page` (at least 1), source-specific continuation parameters. The request-level `services` list selects sources but is not exposed as a YAML parameter |
 | `get_category` | Source descriptors containing `name` or `source`; remaining descriptor keys become per-source parameters, including `query_url` when declared; `page` and continuation parameters. Repeated descriptors for one source are executed independently, each with its own parameters |
 | `get_entry` | `query_url` |

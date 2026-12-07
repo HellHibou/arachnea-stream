@@ -469,6 +469,10 @@ queries:
     entries:
       - name: entries
         type: object[]
+        entries:
+          - name: programs
+            type: object[]
+            nullable: false
         items:
           - key: tv5monde-fbs
             title: "TV5MONDE"

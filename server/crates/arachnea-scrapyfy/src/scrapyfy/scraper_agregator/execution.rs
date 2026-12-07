@@ -192,7 +192,10 @@ impl ScraperAgregator {
                     None => vec![name.to_string()],
                 };
                 keys.into_iter()
-                    .map(|key| SourceExecution { collection: query_collection, key })
+                    .map(|key| SourceExecution {
+                        collection: query_collection,
+                        key,
+                    })
                     .collect::<Vec<_>>()
             })
             .collect();
@@ -224,13 +227,16 @@ impl ScraperAgregator {
             let mut execution_params = params.clone();
 
             if let Some(source_params) = source_params {
-                if let Some(params_for_source) = source_params.get(&execution.key)
+                if let Some(params_for_source) = source_params
+                    .get(&execution.key)
                     .or_else(|| source_params.get(query_collection.name()))
                 {
                     execution_params.extend(params_for_source.clone());
                 }
             }
 
+            let enrichment_messages = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+            let query_messages = Arc::clone(&enrichment_messages);
             let client_fragment = client_fragments
                 .and_then(|fragments| fragments.get(&execution.key).map(String::as_str))
                 .filter(|fragment| {
@@ -257,26 +263,28 @@ impl ScraperAgregator {
                 match server_cache_interaction {
                     ServerCacheInteraction::None => {
                         query_collection
-                            .execute_query_with_validation(
+                            .execute_query_collecting_diagnostics(
                                 query_name,
                                 &execution_params,
                                 query_media_type_filter,
                                 fields_filters,
                                 client_fragment,
                                 query_collection.yaml_hash(),
+                                &query_messages,
                             )
                             .await
                     }
                     ServerCacheInteraction::Validate => {
                         let Some(key) = cache_key else {
                             return query_collection
-                                .execute_query_with_validation(
+                                .execute_query_collecting_diagnostics(
                                     query_name,
                                     &execution_params,
                                     query_media_type_filter,
                                     fields_filters,
                                     client_fragment,
                                     query_collection.yaml_hash(),
+                                    &query_messages,
                                 )
                                 .await;
                         };
@@ -296,13 +304,14 @@ impl ScraperAgregator {
                             .map(|entry| entry.etag_fragment.as_str())
                             .or(client_fragment);
                         match query_collection
-                            .execute_query_with_validation(
+                            .execute_query_collecting_diagnostics(
                                 query_name,
                                 &execution_params,
                                 query_media_type_filter,
                                 fields_filters,
                                 effective_fragment,
                                 query_collection.yaml_hash(),
+                                &query_messages,
                             )
                             .await
                         {
@@ -327,7 +336,12 @@ impl ScraperAgregator {
                                     Ok((rows, Some(outcome)))
                                 }
                                 // Static query without validation outcome.
-                                None => Ok((rows, None)),
+                                None => {
+                                    if cached.is_some() {
+                                        server_cache.invalidate(&key).await;
+                                    }
+                                    Ok((rows, None))
+                                }
                             },
                             Err(error) => {
                                 if cached.is_some() {
@@ -339,13 +353,14 @@ impl ScraperAgregator {
                     }
                     ServerCacheInteraction::ForceRefresh => {
                         let result = query_collection
-                            .execute_query_with_validation(
+                            .execute_query_collecting_diagnostics(
                                 query_name,
                                 &execution_params,
                                 query_media_type_filter,
                                 fields_filters,
                                 None,
                                 query_collection.yaml_hash(),
+                                &query_messages,
                             )
                             .await;
                         match (&cache_key, &result) {
@@ -356,7 +371,7 @@ impl ScraperAgregator {
                                     .store_entry(key, rows, &outcome.etag_fragment)
                                     .await;
                             }
-                            (_, Err(_)) => {
+                            (_, Err(_)) | (_, Ok((_, None))) => {
                                 if let Some(key) = &cache_key {
                                     server_cache.invalidate(key).await;
                                 }
@@ -372,11 +387,16 @@ impl ScraperAgregator {
                 {
                     let diagnostics = arachnea_proxy::core::ProxyFallbackDiagnostics::default();
                     let result = diagnostics.scope(execute).await;
-                    (result, diagnostics.messages())
+                    let mut messages = diagnostics.messages();
+                    messages.extend(enrichment_messages.lock().unwrap().drain(..));
+                    (result, messages)
                 }
                 #[cfg(not(feature = "arachnea-proxy"))]
                 {
-                    (execute.await, Vec::<String>::new())
+                    let result = execute.await;
+                    let messages: Vec<String> =
+                        enrichment_messages.lock().unwrap().drain(..).collect();
+                    (result, messages)
                 }
             }
         }))
@@ -396,7 +416,7 @@ impl ScraperAgregator {
                     operation,
                     source = query.name(),
                     error = %message,
-                    "source query used direct proxy fallback",
+                    "source query completed with recoverable diagnostics",
                 );
                 errors.push(ScraperExecutionError {
                     code,
@@ -605,6 +625,7 @@ impl ScraperAgregator {
                 .values()
                 .all(|validation| validation.status == ScraperSourceStatus::Stale);
         if result.errors.is_empty()
+            && result.data.is_empty()
             && all_stale
             && global_etag.is_some()
             && global_etag == client_etag
@@ -703,13 +724,22 @@ impl ScraperAgregator {
                         },
                     )
                     .await;
+                for source in &remote_needed {
+                    result.validations.remove(source);
+                }
+                result.validations.extend(catch_up.validations);
                 result.data.extend(catch_up.data);
                 result.errors.extend(catch_up.errors);
             }
         }
 
         if client_flow && result.errors.is_empty() {
-            result.global_etag = global_etag;
+            let fragments = result
+                .validations
+                .iter()
+                .map(|(name, validation)| (name.clone(), validation.etag.clone()))
+                .collect();
+            result.global_etag = build_global_etag(&fragments);
         }
         result
     }

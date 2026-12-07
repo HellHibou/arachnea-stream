@@ -22,7 +22,7 @@ impl ScraperDataNode {
     ///
     /// * `path` - Diagnostic JSON path identifying this node in conversion errors.
     fn to_json_value_at(&self, path: &str) -> std::result::Result<Value, String> {
-        match self.output_type {
+        let value = match self.output_type {
             Some(ScraperOutputType::String) => self.render_single_string(path),
             Some(ScraperOutputType::Number) => self.render_single_number(path),
             Some(ScraperOutputType::Boolean) => self.render_single_boolean(path),
@@ -32,7 +32,22 @@ impl ScraperDataNode {
             Some(ScraperOutputType::BooleanArray) => self.render_boolean_array(path),
             Some(ScraperOutputType::ObjectArray) => self.render_object_array(path),
             None => self.render_untyped_container(path),
+        }?;
+        if !self.nullable && value.is_null() {
+            return match self.output_type {
+                Some(
+                    ScraperOutputType::ObjectArray
+                    | ScraperOutputType::StringArray
+                    | ScraperOutputType::NumberArray
+                    | ScraperOutputType::BooleanArray,
+                ) => Ok(Value::Array(Vec::new())),
+                Some(ScraperOutputType::Object) => Ok(Value::Object(Map::new())),
+                _ => Err(format!(
+                    "Non-nullable scraper field at `{path}` has no value"
+                )),
+            };
         }
+        Ok(value)
     }
 
     /// Renders an untyped object/container or null; untyped scalar values return an error.

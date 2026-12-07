@@ -977,3 +977,5 @@ data directory with the saved one. Keep the application version with the backup.
 After restoring, verify account listing, sign-in, profile selection and saved
 preferences. A relocated desktop installation may require sign-in again because
 the native vault is scoped separately from the database.
+
+Live guide backend execution accepts optional paired integer `start`/`end` Unix seconds, with a maximum span of seven days. Omitted bounds select the current UTC day before cache lookup. Existing live sources declare non-null `programs` arrays; provider guide integration and program metadata migration remain stage 4. Optional enrichment failures retain playable channels with diagnostics. Playback continues to use `{source, channel}`. See the [live guide specification](../../../docs/specifications/arachnea-stream-en.md#510-live-channels--list_lives-and-get_live).

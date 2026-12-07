@@ -270,6 +270,8 @@ impl StreamScraper {
     /// # Arguments
     ///
     /// * `context` - Context of the incoming controller request.
+    /// * `start` - Optional inclusive Unix-second boundary, paired with `end`.
+    /// * `end` - Optional exclusive Unix-second boundary, at most seven days after `start`.
     ///
     /// # Returns
     ///
@@ -277,11 +279,26 @@ impl StreamScraper {
     pub async fn list_lives(
         &self,
         context: RequestControlerContext,
+        start: Option<i64>,
+        end: Option<i64>,
     ) -> Result<(
         ScraperAggregationResult<Vec<HashMap<String, ScraperDataNode>>>,
         Option<String>,
     )> {
         let mut params: HashMap<String, String> = HashMap::new();
+        let (start, end) = match (start, end) {
+            (Some(start), Some(end)) => {
+                arachnea_scrapyfy::temporal::validate_window(start, end)?;
+                (start, end)
+            }
+            (None, None) => {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+                arachnea_scrapyfy::temporal::utc_day_window(i64::try_from(now.as_secs())?)?
+            }
+            _ => bail!("list_lives requires start and end together"),
+        };
+        params.insert("start".into(), start.to_string());
+        params.insert("end".into(), end.to_string());
         self.enrich_runtime_params(&mut params);
         let mut result = self
             .scraper_agregator

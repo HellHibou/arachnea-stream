@@ -56,6 +56,11 @@ pub use post_processes::{ScraperPostProcess, ScraperPostProcessContext};
 
 /// Response-body transformations applied before parsing and content validation.
 pub mod pre_processes;
+
+/// Diagnostics and deadlines shared by explicitly optional sub-queries.
+pub mod optional_queries;
+/// Strict timestamp and duration conversions independent of provider identity.
+pub mod temporal;
 pub use pre_processes::{apply_pre_processes, PreProcessAction};
 
 /// HTML query definitions, executors, and field extractors.

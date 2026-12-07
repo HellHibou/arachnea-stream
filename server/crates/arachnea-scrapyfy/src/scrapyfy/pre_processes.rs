@@ -8,6 +8,18 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PreProcessAction {
+    /// Decodes one JSON literal following a marker without executing surrounding script.
+    ExtractJson {
+        /// Literal marker before the first JSON value; empty selects the response start.
+        #[serde(default)]
+        start: String,
+        /// Optional JSON Pointer selecting a value from the decoded literal.
+        #[serde(default)]
+        pointer: String,
+        /// Whether the selected value is itself a serialized JSON string.
+        #[serde(default)]
+        decode_string: bool,
+    },
     /// Removes every literal block delimited by `start` and `end`, including both delimiters.
     RemoveTextBlocks {
         /// Literal marker that starts a removed block after `{base_url}` resolution.
@@ -29,6 +41,12 @@ impl PreProcessAction {
     /// Returns an error when a delimiter is empty.
     pub fn validate(&self, query_name: &str) -> Result<()> {
         match self {
+            Self::ExtractJson { pointer, .. } => {
+                anyhow::ensure!(
+                    pointer.is_empty() || pointer.starts_with('/'),
+                    "extract_json requires an empty pointer or JSON Pointer"
+                );
+            }
             Self::RemoveTextBlocks { start, end } => {
                 if start.is_empty() || end.is_empty() {
                     anyhow::bail!(
@@ -60,6 +78,42 @@ impl PreProcessAction {
         params: &HashMap<String, String>,
     ) -> Result<String> {
         match self {
+            Self::ExtractJson {
+                start,
+                pointer,
+                decode_string,
+            } => {
+                use anyhow::Context;
+                anyhow::ensure!(
+                    body.len() <= crate::QUERY_JSON_EXTRACTION_MAX_BYTES,
+                    "extract_json response exceeds byte budget for `{query_name}`"
+                );
+                let offset = if start.is_empty() {
+                    0
+                } else {
+                    body.find(start).with_context(|| {
+                        format!("extract_json marker missing for `{query_name}`")
+                    })? + start.len()
+                };
+                let value = serde_json::Deserializer::from_str(body[offset..].trim_start())
+                    .into_iter::<serde_json::Value>()
+                    .next()
+                    .context("extract_json missing literal")?
+                    .with_context(|| format!("invalid extract_json literal for `{query_name}`"))?;
+                let selected = value
+                    .pointer(pointer)
+                    .context("extract_json pointer not found")?;
+                let selected = if *decode_string {
+                    serde_json::from_str(
+                        selected
+                            .as_str()
+                            .context("extract_json decode_string requires a JSON string")?,
+                    )?
+                } else {
+                    selected.clone()
+                };
+                Ok(serde_json::to_string(&selected)?)
+            }
             Self::RemoveTextBlocks { start, end } => {
                 let start = resolve_base_url(start, base_url, params);
                 let end = resolve_base_url(end, base_url, params);

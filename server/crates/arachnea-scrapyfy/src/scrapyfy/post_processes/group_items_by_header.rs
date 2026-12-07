@@ -120,6 +120,7 @@ pub(super) fn apply(root: &mut ScraperDataNode, options: HeaderGroupingOptions<'
             root,
             &split_path(target),
             ScraperDataNode {
+                nullable: true,
                 output_type: Some(ScraperOutputType::ObjectArray),
                 values: Vec::new(),
                 children: Default::default(),
@@ -156,6 +157,7 @@ fn flush_section(
                 &mut section,
                 &split_path(entries_field),
                 ScraperDataNode {
+                    nullable: true,
                     output_type: Some(ScraperOutputType::ObjectArray),
                     values: Vec::new(),
                     children: Default::default(),

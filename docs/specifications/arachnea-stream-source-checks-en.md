@@ -397,14 +397,14 @@ there are no runner retries, loops or automatic pagination.
 | `get_entry` | Required `query_url`: nonblank string or reference | One entry/detail object | `ClientCache` |
 | `get_players` | Required `query_url`: nonblank string or reference | One player-result object | `ClientCache` |
 | `get_season` | Required `query_url`; optional positive integer `page`, default `1` | One season object (usually `episodes`) | `ClientCache` |
-| `list_lives` | No inputs | Individual channel objects, without an `entries` wrapper | `FullCache` |
+| `list_lives` | Optional paired integer `start`/`end`; omitted bounds select the current UTC day | Individual channel objects, without an `entries` wrapper | `FullCache` |
 | `get_live` | Required `query_url`, passed as the facade's channel identifier or URL | One object containing `players` | `ClientCache` |
 | `get_banners` | Required `query_url` | One object containing `banners` | `ClientCache` |
 | `get_recommendations` | Required `query_url`; optional positive integer `page`, default `1` | One object containing `entries` | `FullCache` |
 | `resolve_stream` | Required HTTP(S) `query_url` | One normalized stream object containing `streams` | `NoCache` |
 | `get_episode` | Required `query_url` | Individual legacy episode query objects, usually containing `players` | `ClientCache` |
 
-This table describes the current runner. The target `start`/`end` window and channel `programs[]` contract is frozen in §5.10 of the [Stream specification](arachnea-stream-en.md#510-live-channels--list_lives-and-get_live); its migration and affected fixtures are listed in the [stage 1 inventory](../dev-tracking/live-tv-guide-inventory.md). Stage 1 does not change the runner yet.
+The runner forwards window bounds and requires each returned channel to contain a `programs` array, including `[]`. Provider metadata and guide fixtures migrate in stage 4 of the [plan](../dev-tracking/live-tv-guide-analysis.md).
 
 `page` must be a literal integer, not a string or a dynamic reference. Do not put
 `page` on search: search always runs page 1 with empty media-type/theme filters.

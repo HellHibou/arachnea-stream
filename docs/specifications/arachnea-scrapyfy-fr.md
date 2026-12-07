@@ -507,7 +507,7 @@ appliqué avant le hash de contenu de fallback utilisé pour la validation
 conditionnelle. Les validateurs distants `ETag` et `Last-Modified` restent
 prioritaires lorsqu'ils sont disponibles. Sinon, le corps transformé produit
 le fragment `C:` ; une correspondance arrête le parsing et toutes les
-sous-requêtes dépendantes. Chaque requête racine et sous-requête possède sa
+sous-requêtes dépendantes pour les queries ordinaires. Les queries avec enrichissement facultatif ou traitements de jointure/intervalles valident au contraire le résultat final, comme décrit ci-dessous. Chaque requête racine et sous-requête possède sa
 propre liste, sans héritage vers les enfants. Il ne s'applique pas à
 `input_html`. Les valeurs `start` et `end` peuvent utiliser `{base_url}`, résolu
 depuis le paramètre à l'exécution lorsqu'il est présent, ou depuis l'URL de base
@@ -1116,6 +1116,16 @@ entries:
 
 ---
 
+### Nullabilité des entrées
+
+Chaque entrée YAML peut déclarer `nullable: false` à côté de `name` et `type`. Par défaut, `nullable` vaut `true` et une extraction vide peut produire `null`. Une entrée non nullable de type tableau produit `[]` si aucun élément n'est extrait ; un objet vide produit `{}`. Un scalaire obligatoire sans valeur signale une erreur plutôt que d'inventer une valeur. Cette propriété appartient à l'entrée, pas à une configuration parallèle de query.
+
+```yaml
+- name: programs
+  type: object[]
+  nullable: false
+```
+
 ## 11. Actions (`actions`)
 
 Les actions sont un pipeline de transformations appliquées aux valeurs extraites. Elles sont taggées par `type` en snake_case.
@@ -1486,11 +1496,12 @@ Extrait un champ du corps JSON de la réponse par pointeur JSON.
 ```
 
 ### `get_date`
-Normalise les dates au format `YYYY-MM-DD`.
+Normalise les dates et peut convertir les instants en secondes Unix UTC.
 
 | Champ | Type | Description |
 |-------|------|-------------|
 | `format` | string ou array | Format(s) d'entrée essayés dans l'ordre |
+| `timezone` | string (opt.) | `GMT`, `UTC` ou identifiant IANA ; conversion des dates avec offset, interprétation des dates locales sans offset |
 | `months` | mapping (opt.) | Table de correspondance des mois (nécessaire pour `dd_month_yyyy`) |
 
 Formats supportés (`GetDateSource`) :
@@ -1503,6 +1514,23 @@ Formats supportés (`GetDateSource`) :
 | `dd_month_yyyy` | `mar. 25 mars 2026` (nécessite `months`) |
 | `days_from_today` | `"3"` → aujourd'hui + 3 jours |
 | `yyyy_mm_dd_hh_mm_ss` | `2026-03-25T20:15:00+01:00` ou `2026-03-25 20:15:00` |
+| `unix_timestamp` | RFC 3339 → secondes Unix UTC ; date locale `YYYY-MM-DD HH:MM:SS` ou `YYYY-MM-DDTHH:MM:SS` avec `timezone` explicite |
+| `unix_seconds` | Entier en secondes Unix, sans détection d'unité |
+| `unix_milliseconds` | Entier en millisecondes Unix → secondes entières (arrondi vers le bas) |
+
+Sans `timezone`, les formats textuels existants conservent leur comportement. Avec `timezone: GMT`, `yyyy_mm_dd_hh_mm_ss` convertit par exemple `2026-03-25T20:15:00+01:00` en `2026-03-25 19:15:00`. `days_from_today` utilise alors la journée dans la zone demandée plutôt que celle du serveur. Un timestamp Unix désigne toujours un instant UTC ; le frontend décide de son affichage en heure locale. Une date locale ambiguë ou inexistante au changement d'heure n'est pas convertie arbitrairement. Les formats Unix écartent les valeurs non convertibles ; les formats textuels conservent leur repli historique sur le texte original. Les identifiants de timezone invalides sont refusés à la validation.
+
+```yaml
+- name: start
+  type: number
+  actions:
+    - type: get_date
+      format: unix_timestamp
+      timezone: GMT
+```
+
+Pour une date fournisseur sans offset exprimée dans une autre zone, indiquer cette zone dans la même action (par exemple `Europe/Paris`) ; la sortie `unix_timestamp` reste en secondes UTC. Aucune configuration de timezone ou de paramètres n'est ajoutée à la query pour effectuer cette conversion.
+
 
 ```yaml
 - type: get_date
@@ -1530,6 +1558,7 @@ Formats supportés (`GetDateSource`) :
 ```
 
 ### `normalize_duration`
+Accepte également les durées ISO 8601 fixes `PnDTnHnMnS` (par exemple `PT2H42M39S`), sans estimer les mois ou années calendaires.
 Parse les durées lisibles (ex: `39 min`, `1 h 05 min`, `1 h 05`) en secondes. Un nombre seul suivant immédiatement une heure est interprété comme des minutes.
 Accepte aussi les valeurs isolées `mm:ss` et `hh:mm:ss`. La première
 composante peut avoir un nombre quelconque de chiffres. Les secondes et les
@@ -2525,3 +2554,83 @@ l’identité effective de la source, qui inclut les paramètres éditables. Les
 fragments de cache Scrapyfy existants conservent l’identité effective ; les
 consommateurs qui ont besoin du seul hash du fichier peuvent le demander
 séparément. Aucun champ n’est ajouté au schéma YAML.
+
+## Enrichissement facultatif et traitement des créneaux
+
+Les sous-queries de `sub_queries`, y compris celles des entrées, acceptent `optional: true` (`false` par défaut). Une query principale nommée ne peut pas être facultative. Seules les erreurs d'un sous-arbre explicitement facultatif sont récupérées ; les erreurs de requête principale, de sous-query obligatoire et de post-traitement racine restent des échecs. Les options HTTP effectives, dont `error_on_statuses`, sont héritées jusque dans les entrées imbriquées et leurs sous-queries ; les valeurs explicites des enfants restent prioritaires.
+
+```yaml
+- name: programs
+  type: object[]
+  nullable: false
+  pointer: /guideUrl
+  sub_queries:
+    - scraper_type: json
+      optional: true
+      row_pointer: /
+      entries:
+        - name: programs
+          type: object[]
+          pointer: /programs/*
+          entries:
+            - {name: key, type: string, pointer: /id}
+            - {name: title, type: string, pointer: /title}
+            - name: start
+              type: number
+              pointer: /start
+              actions:
+                - {type: get_date, format: unix_timestamp, timezone: GMT}
+```
+
+La récupération facultative prépare son résultat avant fusion dans le parent. Un échec conserve les objets de base et leurs tableaux vides déclarés. Les diagnostics corrélés à la source, à l'opération et à la sous-query sont retournés dans `errors` de l'enveloppe agrégée ; les appels directs à une collection conservent les lignes réussies et journalisent ces diagnostics. Le budget total des récupérations facultatives est de huit secondes par exécution de source, à partir de la première récupération facultative, avec au plus deux requêtes HTTP facultatives simultanées et un budget de 10000 emplacements par sous-arbre (éléments de tableaux explicites, lignes et valeurs scalaires répétées). Aucun parcours automatique des pages n'est ajouté : les fournisseurs doivent borner pagination, lots et segments de dates dans les YAML. Un timeout ne transforme pas une collecte principale en échec en liste vide réussie.
+
+Les déclarations `nullable` sont réappliquées après les post-traitements : les éléments générés, notamment par `append_static_items`, reçoivent les mêmes champs vides obligatoires que les éléments extraits. Les entrées statiques d'objets peuvent aussi déclarer des enfants `entries` pour appliquer des champs par défaut à chaque objet statique. Un tableau vide ne reçoit jamais d'élément fictif.
+
+Les queries contenant une dépendance facultative, `join_items` ou `normalize_intervals` récupèrent leurs dépendances avant de comparer un validateur déterministe du résultat final. Un ETag HTTP racine inchangé ne suffit donc pas à sauter le guide. Le résultat sérialisé, le hash YAML de la source et l'identité de cache existante par exécution régissent la réutilisation conditionnelle ; les paramètres de fenêtre font partie de cette identité. Une exécution contenant des erreurs récupérées n'émet pas de validateur et invalide un ancien résultat réussi en cache, pour éviter de remplacer le repli vide par un ancien guide. Les autres queries conservent leur validation racine. Les lignes sans validateur empêchent le raccourci 304 agrégé ; aucun TTL fonctionnel de guide n'est ajouté.
+
+### Prétraitement `extract_json`
+
+La liste `pre_process` existante accepte aussi l'extraction d'un littéral JSON :
+
+```yaml
+pre_process:
+  - type: extract_json
+    start: 'window.__data ='
+    pointer: /cache
+    decode_string: false
+```
+
+`start` est un marqueur littéral avant la première valeur JSON ; absent ou vide, il désigne le début de la réponse. Un parseur JSON décode la première valeur, y compris les guillemets échappés et les accolades imbriquées, sans exécuter le JavaScript environnant. `pointer` est un JSON Pointer facultatif (vide par défaut, pour sélectionner la racine décodée). `decode_string: true` demande explicitement de parser une chaîne JSON sélectionnée comme un second document JSON. Marqueur/pointeur absent, JSON invalide, valeur non textuelle avec `decode_string` et réponse dépassant 8 Mio produisent une erreur contextualisée. Ces options restent propres à l'action de prétraitement ; elles n'ajoutent pas de décodeur React Server Components et ne changent pas `extract_next_data`.
+
+### `join_items`
+
+Effectue une jointure gauche entre deux tableaux d'objets extraits. Tous les champs ci-dessous sont obligatoires :
+
+```yaml
+post_process:
+  - type: join_items
+    source: entries
+    key: link
+    enrichment: guide
+    foreign_key: channel
+    target: programs
+```
+
+`source` et `enrichment` sont des chemins séparés par `>`. `key` et `foreign_key` sont des noms littéraux de champs directs sur leurs éléments respectifs ; `target` est le champ tableau direct de chaque élément de base. Les objets d'enrichissement correspondants sont ajoutés sans créer de chaîne ni supprimer les éléments de base sans correspondance. Déclarer `target` avec `nullable: false` dans les entrées de base pour garantir sa représentation en tableau vide. Garder la jointure dans une seule exécution de fournisseur ; ne jamais joindre des fournisseurs différents sur le seul identifiant de chaîne.
+
+### `normalize_intervals`
+
+Valide, déduplique, trie et borne un tableau de créneaux imbriqué. Tous les champs ci-dessous sont obligatoires :
+
+```yaml
+post_process:
+  - type: normalize_intervals
+    source: entries
+    nested_source: programs
+    title: title
+    key: key
+    start: start
+    end: end
+```
+
+`source` est un chemin séparé par `>` vers les éléments de base. Les autres paramètres désignent des champs directs. Les paramètres d'exécution `start` et `end` doivent être des secondes Unix entières ordonnées, avec une amplitude maximale de 604800 secondes. Chaque créneau exige un titre non vide et un début entier valide ; une fin fournie doit être valide et strictement postérieure. Une fin extraite vide est supprimée comme inconnue, jamais remplacée par zéro ou par le début du créneau suivant. Les fins connues servent au calcul d'intersection avec la fenêtre semi-ouverte ; sans fin connue, seuls les débuts dans la fenêtre sont conservés. Les clés dupliquées sont écartées dans chaque élément de base, avec repli sur le début en l'absence de clé, et les débuts/fins retenus sont sérialisés comme nombres JSON. Les créneaux invalides ou hors fenêtre sont supprimés sans supprimer leur élément de base. Les actions de date doivent précéder ce traitement ; il ne devine jamais l'unité milliseconde ni le fuseau fournisseur.

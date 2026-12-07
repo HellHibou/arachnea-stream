@@ -866,6 +866,9 @@ queries:
         pointer: /zones/*[code/name=program_content]/data/*
         select: all
         entries:
+          - name: programs
+            type: object[]
+            nullable: false
           - *source_entry
           - name: title
             type: string

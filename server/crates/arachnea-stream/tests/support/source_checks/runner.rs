@@ -198,6 +198,7 @@ impl Overrides {
         match input {
             Input::Literal(value) => Ok(Value::String(value.clone())),
             Input::Page(value) => Ok(Value::from(*value as u64)),
+            Input::Timestamp(value) => Ok(Value::from(*value)),
             Input::Reference(reference) => Ok(Value::String(
                 self.resolve_reference(step, contract, passed, key, reference)?,
             )),

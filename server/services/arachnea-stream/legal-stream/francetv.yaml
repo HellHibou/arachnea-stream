@@ -1239,6 +1239,9 @@ queries:
         pointer: /items/*
         select: all
         entries:
+          - name: programs
+            type: object[]
+            nullable: false
           - name: title
             type: string
             select: first

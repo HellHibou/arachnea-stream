@@ -494,7 +494,7 @@ redirects and before HTML, JSON, or text parsing. It also runs before the
 content-hash fallback used for conditional validation. Remote `ETag` and
 `Last-Modified` validators retain priority when present. Without them, the
 transformed body produces the `C:` fragment; a matching fragment stops parsing
-and all dependent sub-queries. Each root query and sub-query owns its own list;
+and all dependent sub-queries for ordinary queries. Queries with optional enrichment or interval/join post-processors instead validate the final rendered result, as described below. Each root query and sub-query owns its own list;
 it is not inherited by children. It does not apply to `input_html`. The `start`
 and `end` values may use `{base_url}`, resolved from the runtime parameter when
 present and otherwise from the query base URL.
@@ -1088,6 +1088,16 @@ entries:
 
 ---
 
+### Entry nullability
+
+Every YAML entry can declare `nullable: false` beside `name` and `type`. The default is `true`, allowing an empty extraction to produce `null`. A non-nullable array produces `[]` when no items are extracted; an empty object produces `{}`. A required scalar without a value reports an error instead of inventing a value. This property belongs to the entry, not to parallel query configuration.
+
+```yaml
+- name: programs
+  type: object[]
+  nullable: false
+```
+
 ## 11. Actions (`actions`)
 
 Actions are a transformation pipeline applied to extracted values. They are tagged by `type` in snake_case.
@@ -1452,11 +1462,12 @@ Extracts a field from the JSON response body by JSON pointer.
 ```
 
 ### `get_date`
-Normalises dates to `YYYY-MM-DD` format.
+Normalises dates and can convert instants to UTC Unix seconds.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `format` | string or array | Input format(s) tried in order |
+| `timezone` | string (opt.) | `GMT`, `UTC` or an IANA identifier; converts offset-bearing date-times and interprets offset-free local timestamps |
 | `months` | mapping (opt.) | Month name mapping table (needed for `dd_month_yyyy`) |
 
 Supported formats (`GetDateSource`):
@@ -1469,6 +1480,23 @@ Supported formats (`GetDateSource`):
 | `dd_month_yyyy` | `Mar 25, 2026` (needs `months`) |
 | `days_from_today` | `"3"` → today + 3 days |
 | `yyyy_mm_dd_hh_mm_ss` | `2026-03-25T20:15:00+01:00` or `2026-03-25 20:15:00` |
+| `unix_timestamp` | RFC 3339 → UTC Unix seconds; local `YYYY-MM-DD HH:MM:SS` or `YYYY-MM-DDTHH:MM:SS` requires an explicit `timezone` |
+| `unix_seconds` | Integral Unix seconds with no unit inference |
+| `unix_milliseconds` | Integral Unix milliseconds → whole seconds (floor division) |
+
+Without `timezone`, existing textual formats retain their behavior. With `timezone: GMT`, `yyyy_mm_dd_hh_mm_ss` converts `2026-03-25T20:15:00+01:00` to `2026-03-25 19:15:00`. `days_from_today` then uses the requested zone's day rather than the server's day. A Unix timestamp always identifies a UTC instant; the frontend decides how to display it in local time. Ambiguous or nonexistent local times are not resolved arbitrarily. Unix formats discard values that cannot be converted; textual formats retain their historical fallback to the original text. Invalid timezone identifiers are rejected during validation.
+
+```yaml
+- name: start
+  type: number
+  actions:
+    - type: get_date
+      format: unix_timestamp
+      timezone: GMT
+```
+
+For provider dates without an offset expressed in another zone, supply that zone in the same action (for example `Europe/Paris`); `unix_timestamp` still produces UTC seconds. No query-level timezone or parameter configuration is introduced for this conversion.
+
 
 ```yaml
 - type: get_date
@@ -1496,6 +1524,7 @@ Supported formats (`GetDateSource`):
 ```
 
 ### `normalize_duration`
+Also accepts fixed ISO 8601 durations `PnDTnHnMnS` (for example `PT2H42M39S`), without estimating calendar months or years.
 Parses human-readable durations (e.g. `39 min`, `1 h 05 min`, `1 h 05`) into seconds. A bare number directly following an hours token is read as minutes.
 Also accepts standalone `mm:ss` and `hh:mm:ss` values. The leading component
 can have any number of digits. The seconds and the minutes in `hh:mm:ss`
@@ -2471,3 +2500,83 @@ the effective source identity that includes editable parameter overrides.
 Existing Scrapyfy cache fragments continue to use the effective identity;
 consumers that explicitly need the file-only hash can request it separately.
 This adds no YAML schema field.
+
+## Optional enrichment and interval processing
+
+Sub-queries in `sub_queries`, including entry sub-queries, accept `optional: true` (default `false`). A primary named query cannot be optional. Only errors from an explicitly optional subtree are recovered; primary fetch, required sub-query and root post-processing errors remain failures. Effective HTTP settings, including `error_on_statuses`, inherit through nested entries and their sub-queries; explicit child overrides retain priority.
+
+```yaml
+- name: programs
+  type: object[]
+  nullable: false
+  pointer: /guideUrl
+  sub_queries:
+    - scraper_type: json
+      optional: true
+      row_pointer: /
+      entries:
+        - name: programs
+          type: object[]
+          pointer: /programs/*
+          entries:
+            - {name: key, type: string, pointer: /id}
+            - {name: title, type: string, pointer: /title}
+            - name: start
+              type: number
+              pointer: /start
+              actions:
+                - {type: get_date, format: unix_timestamp, timezone: GMT}
+```
+
+Optional fetching stages its output before merging it into the parent. Failure preserves the base objects and their declared empty arrays. Correlated source/operation/sub-query diagnostics are returned through the aggregation envelope's `errors`; direct collection calls retain the successful rows and log recoverable diagnostics. The total optional-fetch budget is eight seconds per source execution, starting at its first optional fetch, with at most two concurrent optional HTTP fetches and a 10,000-slot subtree budget (explicit array items, rows and repeated scalar slots). There is no automatic page traversal: providers must bound their pagination, batches and date segments in YAML. A timeout does not turn a failed primary collection into a successful empty list.
+
+`nullable` declarations are reapplied after post-processing so generated items, including `append_static_items` results, receive the same required empty fields as fetched items. Static object entries can also declare child `entries` to apply field defaults to each static object. Empty arrays never gain a fabricated item.
+
+Queries containing optional dependencies, `join_items` or `normalize_intervals` fetch their dependencies before comparing a deterministic validator of the final result. An unchanged root HTTP ETag alone cannot skip guide retrieval. The rendered result, source YAML hash and existing per-execution cache identity govern conditional reuse; window parameters remain part of that identity. An execution with recoverable errors emits no validator and invalidates a previously cached successful result, preventing an old guide from replacing the empty fallback. Other queries retain their root-validation path. Unvalidated rows prevent the aggregate 304 shortcut; no functional guide TTL is added.
+
+### `extract_json` pre-processing
+
+This existing `pre_process` list also accepts a JSON-literal extraction step:
+
+```yaml
+pre_process:
+  - type: extract_json
+    start: 'window.__data ='
+    pointer: /cache
+    decode_string: false
+```
+
+`start` is a literal marker before the first JSON value; omitted or empty means the beginning of the response. A JSON parser decodes the first value, including escaped quotes and nested braces, without executing surrounding JavaScript. `pointer` is an optional JSON Pointer (default empty, selecting the decoded root). `decode_string: true` explicitly parses a selected JSON string as another JSON document. Missing markers/pointers, malformed JSON, non-string input for `decode_string`, and responses exceeding 8 MiB fail with context. These settings are local to the preprocessing action; they do not enable React Server Components decoding or change `extract_next_data`.
+
+### `join_items`
+
+Performs a left join between two extracted object arrays. All fields below are required:
+
+```yaml
+post_process:
+  - type: join_items
+    source: entries
+    key: link
+    enrichment: guide
+    foreign_key: channel
+    target: programs
+```
+
+`source` and `enrichment` are `>`-delimited paths. `key` and `foreign_key` are literal direct field names on the respective items; `target` is the direct array field on each base item. Matching enrichment objects are appended without creating channels or removing unmatched base items. Declare `target` with `nullable: false` in the base entries to guarantee its empty-array representation. Keep this join inside one provider execution; never join different providers by a channel identifier alone.
+
+### `normalize_intervals`
+
+Validates, deduplicates, sorts and restricts a nested interval array. All fields below are required:
+
+```yaml
+post_process:
+  - type: normalize_intervals
+    source: entries
+    nested_source: programs
+    title: title
+    key: key
+    start: start
+    end: end
+```
+
+`source` is a `>`-delimited path of base items. The other settings are direct field names. Runtime `start` and `end` parameters must be integral Unix seconds, ordered, with a span of at most 604800 seconds. Each interval requires a nonblank title and valid integral start; a supplied end must be valid and strictly later. An empty extracted end is removed as unknown, never replaced with zero or the next interval's start. Known ends use intersection with the half-open window; intervals without a known end are retained only when their starts lie inside the window. Duplicate keys are removed within each base item, falling back to start time when no key exists, and retained starts/ends render as JSON numbers. Invalid and out-of-window intervals are removed without removing their base item. Use date actions before this processor; it never infers milliseconds or source timezones.

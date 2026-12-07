@@ -186,6 +186,7 @@ pub(super) fn apply(
                 &mut target_item,
                 &nested_field_path,
                 ScraperDataNode {
+                    nullable: true,
                     output_type: Some(ScraperOutputType::ObjectArray),
                     values: Vec::new(),
                     children: HashMap::new(),
@@ -208,6 +209,7 @@ pub(super) fn apply(
         root,
         &target_path,
         ScraperDataNode {
+            nullable: true,
             output_type: Some(ScraperOutputType::ObjectArray),
             values: Vec::new(),
             children: HashMap::new(),

@@ -31,6 +31,9 @@ pub struct JsonScraperEntryRaw {
     /// JSON output type expected for this entry.
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     output_type: Option<ScraperOutputType>,
+    /// Whether this entry may serialize as null; true unless explicitly disabled.
+    #[serde(default = "crate::scrapyfy::scraper_data_node::default_nullable")]
+    nullable: bool,
 
     /// Optional JSON pointer selecting the value from the row.
     ///
@@ -79,6 +82,8 @@ pub enum JsonScraperEntry {
 
         /// JSON output type requested by this field entry.
         output_type: ScraperOutputType,
+        /// Whether an empty extraction may serialize as null.
+        nullable: bool,
 
         /// Optional JSON pointer selecting the value from the row.
         pointer: Option<String>,
@@ -105,6 +110,8 @@ pub enum JsonScraperEntry {
 
         /// JSON output type requested by this group entry.
         output_type: ScraperOutputType,
+        /// Whether an empty extraction may serialize as null.
+        nullable: bool,
 
         /// Optional JSON pointer selecting the values from the row.
         pointer: Option<String>,
@@ -145,8 +152,7 @@ impl JsonScraperEntry {
         request_url: &str,
     ) -> Result<()> {
         let pointer = match self {
-            JsonScraperEntry::Field { pointer, .. }
-            | JsonScraperEntry::Group { pointer, .. } => {
+            JsonScraperEntry::Field { pointer, .. } | JsonScraperEntry::Group { pointer, .. } => {
                 resolve_entry_pointer(pointer.as_deref(), params, dynamic_variables)?
             }
         };
@@ -155,6 +161,7 @@ impl JsonScraperEntry {
             JsonScraperEntry::Field {
                 name,
                 output_type,
+                nullable,
                 select,
                 actions,
                 ..
@@ -162,6 +169,10 @@ impl JsonScraperEntry {
                 let path: Vec<&str> = name.split('>').map(|segment| segment.trim()).collect();
                 let is_first = *select == HtmlScraperSelectMode::First;
                 root.set_output_type(&path, *output_type);
+                root.set_nullable(&path, *nullable);
+                if pointer.is_none() && actions.is_empty() && !output_type.is_scalar() {
+                    return Ok(());
+                }
 
                 for selected in select_json_values(row, pointer.as_deref(), *select) {
                     let mut values = json_value_to_strings(selected);
@@ -194,12 +205,14 @@ impl JsonScraperEntry {
             JsonScraperEntry::Group {
                 name,
                 output_type,
+                nullable,
                 select,
                 entries,
                 ..
             } => {
                 let path: Vec<&str> = name.split('>').map(|segment| segment.trim()).collect();
                 root.set_output_type(&path, *output_type);
+                root.set_nullable(&path, *nullable);
 
                 for selected in select_json_values(row, pointer.as_deref(), *select) {
                     let mut item = ScraperDataNode::default();
@@ -338,6 +351,7 @@ impl TryFrom<JsonScraperEntryRaw> for JsonScraperEntry {
         let JsonScraperEntryRaw {
             name,
             output_type,
+            nullable,
             pointer,
             select,
             actions,
@@ -356,12 +370,13 @@ impl TryFrom<JsonScraperEntryRaw> for JsonScraperEntry {
             let output_type = JsonScraperEntry::require_field_output_type(
                 &name,
                 output_type,
-                !sub_queries.is_empty(),
+                !sub_queries.is_empty() || (!nullable && pointer.is_none()),
             )?;
 
             return Ok(Self::Field {
                 name,
                 output_type,
+                nullable,
                 pointer,
                 select,
                 actions,
@@ -383,6 +398,7 @@ impl TryFrom<JsonScraperEntryRaw> for JsonScraperEntry {
         Ok(Self::Group {
             name,
             output_type,
+            nullable,
             pointer,
             select,
             entries,
@@ -402,6 +418,7 @@ impl From<&JsonScraperEntry> for JsonScraperEntryRaw {
             JsonScraperEntry::Field {
                 name,
                 output_type,
+                nullable,
                 pointer,
                 select,
                 actions,
@@ -409,6 +426,7 @@ impl From<&JsonScraperEntry> for JsonScraperEntryRaw {
             } => Self {
                 name: name.clone(),
                 output_type: Some(*output_type),
+                nullable: *nullable,
                 pointer: pointer.clone(),
                 select: *select,
                 actions: actions.clone(),
@@ -418,6 +436,7 @@ impl From<&JsonScraperEntry> for JsonScraperEntryRaw {
             JsonScraperEntry::Group {
                 name,
                 output_type,
+                nullable,
                 pointer,
                 select,
                 entries,
@@ -425,6 +444,7 @@ impl From<&JsonScraperEntry> for JsonScraperEntryRaw {
             } => Self {
                 name: name.clone(),
                 output_type: Some(*output_type),
+                nullable: *nullable,
                 pointer: pointer.clone(),
                 select: *select,
                 actions: Vec::new(),
@@ -751,6 +771,18 @@ fn resolve_entry_pointer<'a>(
 }
 
 impl ScraperEntrySpec for JsonScraperEntry {
+    fn nullable(&self) -> bool {
+        match self {
+            Self::Field { nullable, .. } | Self::Group { nullable, .. } => *nullable,
+        }
+    }
+
+    fn output_type(&self) -> Option<ScraperOutputType> {
+        match self {
+            Self::Field { output_type, .. } | Self::Group { output_type, .. } => Some(*output_type),
+        }
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -829,3 +861,18 @@ mod tests;
 #[cfg(any(test, feature = "test-support"))]
 #[path = "../../../tests/support/scrapyfy/scraper_json/entry.rs"]
 mod test_support;
+
+impl JsonScraperEntryRaw {
+    /// Inherits HTTP options for entry sub-queries and nested declarations.
+    ///
+    /// # Arguments
+    /// * `http` - Effective parent query HTTP configuration; child overrides win.
+    pub(crate) fn apply_parent_http(&mut self, http: &crate::scrapyfy::ScraperHttpConfig) {
+        for query in &mut self.sub_queries {
+            query.apply_parent_http(http);
+        }
+        for entry in &mut self.entries {
+            entry.apply_parent_http(http);
+        }
+    }
+}

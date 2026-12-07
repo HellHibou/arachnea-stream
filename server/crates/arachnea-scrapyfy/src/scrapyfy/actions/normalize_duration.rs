@@ -34,6 +34,13 @@ pub(super) fn apply(texts: Vec<String>) -> Vec<String> {
 ///
 /// The total number of seconds or `None` when no duration was recognized.
 fn normalize_duration(value: &str) -> Option<String> {
+    if value.trim().strip_prefix('P').is_some_and(|rest| {
+        rest.starts_with('T') || rest.as_bytes().first().is_some_and(u8::is_ascii_digit)
+    }) {
+        return crate::scrapyfy::temporal::duration_seconds(value.trim())
+            .ok()
+            .map(|seconds| seconds.to_string());
+    }
     parse_clock_duration(value.trim())
         .or_else(|| parse_duration_seconds(value))
         .map(|seconds| seconds.to_string())

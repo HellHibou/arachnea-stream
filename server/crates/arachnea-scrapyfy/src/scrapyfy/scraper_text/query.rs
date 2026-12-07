@@ -337,6 +337,7 @@ impl From<&TextScraperQuery> for TextScraperQueryRaw {
     fn from(query: &TextScraperQuery) -> Self {
         Self {
             common: ScraperQueryCommon {
+                optional: false,
                 name: query.name.clone(),
                 base_url: query.base_url.clone(),
                 resolved_base_url: None,

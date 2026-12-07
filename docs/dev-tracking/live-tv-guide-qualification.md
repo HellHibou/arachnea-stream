@@ -1,5 +1,7 @@
 # Programme TV — Qualification des fournisseurs et primitives (lot 2)
 
+Ce rapport décrit la qualification préalable au lot 3. Les extensions génériques identifiées sont désormais livrées : nullabilité des entrées, action `get_date` avec fuseau facultatif, sous-queries facultatives et validation du résultat enrichi. La fenêtre implicite utilise la journée UTC commune confirmée par l’utilisateur. Les limites d’accès fournisseurs ci-dessous restent valables.
+
 Date : 7 décembre 2026. Statut : lot 2 terminé comme qualification technique ; aucun guide ni changement d'exécution n'est livré. Les refus d'accès et les couvertures partielles ci-dessous sont des résultats de qualification, pas des succès de lecture.
 
 Le [contrat figé](../specifications/arachnea-stream-fr.md#510-directs--list_lives-et-get_live), l'[inventaire du lot 1](live-tv-guide-inventory.md) et le [plan validé](live-tv-guide-analysis.md#8-plan-dimplémentation) restent les références. Le lot 3 implémentera les primitives retenues ; le lot 4 migrera les sources et fixtures.

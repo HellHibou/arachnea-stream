@@ -315,3 +315,19 @@ pub(crate) const PROXY_COUNTRY_LOAD_CONCURRENCY: usize = 2;
 /// Maximum concurrent provider IP-country lookup jobs.
 #[cfg(feature = "arachnea-proxy")]
 pub(crate) const PROXY_GEO_QUERY_CONCURRENCY: usize = 4;
+
+/// Default total optional-enrichment budget per source, in milliseconds.
+pub(crate) const QUERY_ENRICHMENT_TIMEOUT_MS: u64 = 8_000;
+/// Maximum rows retained from one optional enrichment.
+pub(crate) const QUERY_ENRICHMENT_MAX_ITEMS: usize = 10_000;
+/// Maximum interval window accepted by the generic interval helpers, in seconds.
+pub const QUERY_WINDOW_MAX_SECONDS: i64 = 7 * 24 * 60 * 60;
+
+/// Maximum response size accepted by declarative JSON-literal extraction, in bytes.
+pub(crate) const QUERY_JSON_EXTRACTION_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+/// Concurrency ceiling for HTTP requests belonging to optional enrichments.
+pub(crate) const QUERY_OPTIONAL_FETCH_CONCURRENCY: usize = 2;
+
+/// Number of whole seconds in one UTC calendar day (no local DST adjustment).
+pub(crate) const QUERY_UTC_DAY_SECONDS: i64 = 24 * 60 * 60;

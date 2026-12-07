@@ -113,6 +113,8 @@ impl Default for ScraperCacheConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SerializedScraperDataNode {
     output_type: Option<ScraperOutputType>,
+    #[serde(default = "super::scraper_data_node::default_nullable")]
+    nullable: bool,
     values: Vec<String>,
     children: HashMap<String, SerializedScraperDataNode>,
     items: Vec<SerializedScraperDataNode>,
@@ -122,6 +124,7 @@ impl From<&ScraperDataNode> for SerializedScraperDataNode {
     fn from(node: &ScraperDataNode) -> Self {
         Self {
             output_type: node.output_type,
+            nullable: node.nullable,
             values: node.values.clone(),
             children: node
                 .children
@@ -137,6 +140,7 @@ impl From<SerializedScraperDataNode> for ScraperDataNode {
     fn from(raw: SerializedScraperDataNode) -> Self {
         Self {
             output_type: raw.output_type,
+            nullable: raw.nullable,
             values: raw.values,
             children: raw
                 .children

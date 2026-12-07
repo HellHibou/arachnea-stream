@@ -78,6 +78,7 @@ fn project(node: &ScraperDataNode, index: usize) -> ScraperDataNode {
         return node.clone();
     }
     ScraperDataNode {
+        nullable: true,
         output_type: node
             .output_type
             .map(|kind| kind.array_element_type().unwrap_or(kind)),

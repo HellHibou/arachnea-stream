@@ -36,6 +36,9 @@ pub struct HtmlScraperEntryRaw {
     /// JSON output type expected for this entry.
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     output_type: Option<ScraperOutputType>,
+    /// Whether this entry may serialize as null; true unless explicitly disabled.
+    #[serde(default = "crate::scrapyfy::scraper_data_node::default_nullable")]
+    nullable: bool,
     /// Optional CSS selector applied relative to each result row.
     ///
     /// If provided, this selector is used to find elements within each row.
@@ -156,6 +159,8 @@ pub enum HtmlScraperEntry {
         selector_template: Option<String>,
         /// JSON output type requested by this field entry.
         output_type: ScraperOutputType,
+        /// Whether an empty extraction may serialize as null.
+        nullable: bool,
         /// Compiled CSS selector used at runtime.
         ///
         /// The parsed and validated selector used for actual HTML element matching.
@@ -193,6 +198,8 @@ pub enum HtmlScraperEntry {
         selector_template: Option<String>,
         /// JSON output type requested by this group entry.
         output_type: ScraperOutputType,
+        /// Whether an empty extraction may serialize as null.
+        nullable: bool,
         /// Compiled CSS selector used at runtime.
         ///
         /// The parsed and validated selector used for actual HTML element matching.
@@ -217,6 +224,13 @@ pub enum HtmlScraperEntry {
 }
 
 impl HtmlScraperEntry {
+    /// Returns whether an absent extracted value may render as null.
+    pub(crate) fn nullable(&self) -> bool {
+        match self {
+            Self::Field { nullable, .. } | Self::Group { nullable, .. } => *nullable,
+        }
+    }
+
     /// Creates a field entry and panics if the selector is invalid.
     ///
     /// This is a convenience constructor that wraps [`HtmlScraperEntry::try_new`] and panics on error.
@@ -298,6 +312,7 @@ impl HtmlScraperEntry {
             } => {
                 let path: Vec<&str> = name.split('>').map(|s| s.trim()).collect();
                 root.set_output_type(&path, *output_type);
+                root.set_nullable(&path, self.nullable());
                 Self::for_each_selected(selector, *select, card, |selected| {
                     let mut values: Vec<String> = Vec::new();
                     let selected = Some(selected);
@@ -339,6 +354,7 @@ impl HtmlScraperEntry {
             } => {
                 let path: Vec<&str> = name.split('>').map(|s| s.trim()).collect();
                 root.set_output_type(&path, *output_type);
+                root.set_nullable(&path, self.nullable());
                 Self::for_each_selected(selector, *select, card, |selected| {
                     let mut item = ScraperDataNode::default();
                     for entry in entries {
@@ -576,6 +592,7 @@ impl HtmlScraperEntry {
             name: name.to_string(),
             selector_template: Self::normalize_selector_template(selector_template),
             output_type,
+            nullable: true,
             selector: Self::parse_selector(name, resolved_selector)?,
             select,
             actions: actions.to_vec(),
@@ -617,6 +634,7 @@ impl HtmlScraperEntry {
             name: name.to_string(),
             selector_template: Self::normalize_selector_template(selector_template),
             output_type,
+            nullable: true,
             selector: Self::parse_selector(name, resolved_selector)?,
             select,
             entries,
@@ -687,6 +705,7 @@ impl HtmlScraperEntry {
         let HtmlScraperEntryRaw {
             name,
             output_type,
+            nullable,
             selector,
             resolved_selector,
             select,
@@ -710,7 +729,7 @@ impl HtmlScraperEntry {
                 let output_type = HtmlScraperEntry::require_field_output_type(
                     &name,
                     output_type,
-                    !sub_queries.is_empty(),
+                    !sub_queries.is_empty() || (!nullable && selector.is_none()),
                 )?;
                 let mut entry = HtmlScraperEntry::try_new_field_with_optional_selector(
                     &name,
@@ -722,10 +741,12 @@ impl HtmlScraperEntry {
                 )?;
                 if let HtmlScraperEntry::Field {
                     sub_queries: ref mut sq,
+                    nullable: ref mut nullable_slot,
                     ..
                 } = entry
                 {
                     *sq = sub_queries;
+                    *nullable_slot = nullable;
                 }
                 Ok(entry)
             }
@@ -752,27 +773,30 @@ impl HtmlScraperEntry {
                 };
                 if let HtmlScraperEntry::Group {
                     sub_queries: ref mut sq,
+                    nullable: ref mut nullable_slot,
                     ..
                 } = entry
                 {
                     *sq = sub_queries;
+                    *nullable_slot = nullable;
                 }
                 Ok(entry)
             }
-            (true, true) if !sub_queries.is_empty() => {
+            (true, true) if !sub_queries.is_empty() || (!nullable && selector.is_none()) => {
                 if !post_build.is_empty() {
                     anyhow::bail!("Field entry {} cannot define post_build", name);
                 }
                 let output_type = HtmlScraperEntry::require_field_output_type(
                     &name,
                     output_type,
-                    !sub_queries.is_empty(),
+                    !sub_queries.is_empty() || (!nullable && selector.is_none()),
                 )?;
                 // Entry with only sub_queries and no actions/entries: it's a passthrough
                 Ok(HtmlScraperEntry::Field {
                     name: name.clone(),
                     selector_template: Self::normalize_selector_template(selector.as_deref()),
                     output_type,
+                    nullable,
                     selector: Self::parse_selector(
                         &name,
                         resolved_selector.as_deref().or(selector.as_deref()),
@@ -791,6 +815,18 @@ impl HtmlScraperEntry {
 }
 
 impl ScraperEntrySpec for HtmlScraperEntry {
+    fn nullable(&self) -> bool {
+        match self {
+            Self::Field { nullable, .. } | Self::Group { nullable, .. } => *nullable,
+        }
+    }
+
+    fn output_type(&self) -> Option<ScraperOutputType> {
+        match self {
+            Self::Field { output_type, .. } | Self::Group { output_type, .. } => Some(*output_type),
+        }
+    }
+
     /// Returns a reference to this entry as a trait object.
     ///
     /// # Returns

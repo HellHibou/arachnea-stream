@@ -101,6 +101,9 @@ impl HtmlScraperQueryRaw {
     /// * `collection_http` - HTTP configuration inherited from the parent collection.
     pub(crate) fn apply_collection_http(&mut self, collection_http: &ScraperHttpConfig) {
         self.common.apply_collection_http(collection_http);
+        for entry in &mut self.entries {
+            entry.apply_parent_http(&self.common.http);
+        }
     }
 }
 
@@ -127,6 +130,7 @@ impl TryFrom<HtmlScraperQueryRaw> for HtmlScraperQuery {
         } = config;
 
         let ScraperQueryCommon {
+            optional,
             name,
             base_url,
             resolved_base_url,
@@ -172,6 +176,7 @@ impl TryFrom<HtmlScraperQueryRaw> for HtmlScraperQuery {
             &resolved_row_selector,
             entries,
         )?;
+        query.optional = optional;
         query.base_url_template = base_url;
         query.request_method = request_method;
         query.request_url_actions = request_url_actions;
@@ -217,6 +222,7 @@ impl From<&HtmlScraperQuery> for HtmlScraperQueryRaw {
     fn from(query: &HtmlScraperQuery) -> Self {
         Self {
             common: ScraperQueryCommon {
+                optional: query.optional,
                 name: query.name.clone(),
                 base_url: query.base_url_template.clone(),
                 resolved_base_url: None,
@@ -341,6 +347,7 @@ impl TryFrom<HtmlScraperSubQueryRaw> for crate::scrapyfy::scraper_html::query::H
         } = config;
 
         let SubQueryCommon {
+            optional,
             context_pointer,
             context_select,
             filters,
@@ -401,6 +408,7 @@ impl TryFrom<HtmlScraperSubQueryRaw> for crate::scrapyfy::scraper_html::query::H
                 .collect::<Result<Vec<_>>>()?;
 
         Ok(Self {
+            optional,
             context_pointer,
             context_select,
             filters,
@@ -447,6 +455,7 @@ impl From<&crate::scrapyfy::scraper_html::query::HtmlScraperSubQuery> for HtmlSc
     fn from(sub_query: &crate::scrapyfy::scraper_html::query::HtmlScraperSubQuery) -> Self {
         Self {
             common: SubQueryCommon {
+                optional: sub_query.optional,
                 context_pointer: sub_query.context_pointer.clone(),
                 context_select: sub_query.context_select,
                 filters: sub_query.filters.clone(),

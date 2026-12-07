@@ -947,6 +947,9 @@ queries:
       - name: entries
         type: object[]
         entries:
+          - name: programs
+            type: object[]
+            nullable: false
           - name: source
             type: string
             actions:

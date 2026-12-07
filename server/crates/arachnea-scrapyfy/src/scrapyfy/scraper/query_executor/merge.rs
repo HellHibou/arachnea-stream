@@ -143,7 +143,10 @@ pub(super) fn scalar_node_from_source_value(
     value: String,
     source: &ScraperDataNode,
 ) -> ScraperDataNode {
-    ScraperDataNode::from_values_typed(vec![value], scalar_output_type_from_source(source))
+    let mut node =
+        ScraperDataNode::from_values_typed(vec![value], scalar_output_type_from_source(source));
+    node.nullable = source.nullable;
+    node
 }
 
 /// Rebuilds one field from a merged sub-query result at the specified row index.
@@ -172,6 +175,7 @@ pub(super) fn node_at_index(
     }
 
     let mut node = ScraperDataNode {
+        nullable: source.nullable,
         output_type: source.output_type,
         values: Vec::new(),
         children: HashMap::new(),

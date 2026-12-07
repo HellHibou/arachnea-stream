@@ -42,6 +42,8 @@ use crate::scrapyfy::*;
 #[derive(Deserialize)]
 #[serde(try_from = "JsonScraperQueryRaw")]
 pub struct JsonScraperQuery {
+    /// Explicit opt-in recovery for enrichment sub-queries.
+    pub(crate) optional: bool,
     /// Query identifier used as the lookup key in a collection.
     pub(crate) name: String,
 
@@ -160,6 +162,8 @@ pub struct JsonScraperQuery {
 #[derive(Deserialize)]
 #[serde(try_from = "JsonScraperSubQueryRaw")]
 pub struct JsonScraperSubQuery {
+    /// Explicit opt-in recovery for enrichment sub-queries.
+    pub(crate) optional: bool,
     /// Optional JSON pointer selecting the context rows that seed follow-up requests.
     pub(crate) context_pointer: Option<String>,
 
@@ -409,6 +413,7 @@ impl JsonScraperQuery {
         }
 
         let mut query = JsonScraperQuery {
+            optional: false,
             name: name.to_string(),
             base_url: base_url.to_string(),
             base_url_template: base_url.to_string(),
@@ -469,6 +474,10 @@ impl JsonScraperQuery {
 // ---------------------------------------------------------------------------
 
 impl ScraperQuery for JsonScraperQuery {
+    fn optional(&self) -> bool {
+        self.optional
+    }
+
     fn scraper_type(&self) -> ScraperType {
         ScraperType::Json
     }
@@ -621,6 +630,10 @@ impl ScraperQuery for JsonScraperQuery {
 }
 
 impl ScraperQuery for JsonScraperSubQuery {
+    fn optional(&self) -> bool {
+        self.optional
+    }
+
     fn scraper_type(&self) -> ScraperType {
         ScraperType::Json
     }

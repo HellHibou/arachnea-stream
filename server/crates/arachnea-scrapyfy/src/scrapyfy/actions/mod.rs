@@ -413,6 +413,9 @@ pub enum ScraperAction {
     /// * `format` - One or more input formats tried in order.
     /// * `months` - Optional month lookup required by `dd_month_yyyy`.
     GetDate {
+        /// Optional GMT/UTC or IANA timezone for date-time conversion.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timezone: Option<String>,
         /// One or more input formats tried in order.
         format: GetDateSources,
         /// Month lookup used by `dd_month_yyyy`.
@@ -645,7 +648,11 @@ impl ScraperAction {
             ScraperAction::FormatText { argument } => {
                 format_text::apply(texts, argument, params, request_url)
             }
-            ScraperAction::GetDate { format, months } => get_date::apply(texts, format, months),
+            ScraperAction::GetDate {
+                format,
+                months,
+                timezone,
+            } => get_date::apply(texts, format, months, timezone.as_deref()),
             ScraperAction::NormalizeDuration => normalize_duration::apply(texts),
             ScraperAction::Base64Decode => base64_decode::apply(texts),
             ScraperAction::HexDecode => hex_decode::apply(texts),
@@ -710,9 +717,11 @@ impl ScraperAction {
             ScraperAction::Map { argument, default } => {
                 map::validate(name, owner, argument, default)
             }
-            ScraperAction::GetDate { format, months } => {
-                get_date::validate(name, owner, format, months)
-            }
+            ScraperAction::GetDate {
+                format,
+                months,
+                timezone,
+            } => get_date::validate(name, owner, format, months, timezone.as_deref()),
             ScraperAction::AesCbcDecrypt { key, iv } => {
                 aes_cbc_decrypt::validate(key, iv).map_err(|error| {
                     anyhow::anyhow!(

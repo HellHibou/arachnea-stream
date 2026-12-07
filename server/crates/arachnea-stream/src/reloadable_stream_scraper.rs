@@ -397,8 +397,11 @@ fn register_routes(
     controler.register_result_function_with_state(
         "list_lives",
         Arc::clone(reloadable),
-        |reloadable, context, _input: ListLivesRequest| async move {
-            reloadable.current().list_lives(context).await
+        |reloadable, context, input: ListLivesRequest| async move {
+            reloadable
+                .current()
+                .list_lives(context, input.start, input.end)
+                .await
         },
     );
 

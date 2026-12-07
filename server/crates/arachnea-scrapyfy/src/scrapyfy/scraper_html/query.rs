@@ -40,6 +40,8 @@ use crate::scrapyfy::*;
 #[derive(Deserialize)]
 #[serde(try_from = "HtmlScraperQueryRaw")]
 pub struct HtmlScraperQuery {
+    /// Explicit opt-in recovery for enrichment sub-queries.
+    pub(crate) optional: bool,
     /// Query identifier used as the lookup key in a collection.
     ///
     /// This name is used to reference the query within a collection of scrapers.
@@ -273,6 +275,7 @@ impl HtmlScraperQuery {
             .map_err(|err| anyhow::anyhow!("Invalid row selector {}: {:?}", row_selector, err))?;
 
         let mut query = HtmlScraperQuery {
+            optional: false,
             name: name.to_string(),
             base_url: base_url.to_string(),
             base_url_template: base_url.to_string(),
@@ -369,6 +372,8 @@ impl HtmlScraperQuery {
 /// Sub-queries enable hierarchical data fetching where follow-up requests
 /// are made based on values extracted from parent rows.
 pub struct HtmlScraperSubQuery {
+    /// Explicit opt-in recovery for enrichment sub-queries.
+    pub(crate) optional: bool,
     /// Optional CSS selector scoping the context rows that seed follow-up requests.
     ///
     /// When set, this selector identifies which rows in the parent result
@@ -466,6 +471,10 @@ impl ScraperQuery for HtmlScraperQuery {
     /// # Returns
     ///
     /// Always returns [`ScraperType::Html`] for HTML scraper queries.
+    fn optional(&self) -> bool {
+        self.optional
+    }
+
     fn scraper_type(&self) -> ScraperType {
         ScraperType::Html
     }
@@ -703,6 +712,10 @@ impl ScraperQuery for HtmlScraperSubQuery {
     /// # Returns
     ///
     /// Always returns [`ScraperType::Html`] for HTML sub-queries.
+    fn optional(&self) -> bool {
+        self.optional
+    }
+
     fn scraper_type(&self) -> ScraperType {
         ScraperType::Html
     }

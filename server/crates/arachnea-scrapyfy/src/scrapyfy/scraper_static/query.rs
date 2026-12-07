@@ -24,6 +24,12 @@ pub struct StaticScraperEntryRaw {
     /// JSON output type expected for this static entry.
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub output_type: Option<ScraperOutputType>,
+    /// Whether an absent value may serialize as null.
+    #[serde(default = "crate::scrapyfy::scraper_data_node::default_nullable")]
+    pub nullable: bool,
+    /// Child field declarations applied to each static object.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<StaticScraperEntryRaw>,
     /// Optional scalar YAML value rendered through template placeholders.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
@@ -72,6 +78,15 @@ impl StaticScraperQueryRaw {
         params: &HashMap<String, String>,
     ) -> Result<()> {
         for entry in &self.entries {
+            for child in &entry.entries {
+                let mut nested = StaticScraperQueryRaw {
+                    name: self.name.clone(),
+                    media_types: Vec::new(),
+                    result_item_field: None,
+                    entries: vec![child.clone()],
+                };
+                nested.resolve_collection_params(params)?;
+            }
             if let Some(value) = &entry.value {
                 for value in yaml_value_to_templates(value) {
                     query_helpers::resolve_required_template(
@@ -261,12 +276,13 @@ impl TryFrom<StaticScraperQueryRaw> for StaticScraperQuery {
     ///
     /// Returns an error if the name is empty or entries are inconsistent.
     fn try_from(config: StaticScraperQueryRaw) -> Result<Self> {
-        StaticScraperQuery::try_new(
+        let query = StaticScraperQuery::try_new(
             config.name,
             config.media_types,
             config.result_item_field,
             config.entries,
-        )
+        )?;
+        Ok(query)
     }
 }
 
@@ -329,6 +345,8 @@ impl StaticScraperEntryRaw {
             .output_type
             .ok_or_else(|| anyhow::anyhow!("Static entry {} must define type", self.name))?;
 
+        root.set_output_type(&entry_path, output_type);
+        root.set_nullable(&entry_path, self.nullable);
         if let Some(value) = &self.value {
             root.set_output_type(&entry_path, output_type);
             let mut values = render_yaml_values(value, params)?;
@@ -350,7 +368,13 @@ impl StaticScraperEntryRaw {
                 output_type,
                 ScraperOutputType::Object | ScraperOutputType::ObjectArray
             ) {
-                let node = rendered_json_values_to_node(&self.name, &values, output_type)?;
+                let mut node = rendered_json_values_to_node(&self.name, &values, output_type)?;
+                node.nullable = self.nullable;
+                for item in &mut node.items {
+                    for child in &self.entries {
+                        child.apply_to(item, params, dynamic_variables)?;
+                    }
+                }
                 set_static_node(root, &entry_path, node);
                 return Ok(());
             }
@@ -379,6 +403,9 @@ impl StaticScraperEntryRaw {
                     item_node.push_value_typed(&item_path, value, ScraperOutputType::String);
                 }
             }
+            for child in &self.entries {
+                child.apply_to(&mut item_node, params, dynamic_variables)?;
+            }
             root.push_node_typed(&entry_path, item_node, item_output_type);
         }
 
@@ -387,6 +414,14 @@ impl StaticScraperEntryRaw {
 }
 
 impl ScraperEntrySpec for StaticScraperEntryRaw {
+    fn nullable(&self) -> bool {
+        self.nullable
+    }
+
+    fn output_type(&self) -> Option<ScraperOutputType> {
+        self.output_type
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -425,9 +460,12 @@ impl ScraperEntrySpec for StaticScraperEntryRaw {
         &self.actions
     }
 
-    /// Returns the nested sub-entries (always empty for static entries).
+    /// Returns child declarations applied to each static object.
     fn sub_entries(&self) -> Vec<&dyn ScraperEntrySpec> {
-        Vec::new()
+        self.entries
+            .iter()
+            .map(|entry| entry as &dyn ScraperEntrySpec)
+            .collect()
     }
 
     /// Returns `true` when this entry defines a list of static items.

@@ -107,29 +107,21 @@ impl ScraperQueryCollection {
         Vec<HashMap<String, ScraperDataNode>>,
         Option<crate::scrapyfy::RootFetchOutcome>,
     )> {
-        let mut merged_params = self.build_execution_params(params);
-        merged_params
-            .entry("source".to_string())
-            .or_insert_with(|| self.name.clone());
-
-        match self.queries.get(query_name) {
-            Some(value) => {
-                if query_media_type_filter.is_none()
-                    || value.is_media_type(query_media_type_filter.unwrap())
-                {
-                    value
-                        .execute_query_with_validation(
-                            &merged_params,
-                            fields_filters,
-                            client_fragment,
-                            yaml_hash,
-                        )
-                        .await
-                } else {
-                    Ok((Vec::new(), None))
-                }
-            }
-            _none => Ok((Vec::new(), None)),
+        let diagnostics = std::sync::Mutex::new(Vec::new());
+        let result = self
+            .execute_query_collecting_diagnostics(
+                query_name,
+                params,
+                query_media_type_filter,
+                fields_filters,
+                client_fragment,
+                yaml_hash,
+                &diagnostics,
+            )
+            .await;
+        for message in diagnostics.into_inner().unwrap_or_default() {
+            tracing::warn!(source = self.name(), query = query_name, error = %message, "optional enrichment failed");
         }
+        result
     }
 }

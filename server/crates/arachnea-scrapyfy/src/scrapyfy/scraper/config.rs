@@ -285,6 +285,9 @@ impl Serialize for ScraperRequestHeader {
 /// to reduce code duplication.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SubQueryCommon {
+    /// Whether failures are recoverable when this query is used as an enrichment.
+    #[serde(default)]
+    pub optional: bool,
     /// Transformations applied to the HTTP response body before parsing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pre_process: Vec<PreProcessAction>,
@@ -413,6 +416,9 @@ impl SubQueryCommon {
 /// reducing code duplication and ensuring consistency.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ScraperQueryCommon {
+    /// Whether failures are recoverable when this query is used as an enrichment.
+    #[serde(default)]
+    pub optional: bool,
     /// Query identifier used as the lookup key in a collection.
     ///
     /// This is the name assigned in the YAML configuration.
