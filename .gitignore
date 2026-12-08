@@ -10,6 +10,7 @@ credentials.json
 server/data/*.json
 server/data/cache
 front/dist/
+front/.tmp/
 front/node_modules/
 front/package-lock.json
 dist/

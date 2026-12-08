@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node ../scripts/run-vite.mjs",
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
-    "build-only": "vite build",
+    "build-only": "node ../scripts/run-vite.mjs build",
     "type-check": "vue-tsc --build"
   },
   "dependencies": {

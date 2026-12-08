@@ -1806,6 +1806,7 @@ All notable changes to the server workspace are recorded here.
 #### Fixed
 
 - Synchronized the makepng npm lockfile with the declared `sharp` 0.35.5 dependency and its patched native libraries, addressing the libvips, libheif and librsvg security advisories.
+- Frontend `dev` and `build-only` scripts now start Vite through `front/scripts/run-vite.mjs`. On Windows only, the wrapper points `TMP`/`TEMP`/`TMPDIR` at the git-ignored `front/.tmp` directory, because antivirus software could hold a handle on the large transform files esbuild writes to the system temp directory, so esbuild's cleanup failed with `Access is denied` and the public-app build aborted while transforming `videojs-contrib-dash`. Keeping the temp files inside the repository avoids the lock, leaves no `esbuild-*` leftovers in `%TEMP%`, and applies to both the public and admin apps; other platforms keep their default temp directory.
 
 - Corrected the LibreTranslate detection YAML to send the representative sample as a string `q`, as required by the provider API.
 
