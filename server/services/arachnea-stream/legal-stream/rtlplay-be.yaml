@@ -1302,90 +1302,90 @@ queries:
         type: string
         actions:
           - type: format_text
-            argument: "{api_root}/storefronts/accueil?temsPerSwimlane=20"
+            argument: "{base_url}/rtlplay/api/live/tvguide"
         sub_queries:
           - scraper_type: json
             optional: true
             target: parent
-            request_headers: *rtlplay_request_headers
             http:
-              error_on_statuses: [403]
+              # The web guide rejects the inherited application User-Agent.
+              user_agent: "curl/8.7.1"
+              error_on_statuses: [401, 403]
             row_pointer: /
             entries:
-              - name: guide
+              - name: entries
                 type: object[]
-                pointer: /rows/*[rowType=LIVE_CHANNELS]/teasers/*
+                pointer: /channels/*
                 select: all
                 entries:
-                  - name: channel
-                    type: string
-                    pointer: /channelSeoKey
-                    actions: *actions_normalize_live_channel
                   - name: title
                     type: string
-                    select: first
                     pointer: /title
-                  - name: title/alt
+                  - name: img/logo > link
                     type: string
-                    select: first
-                    pointer: /name
-                  - name: description
-                    type: string
-                    select: first
-                    pointer: /description
-                  - name: subtitle
-                    type: string
-                    select: first
-                    pointer: /editorialByline
-                  - name: year
-                    type: number
-                    pointer: /labels/*[accessibilityLabel=Année de production]/label
-                    select: all
-                  - name: duration
-                    type: string
-                    pointer: /labels/*[accessibilityLabel=Durée]/label
-                    select: all
-                  - name: start
-                    type: number
-                    pointer: /startsAt
-                    actions:
-                      - {type: get_date, format: unix_timestamp, timezone: GMT}
-                  - name: end
-                    type: number
-                    pointer: /endsAt
-                    actions:
-                      - {type: get_date, format: unix_timestamp, timezone: GMT}
-                  - name: count-season
-                    type: number
-                    pointer: /labels/*/label
-                    select: all
-                    actions:
-                      - type: regex_find_all
-                        pattern: '^([0-9]+)\s+saisons?$'
-                        format: "{1}"
-                  - name: theme
-                    type: string[]
-                    pointer: /labels/*[accessibilityLabel=Genre]/label
-                    select: all
-                  - name: genre
-                    type: string[]
-                    pointer: /labels/*[accessibilityLabel=Genre]/label
-                    select: all
-                  - name: img/poster > link
-                    type: string
-                    select: first
-                    pointer: /teaserImageUrl
+                    pointer: /logoUrl
                     actions: *actions_artwork_url
-                  - name: img/landscape > link
+                  - name: key
                     type: string
-                    select: first
-                    pointer: /heroImageUrl
-                    actions: *actions_artwork_url
-                  - name: img/title-art > link
+                    pointer: /id
+                    actions: &actions_guide_channel_id
+                      - &map_guide_channel_id
+                        type: map
+                        default: ""
+                        argument:
+                          "1f4a2a96-5441-470d-adc8-f50435f4f268": tvi
+                          "5eca9890-5d6f-45d7-94de-629fb8837cde": club
+                          "55d7b832-4238-4ad4-9541-9e80c0ede843": plug
+                          "4888f870-6948-4ea7-a213-247b9faddbf3": bel
+                          "25a45e30-8c55-44d1-be90-9593c0afe34a": contact
+                          "dd584f02-8199-4a04-bf98-721af9e93412": RTLdistrict
+                  - name: link
                     type: string
-                    select: first
-                    pointer: /titleArtImageUrl
+                    pointer: /id
+                    actions: *actions_guide_channel_id
+                  - name: web-link
+                    type: string
+                    pointer: /id
+                    actions:
+                      - *map_guide_channel_id
+                      - type: format_text
+                        argument: "{base_url}/rtlplay/direct/{}"
+                  - name: media-type
+                    type: string[]
+                    actions:
+                      - type: format_text
+                        argument: "video/live"
+                  - name: programs
+                    type: object[]
+                    nullable: false
+                    pointer: /schedule/*/teasers/*
+                    select: all
+                    entries:
+                      - name: key
+                        type: string
+                        pointer: /id
+                      - name: title
+                        type: string
+                        pointer: /title
+                      - name: start
+                        type: number
+                        pointer: /startsAt
+                        actions:
+                          - {type: get_date, format: unix_timestamp, timezone: GMT}
+                      - name: end
+                        type: number
+                        pointer: /endsAt
+                        actions:
+                          - {type: get_date, format: unix_timestamp, timezone: GMT}
+                      - name: img/landscape > link
+                        type: string
+                        pointer: /imageUrl
+                        actions: *actions_artwork_url
     post_process:
+      - type: filter_items
+        source: entries
+        field: link
+        pattern: '\S'
       - type: append_static_items
         target: entries
         unique_field: link
@@ -1394,38 +1394,38 @@ queries:
             key: tvi
             link: tvi
             web-link: "{base_url}/rtlplay/direct/tvi"
+            img/logo > link: "https://images4.persgroep.net/rcs/J8j8xT6CjndSe7BMWNGwLAUgUtk/diocontent/273864314/_alter?appId=038a353bad43ac27fd436dc5419c256b&quality=0.8"
             media-type: video/live
           - title: RTL club
             key: club
             link: club
             web-link: "{base_url}/rtlplay/direct/club"
+            img/logo > link: "https://images2.persgroep.net/rcs/0q0dK5SU1Q35Y-BLrCuRHK-lxoE/diocontent/273864319/_alter?appId=038a353bad43ac27fd436dc5419c256b&quality=0.8"
             media-type: video/live
           - title: RTL plug
             key: plug
             link: plug
             web-link: "{base_url}/rtlplay/direct/plug"
+            img/logo > link: "https://images0.persgroep.net/rcs/3icP1TZoG3bOQkMz0avhM82iJFU/diocontent/273864325/_alter?appId=038a353bad43ac27fd436dc5419c256b&quality=0.8"
             media-type: video/live
           - title: bel RTL
             key: bel
             link: bel
             web-link: "{base_url}/rtlplay/direct/bel"
+            img/logo > link: "https://images3.persgroep.net/rcs/tFEpgnEmybK6rPAaK2KaL88Y2wg/diocontent/273864342/_alter?appId=038a353bad43ac27fd436dc5419c256b&quality=0.8"
             media-type: video/live
           - title: Radio Contact
             key: contact
             link: contact
             web-link: "{base_url}/rtlplay/direct/contact"
+            img/logo > link: "https://images1.persgroep.net/rcs/2Md4jG0ozbmVqnAcYWaItd_SZR8/diocontent/273864339/_alter?appId=038a353bad43ac27fd436dc5419c256b&quality=0.8"
             media-type: video/live
           - title: RTL District
             key: RTLdistrict
             link: RTLdistrict
             web-link: "{base_url}/rtlplay/direct/RTLdistrict"
+            img/logo > link: "https://images0.persgroep.net/rcs/gyRIISxqXIeNjdCTN6_0hoZp6UU/diocontent/273864330/_alter?appId=038a353bad43ac27fd436dc5419c256b&quality=0.8"
             media-type: video/live
-      - type: join_items
-        source: entries
-        key: link
-        enrichment: guide
-        foreign_key: channel
-        target: programs
       - type: normalize_intervals
         source: entries
         nested_source: programs

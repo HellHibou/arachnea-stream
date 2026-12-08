@@ -1683,10 +1683,8 @@ queries:
   - name: list_lives
     scraper_type: json
     base_url: "{base_url}"
-    query_url: "{android_home_sliders_url}"
-    request_headers: *android_request_headers
-    http:
-      user_agent: "Mozilla/5.0 (Linux; Android 13) Arachnea/1.0"
+    query_url: "{graphql_url}?id=sha256:a66d183a3fcb4cdae0f50b2e24b1bd6a2d42cc3e692bf77a91b0c6f90ef38525&variables=%7B%22offset%22%3A0%2C%22limit%22%3A200%2C%22ofChannelTypes%22%3A%5B%22DIGITAL%22%2C%22TV%22%2C%22EVENT%22%2C%22PARTNER%22%5D%7D"
+    request_headers: *generic_request_headers
     media_types:
       - video/live
     row_pointer: /
@@ -1694,13 +1692,13 @@ queries:
     entries:
       - name: entries
         type: object[]
-        pointer: /data/homeSliders/*[__typename=SliderOfLive]/items/*
+        pointer: /data/sliderOfLives/items/*/live/channel
         select: all
         entries:
           - name: title
             type: string
             select: first
-            pointer: /live/liveChannel/label
+            pointer: /label
           - name: key
             type: string
             select: first
@@ -1719,61 +1717,57 @@ queries:
           - name: web-link
             type: string
             select: first
-            pointer: /live/liveChannel/slug
+            pointer: /slug
             actions:
               - type: format_text
                 argument: "{base_url}/{}/direct"
           - name: channel
             type: string
             select: first
-            pointer: /live/liveChannel/label
+            pointer: /label
+          - name: img/logo > link
+            type: string
+            select: first
+            pointer: /decoration/logo/sourcesWithScales/0/url
           - name: programs
             type: object[]
             nullable: false
-            entries:
+            pointer: /now
+            entries: &live_guide_program_entries
               - name: key
                 type: string
-                pointer: /live/id
+                pointer: /id
               - name: title
                 type: string
-                select: first
-                pointer: /live/title
-              - name: description
-                type: string
-                select: first
-                pointer: /live/liveDecoration/description
+                pointer: /title
               - name: start
                 type: number
-                pointer: /live/startAt
+                pointer: /startAt
                 actions:
                   - type: get_date
                     format: unix_timestamp
                     timezone: GMT
               - name: end
                 type: number
-                pointer: /live/endAt
+                pointer: /endAt
                 actions:
                   - type: get_date
                     format: unix_timestamp
                     timezone: GMT
-              - name: img/poster > link
-                type: string
-                select: first
-                pointer: /live/liveDecoration/image/sourcesWithScales/0/src
-                actions: *actions_android_photo_url
-              - name: img/poster > link
-                type: string
-                select: first
-                pointer: /live/playerDecoration/image/sourcesWithScales/0/url
               - name: img/landscape > link
                 type: string
                 select: first
-                pointer: /image/sourcesWithScales/0/src
-                actions: *actions_android_photo_url
-              - name: img/landscape > link
-                type: string
-                select: first
-                pointer: /live/playerDecoration/image/sourcesWithScales/0/url
+                pointer: /decoration/thumbnailLarge/sourcesWithScales/0/url
+          - name: programs
+            type: object[]
+            nullable: false
+            pointer: /next
+            entries: *live_guide_program_entries
+          - name: programs
+            type: object[]
+            nullable: false
+            pointer: /tonight
+            entries: *live_guide_program_entries
     post_process:
       - type: normalize_intervals
         source: entries

@@ -1141,6 +1141,11 @@ queries:
             actions:
               - type: format_text
                 argument: "video/live"
+          - name: img/logo > link
+            type: string
+            actions:
+              - type: format_text
+                argument: "{service_logo}"
           - name: img/landscape > link
             type: string
             select: first
@@ -1150,6 +1155,193 @@ queries:
                 argument: content
               - type: resolve_url
 
+      - name: current-program-url
+        type: string
+        actions:
+          - type: format_text
+            argument: |
+              var now = encodeURIComponent(new Date().toISOString());
+              document.write("{base_url}/jsonapi/node/content?page[limit]=1&sort=field_content_tv_cast_date.value&filter[field_content_tv_cast_date][condition][path]=field_content_tv_cast_date.value&filter[field_content_tv_cast_date][condition][operator]=%3C%3D&filter[field_content_tv_cast_date][condition][value]=" + now + "&filter[field_content_tv_cast_date_end][condition][path]=field_content_tv_cast_date.end_value&filter[field_content_tv_cast_date_end][condition][operator]=%3E&filter[field_content_tv_cast_date_end][condition][value]=" + now);
+          - type: exec_js
+          - type: regex_find_all
+            pattern: '^document_write=(.+)$'
+            format: '{1}'
+        sub_queries:
+          - scraper_type: json
+            optional: true
+            target: parent
+            row_pointer: /
+            entries:
+              - name: guide
+                type: object[]
+                pointer: /data/*
+                select: all
+                entries:
+                  - name: channel
+                    type: string
+                    actions:
+                      - type: format_text
+                        argument: telemb
+                  - name: title
+                    type: string
+                    pointer: /attributes/title
+                  - name: description
+                    type: string
+                    pointer: /attributes/field_content_main_content/summary
+                  # One content node can have several broadcasts. Select
+                  # only the occurrence containing the current instant.
+                  - name: start
+                    type: number
+                    pointer: /attributes
+                    select: first
+                    actions:
+                      - type: format_text
+                        argument: |
+                          var data = {};
+                          var now = Date.now();
+                          var slot = data.field_content_tv_cast_date.find(function(item) {
+                            return Date.parse(item.value) <= now && now < Date.parse(item.end_value);
+                          });
+                          if (slot) document.write(slot.value);
+                      - type: exec_js
+                      - type: regex_find_all
+                        pattern: '^document_write=(.+)$'
+                        format: '{1}'
+                      - type: get_date
+                        format: unix_timestamp
+                        timezone: Europe/Brussels
+                  - name: end
+                    type: number
+                    pointer: /attributes
+                    select: first
+                    actions:
+                      - type: format_text
+                        argument: |
+                          var data = {};
+                          var now = Date.now();
+                          var slot = data.field_content_tv_cast_date.find(function(item) {
+                            return Date.parse(item.value) <= now && now < Date.parse(item.end_value);
+                          });
+                          if (slot) document.write(slot.end_value);
+                      - type: exec_js
+                      - type: regex_find_all
+                        pattern: '^document_write=(.+)$'
+                        format: '{1}'
+                      - type: get_date
+                        format: unix_timestamp
+                        timezone: Europe/Brussels
+                  - name: img/landscape > link
+                    type: string
+                    pointer: /attributes/metatag/*[attributes/property=og:image:secure_url]/attributes/content
+                    select: first
+      - name: following-program-url
+        type: string
+        actions:
+          - type: format_text
+            argument: '{base_url}/json/followingVideos'
+        sub_queries:
+          - scraper_type: json
+            optional: true
+            target: parent
+            row_pointer: /
+            entries:
+              - name: guide
+                type: object[]
+                pointer: /*
+                select: all
+                entries:
+                  - name: channel
+                    type: string
+                    actions:
+                      - type: format_text
+                        argument: telemb
+                  - name: title
+                    type: string
+                    pointer: /title
+                  - name: img/landscape > link
+                    type: string
+                    pointer: /field_content_main_image
+                    actions:
+                      - type: resolve_url
+                  # Carry the occurrence index in the URL fragment: it is
+                  # available during extraction without being sent to Drupal.
+                  - name: schedule-url
+                    type: string
+                    pointer: /
+                    actions:
+                      - type: format_text
+                        argument: |
+                          var item = {};
+                          var id = item.view_node.match(/\/(\d+)\/?$/);
+                          if (id && /^\d+$/.test(item.delta)) {
+                            document.write("{base_url}/jsonapi/node/content?filter[field_content_web_id]=" + id[1] + "&fields[node--content]=field_content_tv_cast_date#slot=" + item.delta);
+                          }
+                      - type: exec_js
+                      - type: regex_find_all
+                        pattern: '^document_write=(.+)$'
+                        format: '{1}'
+                    sub_queries:
+                      - scraper_type: json
+                        optional: true
+                        target: parent
+                        row_pointer: /data/*
+                        entries:
+                          - name: start
+                            type: number
+                            pointer: /attributes
+                            actions:
+                              - type: format_text
+                                argument: |
+                                  var data = {};
+                                  var index = Number("{request_url}".split("#slot=")[1]);
+                                  var slot = data.field_content_tv_cast_date[index];
+                                  if (slot) document.write(slot.value);
+                              - type: exec_js
+                              - type: regex_find_all
+                                pattern: '^document_write=(.+)$'
+                                format: '{1}'
+                              - type: get_date
+                                format: unix_timestamp
+                                timezone: Europe/Brussels
+                          - name: end
+                            type: number
+                            pointer: /attributes
+                            actions:
+                              - type: format_text
+                                argument: |
+                                  var data = {};
+                                  var index = Number("{request_url}".split("#slot=")[1]);
+                                  var slot = data.field_content_tv_cast_date[index];
+                                  if (slot && slot.end_value) document.write(slot.end_value);
+                              - type: exec_js
+                              - type: regex_find_all
+                                pattern: '^document_write=(.+)$'
+                                format: '{1}'
+                              - type: get_date
+                                format: unix_timestamp
+                                timezone: Europe/Brussels
+
+    post_process:
+      - type: filter_fields
+        source: guide
+        field: title
+        pattern: '.*'
+        remove: [schedule-url]
+      - type: join_items
+        source: entries
+        key: key
+        enrichment: guide
+        foreign_key: channel
+        target: programs
+      - type: remove_fields
+        fields: [guide, current-program-url, following-program-url]
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
 
   # --------------------------------------------------------------------------
   # Get live stream -- the Drupal settings JSON of `/direct` carries the

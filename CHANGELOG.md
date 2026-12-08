@@ -528,6 +528,10 @@ All notable changes to the server workspace are recorded here.
 
 #### Changed
 
+- Tele MB now exposes its service logo on the live channel and enriches it with the current broadcast and three upcoming programs, using YAML-only optional requests for exact broadcast intervals and artwork.
+- Canal Zoom now exposes its service logo on the live channel and enriches it with the current broadcast and three upcoming programs, using YAML-only optional requests for exact broadcast intervals and artwork.
+- Bouké now exposes its service logo on the live channel and enriches it with the current broadcast and three upcoming programs, using YAML-only optional requests for exact broadcast intervals and artwork.
+- Télésambre now enriches its live channel with the current broadcast and three upcoming programs using YAML-only optional JSON:API requests, exact broadcast intervals and program artwork. The channel also exposes the service logo as `img/logo > link`.
 - Generalized the FranceTV proxy domain group to `ftven.fr`, covering all current and future subdomains for resolver, license and generated manifest requests.
 
 - FranceTV now groups `cloudingest.ftven.fr` with its metadata, authorization and DRM origins for shared eligible proxy defaults, including generated manifest URLs.
@@ -588,6 +592,34 @@ All notable changes to the server workspace are recorded here.
 
 
 #### Fixed
+
+- Antenne Réunion live listings now expose the official logo for each channel through the CDN `channel_logo` descriptor, independently of EPG availability. The existing source-check contract now requires channel logos.
+
+- LN24 live listings now expose the configured service logo as the channel logo, independently of guide availability. The existing source-check contract now requires it.
+
+- ARTE guide programs now estimate `end` from the scheduled start plus the positive integer content duration in seconds, entirely in YAML. This restores duration-based grid widths and current-program selection and retains overnight intervals intersecting the requested window. Missing or invalid durations keep ends unknown; replay bounds remain unused, and content-based ends may differ from actual broadcast boundaries.
+
+- ARTE live listings now expose the configured service logo as the channel logo. Updated the existing source-check contract to require it and documented why unknown-end guide cells can hide valid program artwork while retaining it in their popup.
+
+- France TV live listings now collect every program in each HTML channel block, including cards without replay links, and normalize LCP/France Inter aliases while preserving mobile playback identifiers. Missing Sport, Docs, Séries and La chaîne des Maternelles logos are extracted from the web SVG sprite as standalone SVG data URLs. Optional sprite failures preserve guide programs, and optional guide failures preserve mobile channels/current broadcasts. Real-provider checks returned 15 channels with logos and 464 programs in the tested day, versus 57 before correction; the existing source-check contract now requires channel logos.
+
+- RTL Play live listings now expose channel logos from the web guide’s `logoUrl`, with logos also provided for all six declarative fallback channels. Updated the existing source-check contract to require a channel logo.
+
+- Restored channel-level `img/logo > link` in M6 Play, TF1+ and TV5MONDEplus live listings. M6 uses live API logo assets plus the public menu sprite for Gulli/FAST channels; TF1 uses channel decoration logos, and TV5MONDE exposes its existing official channel images as logos. Existing live-source checks now require channel logos.
+
+- TV5MONDEplus `list_lives` now retrieves the public TV guide for TV5MONDE FBS and Info, follows bounded pagination with an accepted page size, and filters UTC broadcasts to the requested window. Broadcast timestamps preserve repeated programs and guide durations supply ends. All four existing streams remain available; Chefs/Voyage retain empty guides because the provider publishes no programs for them in this API.
+
+- ARTE `list_lives` now retrieves the daily TV guide behind `/fr/guide/`, joins scheduled broadcasts to `LIVE`, and filters the requested window. Broadcast timestamps identify occurrences so repeated programs are retained. Replay availability bounds and video duration are not used to invent broadcast ends; guide failures preserve the channel with diagnostics.
+
+- LN24 `list_lives` now extracts daily programs from the public TV guide, using the active response date when LN24 clamps unavailable dates. Belgian local times and overnight endings are converted to UTC before deduplication and exact-window filtering. Optional guide failures preserve the live channel.
+
+- Antenne Réunion `list_lives` now retrieves the EPG used by channel guide subpages for all streams and joins programs by channel ID. One optional request covers the requested window, with UTC timestamps, deduplication and exact-window filtering. EPG failures retain selectable channels with empty guides and diagnostics.
+
+- RTLplay `list_lives` now extracts all published programs from the public web TV guide instead of only the home storefront's current slots. Stable channel IDs retain the six existing playback identifiers, interval normalization filters the requested window, and missing channels or guide failures retain the declarative fallback. The guide request uses a dedicated User-Agent accepted by the web endpoint.
+
+- TF1 `list_lives` now uses the public web live guide, including TV, event, partner and digital channels, and returns available current, next and tonight programs instead of only the Android home rail’s current program. Existing interval normalization deduplicates slots and filters the requested window; this source does not expose a complete daily schedule.
+
+- Live guide stage 7 removes incomplete France TV channel cards before joining programs, retaining channels with empty guides. The existing provider scenario now returns 16 valid channels and no invalid entry. Completed the delivery evidence and limits: Stream checks, existing Scrapyfy enrichment/cache scenarios, frontend checks, actual REST/Wry macOS IPC and local MP4 playback pass. A live 14-source snapshot returns 78 channels/187 programs. France TV/M6/TF1 source scenarios pass; RTLplay search, ARTE live resolution and LN24 stream extraction have explicit observed failures. France 2 descriptors resolve but a real browser attempt yields no decoded playing frame within 65 seconds; provider video/DRM/rights and Windows/Linux UI remain open, alongside undelivered mewatch live.
 
 - mewatch `get_entry` now exposes the first available trailer through `trailer.resolver`, with a `resolve_stream` query reusing the existing video extraction.
 
@@ -834,6 +866,34 @@ All notable changes to the server workspace are recorded here.
 
 #### Changed
 
+- Live program popup titles now appear at the start of the text beside the artwork, instead of above the image. Narrow screens retain the stacked layout.
+
+- Live guide channel/program popups now hide on mouse movement and reopen only after the cursor stays still for one second. Other card previews keep their existing hover behavior.
+
+- Live guide channel and program hover popups now follow the mouse cursor instead of their cell bounds, preserving viewport limits and the one-second opening delay. Keyboard previews and other card surfaces retain card anchoring.
+
+- Live program popup text now flows around artwork and continues below it. Channel/program popups show the source display name from service metadata instead of its code, omitting unavailable names.
+
+- Live program popups place text beside artwork when space allows and wrap it below on narrow screens.
+
+- Live program cells now use the shared delayed card popup with complete times and available artwork, episode title, channel/source and description, including hover previews for non-selectable programs. Shared popup positions stay inside the viewport when their anchors are wider than the visible grid.
+
+- Live channel tooltips now reuse the home/category card popup, showing the channel name and source. Shared card previews across home, categories, sources and live channels open after one second of hover or focus, with pending openings cancelled on leave or unmount.
+
+- Centered live TV channel logos horizontally and vertically, moved the source into a tooltip with the channel name, and kept the selection label from shifting the logo.
+
+- Expanded the live TV guide to the available viewport height below the app toolbar, with its title, wrapping controls and status messages included in the height limit.
+
+- Removed the live TV guide help paragraphs about program selection, partial coverage and the user time zone, along with their unused French/English translations.
+
+- Reworked `/lives` into a compact TV grid on desktop and mobile: shared horizontal scrolling, sticky channel identities, 15-minute time ticks and a now marker. Program positions and widths follow timestamps/durations, with text beside artwork and no gaps between cells. Removed the repeated current-stream action text; unknown ends remain explicit with a bounded visual slot.
+- Doubled the `/lives` guide's 15-minute interval width from 120 to 240 pixels, scaling program blocks and timestamp positions together.
+- Live guide artwork now fills each row height. Program time ranges hide when they do not fit and show the UTC offset only at the end; removed the textual On now marker. The grid now scrolls vertically within a bounded area and keeps its time axis visible.
+- Live program borders now surround artwork as well as text; narrow cells hide artwork instead of shrinking it. Channel logos fill the available identity area without distortion and replace the visible channel name, with an accessible label and a name fallback for missing or failed logos.
+- Channel headers now launch live playback as a single keyboard-accessible button, replacing the separate Watch live button. Current-program artwork stays visible beside its text during horizontal scrolling and hides when the visible cell area is too narrow.
+- Live guide controls now place Now before a date selector flanked by previous/next local-day buttons. Only currently airing programs are selectable, while channel headers stay playable on every date; updated French/English help and specifications. Artwork hides whenever it prevents complete program text from fitting, and grid separators are white.
+- Restored the theme primary color for current-program outlines, softened the remaining live grid borders to white at 50% opacity, and centered/bolded channel and program titles and time-axis headings.
+
 - Placed Settings above Delay in the player subtitle menu and added a separator below Delay.
 
 - Removed button borders from audio and subtitle language drag handles.
@@ -876,6 +936,12 @@ All notable changes to the server workspace are recorded here.
 - All control bar popup menus now share one height budget instead of the previous per-menu limits: a grown menu stops 10px below the top of the player and scrolls beyond that point. The budget is recomputed on player resize and fullscreen changes, so it follows the real player height in every layout. The popup's bottom spacing is fixed in pixels instead of being sized in `em` from each control's font size, so the playback rate menu opens at the same height as the other menus. Both server pickers — the control bar popup and the pre-playback action bar — are capped at 85% of the player width.
 
 #### Fixed
+
+- The live TV guide's sticky time axis and channel column now blur the programs scrolling beneath them with `--backdrop-filter-medium`, so the overlap reads as frosted glass instead of showing sharp program cells through the translucent background.
+
+- Live TV program blocks now show both vertical borders in translucent white, keeping the left edge visible beside artwork when a gap separates the block from the previous program. Current-program outlines retain the theme color.
+
+- Constrained the live TV guide to the available content width and allowed the entry details container to shrink within the app layout, keeping timeline scrolling inside the grid.
 
 - Restored audio-button hiding when at most one audio track is available, excluding Settings from that count. Audio menu icons, labels and popup sizing now use the same layout as the subtitle menu.
 

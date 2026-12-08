@@ -3,7 +3,13 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 /** Supported popup placements relative to the anchor card. */
 export type MediaCardPreviewPlacement = 'right' | 'left' | 'top' | 'bottom'
 
-/** Gap between the popup and the anchor card, in pixels. */
+/** Cursor position in viewport coordinates for pointer-anchored previews. */
+export interface MediaCardPreviewPointer {
+  x: number
+  y: number
+}
+
+/** Gap between the popup and its anchor, in pixels. */
 const PLACEMENT_GAP = 10
 
 interface UseMediaCardPreviewPositionOptions {
@@ -13,6 +19,8 @@ interface UseMediaCardPreviewPositionOptions {
   popupRef: Ref<HTMLElement | null>
   /** Getter indicating whether the popup is currently visible. */
   isOpen: () => boolean
+  /** Optional cursor anchor; null keeps the card anchor for keyboard focus. */
+  pointerPosition?: () => MediaCardPreviewPointer | null
 }
 
 interface MediaCardPreviewPositionState {
@@ -30,9 +38,9 @@ interface MediaCardPreviewPositionState {
  * Measures the anchor card and the popup, then computes a fixed position
  * that keeps the popup next to the card. Placement prefers the right side
  * and falls back to left, then top, then bottom depending on the available
- * viewport space.
+ * viewport space. A supplied cursor position replaces card measurements.
  *
- * @param options Anchor element, popup element and visibility state.
+ * @param options Anchor element, optional cursor position, popup element and visibility state.
  * @returns Reactive position state and placement used by the popup wrapper.
  */
 export function useMediaCardPreviewPosition(options: UseMediaCardPreviewPositionOptions) {
@@ -59,7 +67,7 @@ export function useMediaCardPreviewPosition(options: UseMediaCardPreviewPosition
    * @param popupRect Bounding rectangle of the popup.
    * @param viewportWidth Current viewport width.
    * @param viewportHeight Current viewport height.
-   * @returns Preferred placement, or the right side when nothing fits.
+   * @returns Preferred placement, or the right side before viewport clamping when nothing fits.
    */
   function findFittingPlacement(
     anchorRect: DOMRect,
@@ -144,13 +152,16 @@ export function useMediaCardPreviewPosition(options: UseMediaCardPreviewPosition
   function updatePosition(): void {
     const anchor = options.anchorRef.value
     const popup = options.popupRef.value
+    const pointer = options.pointerPosition?.()
 
-    if (!anchor || !popup || !options.isOpen()) {
+    if ((!anchor && !pointer) || !popup || !options.isOpen()) {
       state.value = { ...state.value, visible: false }
       return
     }
 
-    const anchorRect = anchor.getBoundingClientRect()
+    const anchorRect = pointer
+      ? new DOMRect(pointer.x, pointer.y, 0, 0)
+      : anchor!.getBoundingClientRect()
     // Force a reflow if the popup has not been laid out yet, so getBoundingClientRect returns accurate dimensions.
     const popupRect = popup.getBoundingClientRect()
     const viewportWidth = window.innerWidth
@@ -159,8 +170,8 @@ export function useMediaCardPreviewPosition(options: UseMediaCardPreviewPosition
     const placement = findFittingPlacement(anchorRect, popupRect, viewportWidth, viewportHeight)
 
     state.value = {
-      left: Math.round(computeLeft(anchorRect, popupRect, placement)),
-      top: Math.round(computeTop(anchorRect, popupRect, placement)),
+      left: Math.round(Math.max(8, Math.min(computeLeft(anchorRect, popupRect, placement), viewportWidth - popupRect.width - 8))),
+      top: Math.round(Math.max(8, Math.min(computeTop(anchorRect, popupRect, placement), viewportHeight - popupRect.height - 8))),
       placement,
       visible: true,
     }
@@ -202,6 +213,8 @@ export function useMediaCardPreviewPosition(options: UseMediaCardPreviewPosition
       updatePosition()
     },
   )
+
+  watch(() => options.pointerPosition?.(), updatePosition)
 
   onMounted(() => {
     window.addEventListener('resize', handleResize)

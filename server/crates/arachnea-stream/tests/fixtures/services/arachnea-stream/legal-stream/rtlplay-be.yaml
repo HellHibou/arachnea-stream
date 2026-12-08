@@ -134,6 +134,7 @@ steps:
       required_non_empty:
         - ["title"]
         - ["link"]
+        - ["img/logo", "link"]
       optional_fields:
         - path: ["programs"]
           type: array

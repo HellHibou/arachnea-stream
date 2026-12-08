@@ -876,6 +876,11 @@ queries:
             actions:
               - type: format_text
                 argument: "ARTE"
+          - name: img/logo > link
+            type: string
+            actions:
+              - type: format_text
+                argument: "{service_logo}"
           - name: key
             type: string
             actions:
@@ -901,6 +906,94 @@ queries:
             actions:
               - type: format_text
                 argument: "ARTE"
+      - name: guide-url
+        type: string[]
+        actions:
+          - type: format_text
+            argument: |
+              var urls = [];
+              for (var day = Math.floor(({start} - 86400) / 86400) * 86400; day < {end} + 86400; day += 86400) {
+                urls.push("{api_base}/web/pages/TV_GUIDE/?day=" + new Date(day * 1000).toISOString().slice(0, 10));
+              }
+              document.write(urls.join("\n"));
+          - {type: exec_js, timeout_ms: 1000}
+          - type: regex_find_all
+            pattern: '(?s)^document_write=(.+)$'
+            format: '{1}'
+          - {type: split, argument: "\n"}
+        sub_queries:
+          - scraper_type: json
+            optional: true
+            target: parent
+            row_pointer: /
+            entries:
+              - name: guide
+                type: object[]
+                pointer: /zones/*[code/name=listing_TV_GUIDE]/data/*
+                select: all
+                entries:
+                  - name: channel
+                    type: string
+                    actions:
+                      - {type: format_text, argument: LIVE}
+                  - name: key
+                    type: string
+                    pointer: /availability/upcomingDate
+                  - name: title
+                    type: string
+                    pointer: /title
+                  - name: title/alt
+                    type: string
+                    pointer: /subtitle
+                  - name: description
+                    type: string
+                    pointer: /shortDescription
+                  - name: genre
+                    type: string[]
+                    pointer: /genre/label
+                  - name: duration
+                    type: string
+                    pointer: /durationLabel
+                  - name: _duration-seconds
+                    type: number
+                    pointer: /duration
+                    actions:
+                      - type: regex_find_all
+                        pattern: '^([1-9][0-9]*)$'
+                        format: '{1}'
+                  - name: start
+                    type: number
+                    pointer: /availability/upcomingDate
+                    actions:
+                      - {type: get_date, format: unix_timestamp, timezone: GMT}
+                  - *common_image_landscape
+    post_process:
+      # Content duration estimates the end; replay availability bounds are unrelated.
+      - type: compute_items_field
+        source: guide
+        target: end
+        expression: '{from} + {duration}'
+        variables:
+          from: {path: start, scope: current}
+          duration: {path: _duration-seconds, scope: current}
+      - type: filter_fields
+        source: guide
+        field: title
+        pattern: '.*'
+        remove: [_duration-seconds]
+      - type: join_items
+        source: entries
+        key: key
+        enrichment: guide
+        foreign_key: channel
+        target: programs
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
 
   - name: get_live
     scraper_type: static

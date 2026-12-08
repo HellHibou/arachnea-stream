@@ -427,6 +427,7 @@ const emit = defineEmits<{
 
 <style scoped>
 .entry-details {
+   min-width: 0;
    position: relative;
    z-index: 1;
  }

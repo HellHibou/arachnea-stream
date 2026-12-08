@@ -1170,6 +1170,14 @@ queries:
           - name: tags
             type: string[]
             pointer: /tags
+          - name: img/logo > link
+            type: string
+            select: first
+            actions:
+              - type: build_url
+                base: "{cdn_base_url}/proxy/imgdata?type=channel_logo&objectId={id}&languageId={language_id}"
+                fields:
+                  id: /idChannel
           - name: img/poster > link
             type: string
             select: first
@@ -1182,6 +1190,74 @@ queries:
             type: string
             select: first
             actions: *actions_channel_image_to_url
+      - name: guide-url
+        type: string
+        actions:
+          - type: format_text
+            argument: "{base_url}/proxy/epg"
+        sub_queries:
+          - scraper_type: json
+            optional: true
+            target: parent
+            request_method: post
+            request_headers: *request_headers_json
+            request_body_actions:
+              - type: format_text
+                argument: |
+                  document.write("type=anonymous&languageId={language_id}&midnight={start}&startHour=0&endHour=" + Math.ceil(({end} - {start}) / 3600));
+              - {type: exec_js, timeout_ms: 1000}
+              - type: regex_find_all
+                pattern: '^document_write=(.+)$'
+                format: '{1}'
+            row_pointer: /
+            entries:
+              - name: guide
+                type: object[]
+                pointer: /result/epg/*/*
+                select: all
+                entries:
+                  - name: channel
+                    type: string
+                    pointer: /id_channel
+                  - name: key
+                    type: string
+                    pointer: /id_epg
+                  - name: title
+                    type: string
+                    pointer: /title
+                  - name: description
+                    type: string
+                    pointer: /synopsis
+                  - name: genre
+                    type: string[]
+                    pointer: /genre
+                  - name: start
+                    type: number
+                    pointer: /startutc
+                  - name: end
+                    type: number
+                    pointer: /endutc
+                  - name: img/landscape > link
+                    type: string
+                    actions:
+                      - type: build_url
+                        base: "{cdn_base_url}/proxy/imgdata?type=broadcast_epg&objectId={id}&languageId={language_id}"
+                        fields:
+                          id: /id_epg
+    post_process:
+      - type: join_items
+        source: entries
+        key: key
+        enrichment: guide
+        foreign_key: channel
+        target: programs
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
 
   - name: get_live
     scraper_type: static

@@ -38,6 +38,9 @@ constants:
   - name: api_root
     value: https://android.middleware.6play.fr/6play/v2/platforms/m6group_androidmob/services
     description: Base URL of the public 6play Android middleware API.
+  - name: live_channel_logo_sprite
+    value: https://assets-bundle.6cloud.fr/m6/24/svg-sprite/marginless.svg
+    description: Public M6 menu sprite used for channel logos absent from the live API images.
   - name: image_root
     value: https://images.6play.fr/v1/images
     description: Base URL used to build image assets from external keys.
@@ -1527,6 +1530,19 @@ queries:
             actions:
               - type: format_text
                 argument: "{base_url}/{}/direct"
+          - name: img/logo > link
+            type: string
+            select: first
+            pointer: /service_display/images/*[role=logo]/external_key
+            actions: *actions_image_key_to_url
+          - name: img/logo > link
+            type: string
+            select: first
+            pointer: /live/channel/code_url
+            actions:
+              - type: regex_find_all
+                pattern: '^(gulli|fast3|fast7|fast8|fast14|fast6|fast9)$'
+                format: "{live_channel_logo_sprite}#{1}"
           - name: programs
             type: object[]
             nullable: false

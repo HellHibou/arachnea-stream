@@ -462,17 +462,117 @@ queries:
   # catalogue endpoint. Keep their direct URLs as the player targets.
   # ---------------------------------------------------------------------------
   - name: list_lives
-    scraper_type: static
+    scraper_type: html
+    base_url: "{base_url}"
+    query_url: "{base_url}/fr/guide-tv"
+    input_html: "<html></html>"
+    row_selector: html
     media_types:
       - video/live
     result_item_field: entries
     entries:
       - name: entries
         type: object[]
+        selector: channel
         entries:
           - name: programs
             type: object[]
             nullable: false
+      - name: guide-url
+        type: string[]
+        actions:
+          - type: format_text
+            argument: |
+              var urls = [];
+              for (var day = Math.floor(({start} - 86400) / 86400) * 86400; day < {end} + 86400; day += 86400) {
+                var date = new Date(day * 1000).toISOString().slice(0, 10);
+                [6, 18].forEach(function(channel) {
+                  urls.push("{base_url}/api/psi/programs-grid?language=fr&timezone=UTC&channel=" + channel + "&day=" + date + "&page=1&limit=60");
+                });
+              }
+              document.write(urls.join("\n"));
+          - {type: exec_js, timeout_ms: 1000}
+          - type: regex_find_all
+            pattern: '(?s)^document_write=(.+)$'
+            format: '{1}'
+          - {type: split, argument: "\n"}
+        sub_queries:
+          - scraper_type: json
+            optional: true
+            target: parent
+            row_pointer: /
+            entries: &tv5_guide_entries
+              - name: guide
+                type: object[]
+                pointer: /data/programs/*
+                select: all
+                entries:
+                  - name: channel
+                    type: string
+                    pointer: /channelId
+                    actions:
+                      - type: map
+                        argument:
+                          "6": tv5monde-fbs
+                          "18": tv5monde-info
+                  - name: key
+                    type: string
+                    pointer: /publishDate
+                  - name: title
+                    type: string
+                    pointer: /title
+                  - name: title/alt
+                    type: string
+                    pointer: /episodeTitle
+                  - name: description
+                    type: string
+                    pointer: /summary
+                  - name: genre
+                    type: string[]
+                    pointer: /category
+                  - name: start
+                    type: number
+                    pointer: /publishDate
+                    actions:
+                      - {type: get_date, format: unix_timestamp, timezone: GMT}
+                  - name: duration
+                    type: string
+                    pointer: /duration
+                  - name: _duration-seconds
+                    type: number
+                    pointer: /duration
+                    actions:
+                      - type: regex_find_all
+                        pattern: '^(\d+):([0-5]\d)$'
+                        format: '{1} * 3600 + {2} * 60'
+                      - type: math_formula
+                  - name: img/landscape > link
+                    type: string
+                    pointer: /image
+            sub_queries:
+              - scraper_type: json
+                context_pointer: /data/pagination
+                context_select: first
+                request_pointer: /total_pages
+                request_actions:
+                  - type: format_text
+                    argument: |
+                      var pages = Number("{}");
+                      if (!Number.isInteger(pages) || pages < 0 || pages > 3) throw new Error("TV5MONDE guide pagination limit exceeded");
+                      var urls = [];
+                      for (var page = 2; page <= pages; page++) urls.push("{request_url}".replace("&page=1&", "&page=" + page + "&"));
+                      document.write(urls.join("\n"));
+                  - {type: exec_js, timeout_ms: 1000}
+                  - type: regex_find_all
+                    pattern: '(?s)^document_write=(.+)$'
+                    format: '{1}'
+                  - {type: split, argument: "\n"}
+                row_pointer: /
+                entries: *tv5_guide_entries
+    post_process:
+      - type: append_static_items
+        target: entries
+        unique_field: key
         items:
           - key: tv5monde-fbs
             title: "TV5MONDE"
@@ -480,6 +580,7 @@ queries:
             media-type: video/live
             link: "https://ott.tv5monde.com/Content/HLS/Live/channel(fbs)/variant.m3u8"
             web-link: "https://www.tv5monde.com/fr/direct"
+            img/logo > link: "https://psi.tv5monde.com/media/static/default/lives/tv5monde-logo.png"
             img/landscape > link: "https://psi.tv5monde.com/media/static/default/lives/tv5monde-logo.png"
           - key: tv5monde-info
             title: "TV5MONDE Info"
@@ -487,6 +588,7 @@ queries:
             media-type: video/live
             link: "https://ott.tv5monde.com/Content/HLS/Live/channel(info)/variant.m3u8"
             web-link: "https://www.tv5monde.com/fr/direct"
+            img/logo > link: "https://psi.tv5monde.com/media/static/default/lives/tv5monde-info.png"
             img/landscape > link: "https://psi.tv5monde.com/media/static/default/lives/tv5monde-info.png"
           - key: tv5mondeplus-chefs
             title: "TV5MONDE+ Chefs"
@@ -494,6 +596,7 @@ queries:
             media-type: video/live
             link: "https://tvf-tv5ch.otteravision.com/tvf/tv5ch/tv5ch.m3u8"
             web-link: "https://www.tv5mondeplus.com/"
+            img/logo > link: "https://psi.tv5monde.com/media/static/default/lives/tv5monde-chef.png"
             img/landscape > link: "https://psi.tv5monde.com/media/static/default/lives/tv5monde-chef.png"
           - key: tv5mondeplus-voyage
             title: "TV5MONDE+ Voyage"
@@ -501,7 +604,33 @@ queries:
             media-type: video/live
             link: "https://api-ott.tv5monde.com/loggingmediaurlpassthrough/a.m3u8?version=12&id=172&partner=tv5mondeplus"
             web-link: "https://www.tv5mondeplus.com/"
+            img/logo > link: "https://psi.tv5monde.com/media/static/default/lives/tv5monde-voyage.png"
             img/landscape > link: "https://psi.tv5monde.com/media/static/default/lives/tv5monde-voyage.png"
+      - type: compute_items_field
+        source: guide
+        target: end
+        expression: '{from} + {duration}'
+        variables:
+          from: {path: start, scope: current}
+          duration: {path: _duration-seconds, scope: current}
+      - type: filter_fields
+        source: guide
+        field: title
+        pattern: '.*'
+        remove: [_duration-seconds]
+      - type: join_items
+        source: entries
+        key: key
+        enrichment: guide
+        foreign_key: channel
+        target: programs
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
 
   - name: get_live
     scraper_type: static

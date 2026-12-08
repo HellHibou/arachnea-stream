@@ -29,26 +29,44 @@ interface UseMediaCardPreviewOptions {
 export function mediaCardPreview(options: UseMediaCardPreviewOptions) {
   /** Reference to the card root element. */
   const cardRef = ref<HTMLElement | null>(null)
+  let openTimer: ReturnType<typeof setTimeout> | null = null
+  let isOpen = false
+
+  /** Cancels an opening that has not reached the shared one-second delay. */
+  function cancelPendingOpen(): void {
+    if (openTimer !== null) {
+      clearTimeout(openTimer)
+      openTimer = null
+    }
+  }
 
   watch(cardRef, (element) => {
     options.onRootChange?.(element)
   }, { immediate: true })
 
   onBeforeUnmount(() => {
+    cancelPendingOpen()
     options.onRootChange?.(null)
   })
 
   /**
-   * Opens the hover and focus preview for the current card.
+   * Opens the hover and focus preview after one second of sustained interaction.
    */
   function openPreview(): void {
-    options.onOpen()
+    if (openTimer !== null || isOpen) return
+    openTimer = setTimeout(() => {
+      openTimer = null
+      isOpen = true
+      options.onOpen()
+    }, 1000)
   }
 
   /**
    * Closes the hover preview as soon as the pointer leaves the card.
    */
   function closePreview(): void {
+    cancelPendingOpen()
+    isOpen = false
     options.onClose()
   }
 
@@ -64,7 +82,7 @@ export function mediaCardPreview(options: UseMediaCardPreviewOptions) {
       return
     }
 
-    options.onClose()
+    closePreview()
   }
 
   return {

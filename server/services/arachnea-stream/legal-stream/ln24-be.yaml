@@ -630,49 +630,163 @@ queries:
     scraper_type: html
     base_url: "{base_url}"
     query_url: "{base_url}/en-direct"
+    input_html: "<html></html>"
     media_types:
       - video/live
     row_selector: "html"
     result_item_field: entries
     entries:
-      - name: programs
+      - name: entries
         type: object[]
-        nullable: false
-      - name: source
-        type: string
+        entries:
+          - name: programs
+            type: object[]
+            nullable: false
+          - name: source
+            type: string
+            actions:
+              - type: format_text
+                argument: "{source}"
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: "ln24"
+          - name: title
+            type: string
+            actions:
+              - type: format_text
+                argument: "LN24"
+          - name: img/logo > link
+            type: string
+            actions:
+              - type: format_text
+                argument: "{service_logo}"
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: "video/live"
+          - name: link
+            type: string
+            actions:
+              - type: format_text
+                argument: "ln24"
+          - name: web-link
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/en-direct"
+          - name: channel
+            type: string
+            actions:
+              - type: format_text
+                argument: "LN24"
+      - name: guide-url
+        type: string[]
         actions:
           - type: format_text
-            argument: "{source}"
-      - name: key
-        type: string
-        actions:
-          - type: format_text
-            argument: "ln24"
-      - name: title
-        type: string
-        actions:
-          - type: format_text
-            argument: "LN24"
-      - name: media-type
-        type: string
-        actions:
-          - type: format_text
-            argument: "video/live"
-      - name: link
-        type: string
-        actions:
-          - type: format_text
-            argument: "ln24"
-      - name: web-link
-        type: string
-        actions:
-          - type: format_text
-            argument: "{base_url}/en-direct"
-      - name: channel
-        type: string
-        actions:
-          - type: format_text
-            argument: "LN24"
+            argument: |
+              var urls = [];
+              for (var day = Math.floor(({start} - 86400) / 86400) * 86400; day < {end} + 86400; day += 86400) {
+                urls.push("{base_url}/programme-tv/?jour=" + new Date(day * 1000).toISOString().slice(0, 10));
+              }
+              document.write(urls.join("\n"));
+          - {type: exec_js, timeout_ms: 1000}
+          - type: regex_find_all
+            pattern: '(?s)^document_write=(.+)$'
+            format: '{1}'
+          - {type: split, argument: "\n"}
+        sub_queries:
+          - scraper_type: html
+            optional: true
+            target: parent
+            row_selector: html
+            entries:
+              # LN24 clamps unavailable dates; use the actual selected day.
+              - name: _guide-date
+                type: string[]
+                selector: 'a.tv-guide-date.is-active'
+                select: first
+                actions:
+                  - {type: get_attribut, argument: href}
+                  - type: regex_find_all
+                    pattern: '[?&]jour=(\d{4}-\d{2}-\d{2})'
+                    format: '{1}'
+                  - type: extract_variables
+                    pattern: '^(\d{4}-\d{2}-\d{2})$'
+                    name: '@ln24_day'
+                    value: '{1}'
+                    on_duplicate: replace
+              - name: guide
+                type: object[]
+                selector: article.tv-guide-item
+                select: all
+                entries:
+                  - name: channel
+                    type: string
+                    actions:
+                      - {type: format_text, argument: ln24}
+                  - name: title
+                    type: string
+                    selector: '.details h3'
+                    actions:
+                      - type: get_text
+                  - name: title/alt
+                    type: string
+                    selector: '.details .episode'
+                    actions:
+                      - type: get_text
+                  - name: description
+                    type: string
+                    selector: '.details .description'
+                    actions:
+                      - type: get_text
+                  - name: start
+                    type: number
+                    selector: '.tv-guide-item__time .start'
+                    actions:
+                      - type: get_text
+                      - type: regex_find_all
+                        pattern: '^(\d{2})h(\d{2})$'
+                        format: '{@ln24_day} {1}:{2}:00'
+                      - type: replace_variables
+                      - {type: get_date, format: unix_timestamp, timezone: Europe/Brussels}
+                  - name: end
+                    type: number
+                    selector: '.tv-guide-item__time'
+                    actions:
+                      - type: get_text
+                      - type: regex_find_all
+                        pattern: '(\d{2})h(\d{2})\s*—\s*(\d{2})h(\d{2})'
+                        format: |
+                          var day = new Date("{@ln24_day}T00:00:00Z");
+                          if (Number("{3}") * 60 + Number("{4}") <= Number("{1}") * 60 + Number("{2}")) day.setUTCDate(day.getUTCDate() + 1);
+                          document.write(day.toISOString().slice(0, 10) + " {3}:{4}:00");
+                      - type: replace_variables
+                      - {type: exec_js, timeout_ms: 1000}
+                      - type: regex_find_all
+                        pattern: '^document_write=(.+)$'
+                        format: '{1}'
+                      - {type: get_date, format: unix_timestamp, timezone: Europe/Brussels}
+                  - name: img/landscape > link
+                    type: string
+                    selector: '.visual img'
+                    actions: *actions_get_src_resolve
+    post_process:
+      - type: join_items
+        source: entries
+        key: key
+        enrichment: guide
+        foreign_key: channel
+        target: programs
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
   # --------------------------------------------------------------------------
   # Get live stream
   # --------------------------------------------------------------------------

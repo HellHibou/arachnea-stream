@@ -1250,14 +1250,6 @@ queries:
           - name: key
             type: string
             select: first
-            pointer: /channel/si_id
-          - name: key
-            type: string
-            select: first
-            pointer: /partner/si_id
-          - name: key
-            type: string
-            select: first
             pointer: /channel/channel_path
           - name: key
             type: string
@@ -1367,63 +1359,115 @@ queries:
           - scraper_type: html
             optional: true
             target: parent
-            row_selector: li
+            row_selector: html
             entries:
-              - name: guide
+              - name: entries
                 type: object[]
+                selector: 'div:has(> div > h2 > svg[data-type="channel"])'
+                select: all
                 entries:
-                  - name: channel
+                  - name: key
                     type: string
-                    selector: 'a[data-card-link]'
+                    selector: 'h2 svg[data-type="channel"]'
                     select: first
                     actions:
-                      - {type: get_attribut, argument: href}
-                      - type: regex_find_all
-                        pattern: '^/([^/]+)/'
-                        format: '{1}'
-                  - name: title
-                    type: string
-                    selector: 'time[datetime]:not([datetime^="P"]) + div > span:first-child'
-                    select: first
-                    actions:
-                      - type: get_text
-                  - name: title/alt
-                    type: string
-                    selector: 'time[datetime]:not([datetime^="P"]) + div > span:nth-child(2)'
-                    select: first
-                    actions:
-                      - type: get_text
-                  - name: start
-                    type: number
-                    selector: 'time[datetime]:not([datetime^="P"])'
-                    select: first
-                    actions:
-                      - {type: get_attribut, argument: datetime}
-                      - {type: get_date, format: unix_timestamp, timezone: GMT}
-                  - name: end
-                    type: number
-                    actions:
-                      - type: get_html
-                      - type: regex_find_all
-                        pattern: '(?s)datetime="([0-9T:Z.\-]+)".*?datetime="P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?"'
-                        format: 'document.write(Math.floor(Date.parse("{1}") / 1000) + Number("{2}") * 86400 + Number("{3}") * 3600 + Number("{4}") * 60 + Number("{5}"));'
-                      - {type: exec_js, timeout_ms: 1000}
-                      - type: regex_find_all
-                        pattern: '^document_write=(\d+)$'
-                        format: '{1}'
-                  - name: img/landscape > link
-                    type: string
-                    selector: 'a[data-card-link] img'
-                    select: first
-                    actions:
-                      - {type: get_attribut, argument: src}
+                      - {type: get_attribut, argument: aria-labelledby}
+                      - type: map
+                        default: '{}'
+                        argument:
+                          lcp-public-senat: lcp
+                          france-inter: radio-france
+                  - name: programs
+                    type: object[]
+                    nullable: false
+                    selector: li
+                    select: all
+                    entries:
+                      - name: title
+                        type: string
+                        selector: 'time[datetime]:not([datetime^="P"]) + div > span:first-child'
+                        select: first
+                        actions:
+                          - type: get_text
+                      - name: title/alt
+                        type: string
+                        selector: 'time[datetime]:not([datetime^="P"]) + div > span:nth-child(2)'
+                        select: first
+                        actions:
+                          - type: get_text
+                      - name: start
+                        type: number
+                        selector: 'time[datetime]:not([datetime^="P"])'
+                        select: first
+                        actions:
+                          - {type: get_attribut, argument: datetime}
+                          - {type: get_date, format: unix_timestamp, timezone: GMT}
+                      - name: end
+                        type: number
+                        actions:
+                          - type: get_html
+                          - type: regex_find_all
+                            pattern: '(?s)datetime="([0-9T:Z.\-]+)".*?datetime="P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?"'
+                            format: 'document.write(Math.floor(Date.parse("{1}") / 1000) + Number("{2}") * 86400 + Number("{3}") * 3600 + Number("{4}") * 60 + Number("{5}"));'
+                          - {type: exec_js, timeout_ms: 1000}
+                          - type: regex_find_all
+                            pattern: '^document_write=(\d+)$'
+                            format: '{1}'
+                      - name: img/landscape > link
+                        type: string
+                        selector: img
+                        select: first
+                        actions:
+                          - {type: get_attribut, argument: src}
+              - name: guide-logo-url
+                type: string
+                selector: 'h2 svg[data-type="channel"] use'
+                select: first
+                actions:
+                  - {type: get_attribut, argument: href}
+                  - {type: regex_replace_all, pattern: '#.*$', replacement: ''}
+                  - {type: format_text, argument: '{base_url}{}'}
+                sub_queries:
+                  - scraper_type: html
+                    optional: true
+                    target: parent
+                    row_selector: 'symbol#sport, symbol#documentaire, symbol#serie, symbol#la-chaine-des-maternelles'
+                    entries:
+                      - name: entries
+                        type: object[]
+                        entries:
+                          - name: key
+                            type: string
+                            actions:
+                              - {type: get_attribut, argument: id}
+                          - name: img/logo > link
+                            type: string
+                            actions:
+                              - type: get_html
+                              - type: regex_replace_all
+                                pattern: '^<symbol\b'
+                                replacement: '<svg xmlns="http://www.w3.org/2000/svg"'
+                              - {type: regex_replace_all, pattern: '</symbol>$', replacement: '</svg>'}
+                              - {type: replace_text, search: '%', replace: '%25'}
+                              - {type: replace_text, search: '#', replace: '%23'}
+                              - {type: replace_text, search: '<', replace: '%3C'}
+                              - {type: replace_text, search: '>', replace: '%3E'}
+                              - {type: replace_text, search: '"', replace: '%22'}
+                              - {type: regex_replace_all, pattern: '\s+', replacement: '%20'}
+                              - {type: format_text, argument: 'data:image/svg+xml,{}'}
     post_process:
-      - type: join_items
+      - type: merge_items_by_field
         source: entries
-        key: key
-        enrichment: guide
-        foreign_key: channel
-        target: programs
+        field: key
+        merge_fields: [programs, img/logo]
+      - type: filter_items
+        source: entries
+        field: link
+        pattern: '\S'
+      - type: filter_items
+        source: entries
+        field: title
+        pattern: '\S'
       - type: normalize_intervals
         source: entries
         nested_source: programs

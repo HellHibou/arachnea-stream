@@ -498,11 +498,11 @@
   },
   "live": {
     "guideTitle": "TV guide",
+    "previousDay": "Previous day",
+    "nextDay": "Next day",
     "guideDate": "Guide date",
     "now": "Now",
     "refreshGuide": "Refresh",
-    "guideActionHelp": "Every selection opens the channel’s current live stream, including past or future programs. Available programs may cover only part of the day.",
-    "localTimeZone": "Times in your time zone: {timeZone}.",
     "loadingGuide": "Loading the TV guide…",
     "retainedGuideDate": "Showing programs for {date}; the requested date is not available yet.",
     "watchLive": "Watch live",

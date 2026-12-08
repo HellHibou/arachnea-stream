@@ -2,7 +2,7 @@
 import { toRef, useTemplateRef, watch } from 'vue'
 
 import type { CatalogItem, ThumbnailOrientation } from '@/types/media'
-import { useMediaCardPreviewPosition } from '@/composables/media-card/useMediaCardPreviewPosition'
+import { useMediaCardPreviewPosition, type MediaCardPreviewPointer } from '@/composables/media-card/useMediaCardPreviewPosition'
 
 import MediaCardDetailsContent from './MediaCardDetailsContent.vue'
 
@@ -18,6 +18,8 @@ interface Props {
    * Stable title shown when the backend title is missing.
    */
   displayTitle: string
+  /** Whether to render the shared heading above the content. @default true */
+  showTitle?: boolean
   /**
    * Indicates whether the preview should currently be visible.
    */
@@ -34,10 +36,12 @@ interface Props {
    * Root element of the card used as the popup anchor.
    */
   anchorRef: HTMLElement | null
+  /** Cursor anchor for live guide hover previews; null uses the card. @default null */
+  pointerPosition?: MediaCardPreviewPointer | null
 }
 
-/** Component props without defaults. */
-const props = defineProps<Props>()
+/** Component props with an optional cursor anchor. */
+const props = withDefaults(defineProps<Props>(), { pointerPosition: null, showTitle: true })
 
 const emit = defineEmits<{
   /** Emitted when the popup root element changes. */
@@ -60,6 +64,7 @@ const { position } = useMediaCardPreviewPosition({
   anchorRef: anchor,
   popupRef,
   isOpen: () => props.isPreviewOpen,
+  pointerPosition: () => props.pointerPosition,
 })
 </script>
 
@@ -78,16 +83,18 @@ const { position } = useMediaCardPreviewPosition({
       role="tooltip"
     >
       <!-- Small arrow pointing back to the anchor card. -->
-      <span class="media-card-preview-popup__arrow" aria-hidden="true" />
+      <span v-if="!pointerPosition" class="media-card-preview-popup__arrow" aria-hidden="true" />
       <div
         class="media-card-preview-popup__copy"
         :class="{ 'media-card-preview-popup__copy--landscape': thumbnailOrientation === 'landscape' }"
       >
-        <h3 class="media-card-preview-popup__title">
+        <h3 v-if="showTitle" class="media-card-preview-popup__title">
           {{ displayTitle }}
         </h3>
 
-        <MediaCardDetailsContent :item="item" :service-title="serviceTitle" />
+        <slot>
+          <MediaCardDetailsContent :item="item" :service-title="serviceTitle" />
+        </slot>
       </div>
     </div>
   </Teleport>

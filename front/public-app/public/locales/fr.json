@@ -498,11 +498,11 @@
   },
   "live": {
     "guideTitle": "Programme TV",
+    "previousDay": "Jour précédent",
+    "nextDay": "Jour suivant",
     "guideDate": "Date du programme",
     "now": "Maintenant",
     "refreshGuide": "Actualiser",
-    "guideActionHelp": "Toute sélection ouvre le direct actuel de la chaîne, même pour une émission passée ou future. Les programmes disponibles peuvent ne couvrir qu’une partie de la journée.",
-    "localTimeZone": "Horaires dans votre fuseau : {timeZone}.",
     "loadingGuide": "Chargement du programme TV…",
     "retainedGuideDate": "Programmes affichés pour le {date} ; la date demandée n’est pas encore disponible.",
     "watchLive": "Regarder le direct",

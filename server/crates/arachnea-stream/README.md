@@ -85,7 +85,7 @@ checks without provider calls or explicit skip filters:
 cargo test -p arachnea-stream --all-features
 ```
 
-There are thirteen local tests and five ignored live integration entry points:
+There are fourteen local tests and five ignored live integration entry points:
 all discovered services, one selected service, home, search and entry checks.
 Omitting `--all-features` uses the same policy without optional performance
 diagnostics. An ignored scenario is not counted as successful live coverage.
@@ -978,4 +978,85 @@ After restoring, verify account listing, sign-in, profile selection and saved
 preferences. A relocated desktop installation may require sign-in again because
 the native vault is scoped separately from the database.
 
-Live guide backend execution accepts optional paired integer `start`/`end` Unix seconds, with a maximum span of seven days. Omitted bounds select the current UTC day before cache lookup. Existing live sources declare non-null `programs` arrays; stage 4 nests program metadata, integrates France TV HTML/mobile broadcasts and the M6/W9/6ter/Gulli daily API, and retains current programs for TF1, RTBF, RTLplay and dated M6 FAST slots. RTLplay preserves six declarative channels when its optional storefront fails. ARTE/LN24 and other uncovered channels retain empty guides. mewatch live remains undelivered after another video 403, under the qualified fallback. Frontend migration remains stages 5–6. Optional enrichment failures retain playable channels with diagnostics. Playback continues to use `{source, channel}`. See the [live guide specification](../../../docs/specifications/arachnea-stream-en.md#510-live-channels--list_lives-and-get_live).
+## Live TV guide
+
+`list_lives` accepts paired integer `start`/`end` Unix seconds, spanning at most
+seven days. Omitted bounds resolve the current UTC day before cache lookup.
+All 14 existing live adapters expose non-null `programs` arrays. France TV merges
+mobile channel identities with HTML guide blocks identified by their channel
+heading, including programs without replay links. Channel slugs normalize
+`lcp-public-senat` to `lcp` and `france-inter` to `radio-france`; playback UUIDs
+remain unchanged. Explicit ISO start times and durations supply intervals and
+artwork is extracted independently of replay links. Sport, Docs, Séries and La
+chaîne des Maternelles logos are extracted from the page's SVG sprite as
+standalone, percent-encoded SVG data URLs. The sprite URL is discovered from the
+page rather than hardcoded. Optional sprite failures retain guide programs;
+optional guide failures retain the mobile channels and their current broadcasts.
+Only mobile channels with a name and playback identifier are returned. Coverage
+follows the days published on the web page, without assumed date navigation.
+M6/W9/6ter/Gulli use a bounded daily API. TF1 uses the web live guide for
+TV, event, partner and digital channels, extracting the available current, next
+and tonight slots. Duplicate slots are removed and the requested window is
+applied; this is not a full daily or seven-day schedule. RTLplay reads the public
+web TV guide for all six channels across the provider's published days, converts
+ISO timestamps with explicit offsets and filters the requested window. The guide
+request overrides the application User-Agent because the web endpoint rejects it.
+RTLplay preserves its six declarative channels if optional enrichment fails or a
+channel is absent from the guide. Antenne Réunion uses the same EPG API as its
+channel guide subpages: one optional POST requests all channels from `start` for
+the requested span rounded up to whole hours. Program channel IDs join the
+existing playback IDs; UTC Unix seconds are deduplicated and filtered to the
+exact window. An EPG failure preserves channels with empty program arrays and
+diagnostics. ARTE exposes its configured service logo as the live channel logo
+and retains all guide image resolution candidates. Unknown broadcast ends keep
+a bounded 15-minute visual slot in the frontend; a thumbnail is hidden if that
+slot cannot fit the artwork and text, while the program popup retains it.
+ARTE reads the daily EMAC `TV_GUIDE` pages behind `/fr/guide/`, joins
+programs to `LIVE`, and uses `availability.upcomingDate` as the scheduled UTC
+start. Broadcast times identify occurrences so repeated airings of the same
+program remain distinct. Ends are estimated as scheduled start plus the positive
+integer `duration` in seconds, using the existing YAML `compute_items_field`
+post-process. Missing, zero, negative or otherwise invalid durations leave ends
+unknown. `durationLabel` is display-only, and replay availability bounds never
+supply broadcast ends. Content durations can leave gaps or overlap the next
+scheduled program, so these computed ends are estimates rather than guaranteed
+broadcast boundaries. Daily requests include a one-day margin for ARTE's
+broadcast days crossing midnight, then filter intervals intersecting the exact
+window, including a previous-day program whose computed end falls inside it.
+TV5MONDEplus enriches its four declared streams from the PSI guide behind
+`/fr/guide-tv`: channel 6 maps to TV5MONDE FBS and 18 to TV5MONDE Info. Chefs
+and Voyage retain empty guides because the provider currently returns no guide
+for those FAST channels. Requests use UTC broadcast days with a one-day margin,
+60 items per page and at most three pages per channel/day; exceeding that bound
+fails optional enrichment instead of silently truncating it. Broadcast dates
+identify occurrences, preserving repeated content. Ends use the guide's explicit
+`HH:MM` duration, as its web client does; missing or invalid durations leave ends
+unknown. Exact-window filtering and channel-preserving fallback still apply.
+LN24 reads `/programme-tv/?jour=YYYY-MM-DD` for days covering the
+requested window with a one-day margin. It uses each response's active date
+because LN24 clamps unavailable dates, converts local times with
+`Europe/Brussels`, and advances the calendar day for programs ending past
+midnight. Normalization deduplicates overlapping pages and filters the exact
+window; optional guide failures preserve the LN24 channel. RTBF and dated M6
+FAST slots retain current programs. Uncovered
+channels keep empty guides. mewatch live remains undelivered under its qualified video-403
+fallback. Optional enrichment failures preserve channels with diagnostics;
+playback continues to use `{source, channel}`.
+
+The frontend displays channel programs with local dates and current-program
+metadata. Stage 7 verifies compilation, 14 local Stream tests, existing Scrapyfy
+configuration/enrichment/cache scenarios and frontend type/build/CSS checks.
+Real REST and native Wry/macOS IPC were exercised with isolated stores and a
+local MP4, including conditional replies, invalid windows, off-list routes and
+preserved playback. The standalone validation page did not exercise the full
+application sign-in gate or use personal credentials.
+
+A December 8, 2026 aggregation returns 78 channels and 187 programs from the 14
+adapters. France TV/M6/TF1 provider scenarios pass; RTLplay live operations pass
+but search fails, ARTE live resolution fails and LN24 has no usable stream.
+A real France 2 attempt returns live/stream descriptors but no decoded playing
+frame within 65 seconds. Local MP4 playback and valid descriptors do not prove
+provider video, DRM or geographic rights. Those qualifications, mewatch live and
+Windows/Linux native UI remain explicit follow-ups. See the [live guide
+specification](../../../docs/specifications/arachnea-stream-en.md#510-live-channels--list_lives-and-get_live)
+and the [delivery evidence](../../../docs/dev-tracking/live-tv-guide-analysis.md#lot-7--valider-et-documenter-la-livraison-terminé-avec-réserves-fournisseurs).

@@ -221,7 +221,9 @@ category has no usable banner image.
 `/sources` lists every source advertising `load_home` as landscape
 logo-and-title cards instead of loading an aggregated catalog. Hovering or
 focusing a card opens the same anchored preview style as media cards, showing
-the service title and its metadata facts. `/` resolves the profile’s configured
+the service title and its metadata facts. These shared previews open after one
+second of hover or focus across home, category, source and live channel cards.
+Leaving before the delay ends or unmounting the card cancels the pending opening. `/` resolves the profile’s configured
 default home, and the sidebar `Accueil`/`Home` link always opens `/sources`.
 `/source/:sourceId` loads only the exact backend source selected by the route.
 The navigation source group uses service metadata and registry-derived
@@ -614,18 +616,62 @@ load on demand; timers/listeners are disposed with the view. Refresh errors reta
 the last successful list with an explicit stale notice and leave playback available.
 Program changes update metadata without resolving or restarting the active stream.
 `LiveTvGuide` and `LiveTvChannelRow` now replace the live card collection below
-the player. The native date field requests one local day; Now returns to today
-and reveals the current program in desktop rails. Today's selection follows the
-next midnight automatically. Channels show their logo/name, source, selection and
-Watch live action even when their guide is empty. Program cards show local times
-with UTC offsets, cross-day boundary dates, optional artwork/episode titles and an
-On now marker. Unknown ends remain explicitly unknown. Desktop rails scroll
-horizontally; mobile uses vertical lists. Native buttons/date inputs, visible focus
+the player. Controls appear in the order Now, Previous day, native date field,
+Next day and Refresh. Day arrows advance local calendar dates across month/year
+boundaries and daylight-saving changes. The date field requests one local day; Now returns to today
+and reveals the current timestamp in the shared grid. Today's selection follows the
+next midnight automatically. Channels show a fitted, undistorted logo when available
+(with the name as fallback), centered horizontally and vertically in the header.
+The channel name and source appear in the same anchored popup as home/category
+cards after one second of hover or keyboard focus; the source is hidden below the logo. The selection label remains visible without shifting the logo. The whole channel header is a
+native playback button, including when its guide is empty; there is no separate
+Watch live button. Program cards show local times
+with a single UTC offset at the end of each range, cross-day boundary dates and
+optional artwork/episode titles. Time ranges are hidden when they exceed the
+available width; full times remain available in previews and accessible labels.
+Program cells use the shared card popup after one second of hover (or keyboard
+focus for selectable programs), including past/future cells on hover. The popup
+shows the title, complete time range, available artwork, episode title, channel,
+source display name and description. The program title starts the text beside the
+artwork rather than appearing above the image. Text flows beside the artwork and continues
+underneath once it passes the image height; narrow screens stack the image above
+all text. Channel and program popups resolve source names from service metadata
+and omit the source label if no display name is available. The popup stays within the viewport even for
+long program cells. In the live guide only, channel and program hover popups
+follow the mouse cursor instead of the cell bounds. Keyboard focus keeps a cell
+anchor when no cursor position is available; other card popups keep their existing
+card anchors. In the live guide, mouse movement immediately hides the popup
+and restarts the one-second opening delay; it reappears after the cursor stays
+still for one second. Other card previews keep their existing hover behavior.
+Only programs with known boundaries satisfying `start <= now < end` are selectable;
+past/future programs and unknown-end programs are disabled. Channel headers stay
+selectable for every date. Current programs retain their outline without a textual
+On now label.
+All channels share a timeline in a horizontally and vertically scrollable area
+constrained to the available content width, with horizontal scrolling inside the grid.
+The guide height includes its title, controls and status messages and is limited to
+the viewport height minus the app toolbar and a 32px margin, with sticky channel
+identities, a sticky time axis and 15-minute ticks on desktop and mobile. Program positions
+and widths follow their exact timestamps, clipped to the displayed day, with no
+spacing between rows or adjacent blocks. Grid borders use white at 50% opacity;
+both vertical edges of each program remain visible, including beside artwork
+when a gap precedes the program. Current-program outlines use the theme primary color. Channel/program titles and
+time-axis headings are centered and bold. Artwork fills the row height to the left
+of program text, inside the program border. Its 16:9 box keeps the full row height;
+artwork is hidden rather than narrowed when the program cell cannot fit that box.
+Artwork also hides if its presence clips any program text (times, title or episode
+title), giving text priority before the remaining truncation rules apply.
+For the current program, artwork and text stay together in the visible part of
+the cell while scrolling; artwork hides when that visible area is too narrow.
+Unknown ends remain explicitly unknown and receive a visual slot of at most
+15 minutes, clipped by the next start and the displayed day; this slot does not
+establish a broadcast end or a current-program status. A vertical line marks now;
+automatic clock updates do not reset manual scrolling. Native buttons/date inputs, visible focus
 and live status messages support keyboard and assistive technology users.
 
-French/English help states that any program click opens its channel's current
-stream and that guide coverage can be partial. Selecting a past/future program
-never changes the playback identifier. Clicking an already resolved/loading
+French/English help states that channel headers and currently airing programs
+open the channel's live stream, past/future programs cannot be selected, and guide
+coverage can be partial. Program keys never replace the channel playback identifier. Clicking an already resolved/loading
 channel preserves its player; date and current-program changes update presentation
 without resolving the stream again. Loading/error/empty states retain date and
 retry controls. Retained data from another requested date shows its own date
@@ -633,7 +679,23 @@ explicitly, while the active stream stays available.
 
 Stage 6 Chrome checks used the actual components with simulated REST/iframe
 responses, covering mobile, keyboard, dates, stale replies and retained playback.
-Native Tauri and real provider playback qualification remain in stage 7.
+Stage 7 also exercised the actual `LivesView`, services and controllers over REST
+in Chrome and native Wry IPC on macOS, with an isolated local provider and MP4.
+Both decoded 960 × 540 video, advanced playback and preserved the video element
+after program/date actions. Native conditional replies, invalid windows, restored
+off-list routes, profile resets and guide unmounting were checked. The standalone
+validation page initialized its own session/profile context; this did not exercise
+the sign-in gate or personal credentials. The frontend build/type/CSS checks pass.
+
+A live REST snapshot of all 14 configured live adapters returned 78 channels and
+187 programs on December 8, 2026. France TV now filters entries without a channel
+name or playback identifier. Existing provider scenarios pass for France TV, M6
+and TF1; RTLplay's live operations pass while its search scenario fails. ARTE
+live resolution and LN24 stream extraction remain unavailable in this sample.
+A real France 2 playback attempt resolved its descriptors but produced no decoded
+playing frame within 65 seconds. Provider video/DRM and geographic rights remain
+unqualified; local MP4 playback does not prove them. Windows/Linux native UI
+qualification and mewatch live remain open. See the [stage 7 evidence and limits](../../docs/dev-tracking/live-tv-guide-analysis.md#lot-7--valider-et-documenter-la-livraison-terminé-avec-réserves-fournisseurs).
 
 France TV classifies `is_live` videos per card, keeps collection/category/event
 navigation in its rails, includes live and collection rails, and preserves card
