@@ -593,6 +593,12 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- RMC+ editorial `fip-edito` destinations now open as collections from banners, section cards and search cards, including Calendrier de l’Avent. Category loading also converts public `/s-programme/<slug>` URLs to their editorial API endpoint; ordinary `fip` and `player` video links keep entry navigation.
+
+- RMC+ category loading now accepts public `/thematique/<slug>` URLs and preserves titled mosaic grids on both `default` and `mosaique` pages, including Téléfilms de Noël. Mosaic grids use their section title with a fallback to the page title instead of an unsupported parent pointer that caused the section to be filtered out.
+
+- RMC+ home and category banners now distinguish video entries from category destinations through the existing `media-type`/`request` navigation contract, preserving `default` and `mosaique` page URLs. Existing untyped video banners across the other providers now explicitly emit `video`; existing collection and video subtypes remain unchanged.
+
 - Antenne Réunion live listings now expose the official logo for each channel through the CDN `channel_logo` descriptor, independently of EPG availability. The existing source-check contract now requires channel logos.
 
 - LN24 live listings now expose the configured service logo as the channel logo, independently of guide availability. The existing source-check contract now requires it.
@@ -838,6 +844,8 @@ All notable changes to the server workspace are recorded here.
 - Odysee video entry players now offer an HLS master playlist before the existing MP4 fallback, enabling the player quality selector to list available transcoded resolutions instead of exposing only the original file.
 - Odysee video entry players now expose chapters from description timestamps, with the next timestamp as each end and the video duration as the final end.
 - Odysee chapter titles no longer keep the dash that some descriptions put between the timestamp and the title: `0:00 - Intro` now yields the title `Intro` instead of `- Intro`, including when no space follows the dash or when an en/em dash is used. Lines without a separator keep their title unchanged.
+- RMC BFM Play `list_lives` now loads the `/direct` guide from the anonymous EPG component instead of the home `Chaînes en direct` rail, so every channel carries its square logo and its three scheduled programs (title, description, start/end Unix seconds and landscape artwork) instead of an empty `programs` array. Channel identity (`key`, `channel`, `link`) and the `get_live` resolver target stay the `id_chaine`, guide windows are still applied by `normalize_intervals`, and display names are mapped from the channel id.
+- RMC BFM Play `get_category` now promotes the `high` hero carousels and `banner` promotional rails of category pages to `banners` entries, so `banners` is no longer empty on most thematics (for example the Fiction hero with "Téléfilms de Noël" and "Pandémie", or the "Des comédies pour digérer la dinde !" banner). Those rails are no longer duplicated under `sections`, while `low`/`medium` content rails, category tiles and mosaic grids are unchanged. The extraction markers are stripped from every remaining section item with `filter_fields`, because `remove_fields` only visits object children and cannot reach the fields of array items.
 
 ### <u>front-public</u>
 

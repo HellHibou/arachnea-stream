@@ -427,6 +427,11 @@ shared:
           default: "false"
 
   entries_home_banner_media: &entries_home_banner_media
+    - name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: video
     - name: key
       type: string
       select: first
@@ -468,6 +473,11 @@ shared:
           replacement: '/smartlists/'
 
   entries_home_banner_smartlist: &entries_home_banner_smartlist
+    - name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: video
     - name: key
       type: string
       select: first

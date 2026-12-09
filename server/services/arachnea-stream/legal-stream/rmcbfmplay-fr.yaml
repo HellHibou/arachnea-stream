@@ -62,6 +62,33 @@ shared:
       pattern: 'page_type=([^&]+).*?page_id=([^&]+)'
       format: "{bff_base_url}/page?model=web&page_type={1}&page_id={2}"
 
+  # Editorial programme pages (`fip-edito`) contain catalogue rails too.
+  collection_media_type_entry: &collection_media_type_entry
+    name: media-type
+    type: string
+    select: first
+    pointer: /call_to_actions/*[type=lien]/endpoint
+    actions:
+      - type: regex_find_all
+        pattern: 'page_type=([^&]+)'
+        format: "{1}"
+      - type: map
+        argument:
+          default: collection
+          mosaique: collection
+          fip-edito: collection
+        default: video
+
+  collection_request_entry: &collection_request_entry
+    name: request > query_url
+    type: string
+    select: first
+    pointer: /call_to_actions/*[type=lien]/endpoint
+    actions:
+      - type: regex_find_all
+        pattern: 'page_type=(default|mosaique|fip-edito).*?page_id=([^&]+)'
+        format: "{bff_base_url}/page?model=web&page_type={1}&page_id={2}"
+
   # `regarder` and `lien` web URLs are site-relative paths.
   actions_web_link: &actions_web_link
     - type: format_text
@@ -335,6 +362,8 @@ shared:
 
   card_entries: &card_entries
     - *source_entry
+    - *collection_media_type_entry
+    - *collection_request_entry
     - name: key
       type: string
       select: first
@@ -413,6 +442,8 @@ shared:
   # selected on the section `format` data, never on the rail title.
   card_entries_landscape: &card_entries_landscape
     - *source_entry
+    - *collection_media_type_entry
+    - *collection_request_entry
     - name: key
       type: string
       select: first
@@ -485,6 +516,8 @@ shared:
   # no `lien` call-to-action, only the playable `regarder` one.
   search_card_entries: &search_card_entries
     - *source_entry
+    - *collection_media_type_entry
+    - *collection_request_entry
     - name: key
       type: string
       select: first
@@ -813,8 +846,10 @@ shared:
 
   # A content rail. The `label` is the rail title; `entries` are its cards.
   # `_section_format` keeps the BFF `format` (`portrait` / `landscape`) so
-  # `load_home` can drop the poster duplicate of landscape rails; it is
-  # removed from the response by the query post-process.
+  # `load_home` can drop the poster duplicate of landscape rails.
+  # `_section_taille` keeps the BFF size so `get_category` can promote
+  # `banner`/`high` rails to banners instead of content rails. These markers
+  # are removed from the response by the query post-process.
   section_entries: &section_entries
     - name: key
       type: string
@@ -831,6 +866,10 @@ shared:
       type: string
       select: first
       pointer: /format
+    - name: _section_taille
+      type: string
+      select: first
+      pointer: /taille
     - name: label
       type: string
       select: first
@@ -844,7 +883,8 @@ shared:
   # Landscape variant of a content rail: same shape, but cards expose the
   # `background_image.url` asset as `img/landscape`. It carries no
   # `_section_format` marker, so the poster-duplicate filter of `load_home`
-  # keeps it while dropping the poster twin extracted from the same rail.
+  # keeps it while dropping the poster twin extracted from the same rail. It
+  # still carries `_section_taille` for the `get_category` banner promotion.
   section_entries_landscape: &section_entries_landscape
     - name: key
       type: string
@@ -857,6 +897,10 @@ shared:
       type: string
       select: first
       pointer: /id
+    - name: _section_taille
+      type: string
+      select: first
+      pointer: /taille
     - name: label
       type: string
       select: first
@@ -893,10 +937,17 @@ shared:
         - type: format_text
           argument: "false"
 
-  # A fullscreen `herobanner` tile. The banner frame is full-bleed, so the
-  # image is exposed through `image` (a plain URL or the object's `landscape`).
+  # A hero or promotional tile. The banner frame is full-bleed, so the image
+  # is exposed through `image` (a plain URL or the object's `landscape`).
   banner_entries: &banner_entries
     - *source_entry
+    - name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: video
+    - *collection_media_type_entry
+    - *collection_request_entry
     - name: key
       type: string
       select: first
@@ -1083,38 +1134,81 @@ queries:
         field: _section_format
         pattern: "^landscape$"
         keep_matching: false
-      - type: remove_fields
-        fields:
-          - sections > _section_id
-          - sections > _section_format
+      # Drop the extraction markers from every rail item (they are children
+      # of the array items, so `remove_fields` cannot reach them).
+      - type: filter_fields
+        source: sections
+        field: _section_id
+        pattern: ".*"
+        keep_matching: true
+        remove:
+          - _section_id
+          - _section_format
+          - _section_taille
 
   # --------------------------------------------------------------------------
-  # Category page (`page_type=default` or `page_type=mosaique`)
-  # Consumes the `request > query_url` emitted by category tiles. Mirrors
-  # `load_home`: `default` pages expose their `Catégories` rail and their
-  # content `rail` sections with the same portrait/landscape split, plus one
-  # deferred section per "Thématiques" tile (entries loaded through
-  # `get_section`); `mosaique` pages expose their single mosaic grid under
-  # the page title.
+  # Category page (`default`, `mosaique` or editorial `fip-edito`)
+  # Consumes category API URLs, `/thematique/<slug>` and `/s-programme/<slug>`.
+  # Mirrors `load_home`: `default` pages expose their `Catégories` rail, their
+  # content `rail` sections with the same portrait/landscape split, their
+  # `high`/`banner` rails promoted to banners, plus one deferred section per
+  # "Thématiques" tile (entries loaded through `get_section`). Mosaic grids
+  # occur on both page types and use their section title or the page title.
   # --------------------------------------------------------------------------
   - name: get_category
     scraper_type: json
     base_url: "{bff_base_url}"
     query_url: "{query_url}"
+    request_url_actions:
+      # Carry the configured API base through regex captures; replacements
+      # do not interpolate configuration placeholders themselves.
+      - type: format_text
+        argument: "{bff_base_url}|{}"
+      - type: regex_replace_all
+        pattern: '^([^|]+)\|https?://(?:www\.)?rmcplus\.fr/thematique/([^/?#]+)/?(?:[?#].*)?$'
+        replacement: "${1}/page?model=web&page_type=default&page_id=$2"
+      - type: regex_replace_all
+        pattern: '^([^|]+)\|https?://(?:www\.)?rmcplus\.fr/s-programme/([^/?#]+)/?(?:[?#].*)?$'
+        replacement: "${1}/page?model=web&page_type=fip-edito&page_id=$2"
+      - type: regex_replace_all
+        pattern: '^[^|]+\|'
+        replacement: ""
     media_types: *media_types_rmcbfmplay
     row_pointer: /
     entries:
       - *source_entry
+      - name: _category_title
+        type: string
+        select: first
+        pointer: /titre
+        actions:
+          - type: extract_variables
+            pattern: '^(.*)$'
+            name: "@category_title"
+            value: "{1}"
+            on_duplicate: replace
       # Sibling thematics of a `default` category page.
       - name: categories
         type: object[]
         pointer: /sections/*[titre=Catégories]/items/*
         select: all
         entries: *category_entries
-      # Banner spotlights of a `default` category page.
+      # Banner spotlights of a `default` category page. RMC+ exposes them as
+      # `rail` sections sized `high` (full-bleed hero carousels) or `banner`
+      # (wide promotional tiles) rather than through a `herobanner` component.
       - name: banners > entries
         type: object[]
         pointer: /sections/*[type=herobanner]/items/*
+        select: all
+        entries: *banner_entries
+      - name: banners > entries
+        type: object[]
+        pointer: /sections/*[taille=high]/items/*
+        select: all
+        entries: *banner_entries
+      - name: banners > entries
+        type: object[]
+        pointer: /sections/*[taille=banner]/items/*
         select: all
         entries: *banner_entries
       # RMC+ leaves `format` absent on several editorial rails.
@@ -1138,16 +1232,23 @@ queries:
         pointer: /sections/*[titre=Thématiques]/items/*
         select: all
         entries: *section_thematiques_entries
-      # Single grid of a `mosaique` page, titled with the page title.
+      # Mosaic grids also occur on `default` pages such as Téléfilms de Noël.
       - name: sections
         type: object[]
         pointer: /sections/*[type=mosaique]
         select: all
         entries:
+          # Existing `mosaique` pages can omit the section title.
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "{@category_title}"
+              - type: replace_variables
           - name: label
             type: string
             select: first
-            pointer: /../titre
+            pointer: /titre
           - name: link
             type: string
             actions:
@@ -1159,6 +1260,8 @@ queries:
             select: all
             entries: *card_entries
     post_process:
+      - type: remove_fields
+        fields: [_category_title]
       # Keep only titled content rails, dropping untitled herocarousels now
       # excluded from the sections result.
       - type: filter_items
@@ -1179,6 +1282,13 @@ queries:
         field: label
         pattern: "^Thématiques$"
         keep_matching: false
+      # `high` and `banner` rails are promoted to banners above, so they are
+      # not exposed again as content rails.
+      - type: filter_items
+        source: sections
+        field: _section_taille
+        pattern: "^(banner|high)$"
+        keep_matching: false
       # Landscape rails were extracted twice (poster and landscape cards):
       # drop the poster twin, keeping the landscape variant which carries no
       # `_section_format` marker (same split as `load_home`).
@@ -1187,10 +1297,16 @@ queries:
         field: _section_format
         pattern: "^landscape$"
         keep_matching: false
-      - type: remove_fields
-        fields:
-          - sections > _section_id
-          - sections > _section_format
+      # Drop the extraction markers from every remaining rail item.
+      - type: filter_fields
+        source: sections
+        field: _section_id
+        pattern: ".*"
+        keep_matching: true
+        remove:
+          - _section_id
+          - _section_format
+          - _section_taille
 
   # --------------------------------------------------------------------------
   # Section -- deferred loading of a "Thématiques" tile section, consumed
@@ -1624,11 +1740,23 @@ queries:
 
   # --------------------------------------------------------------------------
   # Live channels
+  # The anonymous EPG component backs the /direct guide: it returns every
+  # channel with its square logo (`header/foreground_image`) and the three
+  # programs currently scheduled around `now` (`items/*`, each with its start,
+  # end, description and landscape artwork). The guide window parameters are
+  # applied by `normalize_intervals`, so programs outside the requested day
+  # are dropped; the endpoint only serves the current window, so other days
+  # stay empty instead of being inferred.
+  # `id_chaine` is both the `get_live` channel id and the `page_id` of the
+  # channel's `direct` page used as `link`, exactly like the previous rail.
+  # Display names are local to the source and mapped from `id_chaine` so the
+  # frontend can label a channel that has no artwork; unmapped ids keep the
+  # raw slug.
   # --------------------------------------------------------------------------
   - name: list_lives
     scraper_type: json
     base_url: "{bff_base_url}"
-    query_url: "{bff_base_url}/page?model=web&page_type=default&page_id=accueil"
+    query_url: "{bff_base_url}/composant/contenu/epg?model=web&source=epg&type=epg"
     media_types:
       - video/live
     row_pointer: /
@@ -1636,21 +1764,37 @@ queries:
     entries:
       - name: entries
         type: object[]
-        pointer: /sections/*[id=rail-direct-scheduled]/items/*
+        pointer: /items/*
         select: all
         entries:
-          - name: programs
-            type: object[]
-            nullable: false
           - *source_entry
           - name: key
             type: string
             select: first
-            pointer: /id
+            pointer: /id_chaine
           - name: title
             type: string
             select: first
-            pointer: /titre
+            pointer: /id_chaine
+            actions:
+              - type: map
+                argument:
+                  bfmtv: "BFMTV"
+                  rmc_story: "RMC Story"
+                  rmc_decouverte: "RMC Découverte"
+                  rmc_life: "RMC Life"
+                  brut: "Brut"
+                  bfm_business: "BFM Business"
+                  bfm_tech: "Tech & Co"
+                  after_foot_tv: "L'After Foot"
+                  j_irai_dormir_chez_vous: "J'irai dormir chez vous"
+                  rmc_mystere: "RMC Mystère"
+                  rmc_wow: "RMC Wow"
+                  rmc_alerte_secours: "RMC Alerte Secours"
+                  rmc_mecanic: "RMC Mécanic"
+                  bfm_grands_reportages: "BFM Grands Reportages"
+                  rmc: "RMC"
+                  bfm_2: "BFM2"
           - name: media-type
             type: string[]
             actions:
@@ -1659,19 +1803,69 @@ queries:
           - name: channel
             type: string
             select: first
-            pointer: /id
+            pointer: /id_chaine
           - name: link
             type: string
             select: first
-            pointer: /id
+            pointer: /id_chaine
             actions:
               - type: format_text
                 argument: "{bff_base_url}/page?model=web&page_type=direct&page_id={}"
           - name: web-link
             type: string
             select: first
-            pointer: /call_to_actions/*[type=lien]/url
+            pointer: /url
             actions: *actions_web_link
+          - name: img/logo > link
+            type: string
+            select: first
+            pointer: /header/foreground_image/url
+          - name: programs
+            type: object[]
+            nullable: false
+            pointer: /items/*
+            select: all
+            entries:
+              - name: key
+                type: string
+                select: first
+                pointer: /id
+              - name: title
+                type: string
+                select: first
+                pointer: /titre
+              - name: description
+                type: string
+                select: first
+                pointer: /description
+              - name: start
+                type: number
+                select: first
+                pointer: /debut_programme
+                actions:
+                  - type: get_date
+                    format: unix_timestamp
+                    timezone: Europe/Paris
+              - name: end
+                type: number
+                select: first
+                pointer: /fin_programme
+                actions:
+                  - type: get_date
+                    format: unix_timestamp
+                    timezone: Europe/Paris
+              - name: img/landscape > link
+                type: string
+                select: first
+                pointer: /programme_image/url
+    post_process:
+      - type: normalize_intervals
+        source: entries
+        nested_source: programs
+        title: title
+        key: key
+        start: start
+        end: end
 
   - name: get_live
     scraper_type: static

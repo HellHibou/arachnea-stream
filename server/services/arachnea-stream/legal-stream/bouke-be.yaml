@@ -492,6 +492,11 @@ queries:
         selector: "div.field-node--field-landing-page-content > .field-items > .field-item > .paragraph--type--promo-content"
         select: all
         entries:
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: video
           - name: key
             type: string
             select: first

@@ -336,6 +336,11 @@ queries:
       selector: "div.ak-slide:not([aria-hidden=\"true\"])"
       select: all
       entries:
+      - name: media-type
+        type: string
+        actions:
+          - type: format_text
+            argument: video
       - name: key
         type: string
         actions:

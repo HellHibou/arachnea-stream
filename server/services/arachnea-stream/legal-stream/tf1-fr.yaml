@@ -885,6 +885,11 @@ queries:
         pointer: /data/homeSliders/*[__typename=BannerOfProgram]
         select: all
         entries:
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: video
           - name: key
             type: string
             select: first

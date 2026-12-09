@@ -233,6 +233,11 @@ queries:
         selector: '#slider-main .slide'
         select: all
         entries:
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: video
           - name: title
             type: string
             select: first

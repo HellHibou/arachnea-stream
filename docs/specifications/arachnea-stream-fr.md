@@ -385,6 +385,26 @@ de repli si celui de la chaîne est absent ou échoue au chargement.
 | `players > resolver > proxy > countries` | `string[]` | Pays facultatifs pour la résolution (voir section 5.10). |
 | `players > resolver > proxy > rewrite_manifest_urls` | `string` ou `boolean` | Option de réécriture des URL HLS absolues (voir section 5.10). |
 
+La navigation des bannières utilise le même registre de types que les cartes
+des sections. Les bannières vidéo exposent explicitement `media-type: video`
+(ou un sous-type vidéo existant) et un `link` vers une entrée ; les bannières de
+catégorie exposent `media-type: collection` et `request > query_url`, en
+conservant le type de page du fournisseur. Le `web-link` public ne remplace pas
+la requête de catégorie. Les anciennes bannières sans type conservent la
+navigation vers une entrée. RMC+ distingue les pages de catalogue (`default`,
+`mosaique` et les pages éditoriales `fip-edito`) des fiches vidéo et lecteurs
+(`fip` et `player`) à partir du `page_type` de l’endpoint du
+bouton, car une action `lien` peut cibler les deux destinations.
+Le `get_category` RMC+ accepte aussi les URL publiques
+`https://www.rmcplus.fr/thematique/<slug>` et les convertit en requêtes API
+`page_type=default`. Les URL publiques
+`https://www.rmcplus.fr/s-programme/<slug>` utilisent `page_type=fip-edito`.
+Cette classification des collections s’applique aussi aux cartes des sections
+et de recherche. Les pages `default` et `mosaique` peuvent contenir des
+grilles de mosaïque ; chacune utilise le titre de sa section ou, à défaut,
+celui de la page pour ne pas être supprimée par le filtre des sections sans
+titre.
+
 Une URL directe utilisable est prioritaire sur `players`. Avec un résolveur, le
 frontend appelle `get_stream` à la demande. Les anciennes réponses peuvent
 fournir `video-kind` sous forme de chaîne. La valeur de repli générale est

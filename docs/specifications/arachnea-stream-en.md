@@ -374,6 +374,23 @@ provider logo slot. Missing or failed channel images fall back to the service lo
 | `players > resolver > proxy > countries` | `string[]` | Optional country hints for resolution (see section 5.10). |
 | `players > resolver > proxy > rewrite_manifest_urls` | `string` or `boolean` | Optional flag that enables absolute HLS URL rewriting (see section 5.10). |
 
+Banner navigation uses the same media-type registry as section cards. Video
+banners explicitly emit `media-type: video` (or an existing video subtype) and
+an entry `link`; category banners emit `media-type: collection` and
+`request > query_url`, preserving the provider page type. A public `web-link`
+does not replace the category request. Legacy banners without a media type
+retain entry navigation. RMC+ distinguishes catalogue pages (`default`,
+`mosaique` and editorial `fip-edito`) from video pages (`fip` and `player`)
+using the call-to-action endpoint's
+`page_type`, since a `lien` action can target either destination.
+RMC+ `get_category` also accepts public `https://www.rmcplus.fr/thematique/<slug>`
+URLs and converts them to `page_type=default` API requests. Public
+`https://www.rmcplus.fr/s-programme/<slug>` URLs use `page_type=fip-edito`.
+The same collection classification applies to section and search cards. Both `default` and
+`mosaique` pages can contain mosaic grids; each grid uses its section title or
+falls back to the page title, so it is not discarded by the untitled-section
+filter.
+
 A usable direct URL takes precedence over `players`. With a resolver, the
 frontend calls `get_stream` on demand. Older responses can use a string
 `video-kind`. The general fallback for a missing or unrecognized kind is

@@ -339,6 +339,11 @@ queries:
         pointer: "/*[content/0/tags/designMode/0=fullscreen]"
         select: all
         entries:
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: video
           - name: key
             type: string
             pointer: /content/0/idItem

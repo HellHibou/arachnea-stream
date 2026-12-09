@@ -501,6 +501,11 @@ queries:
         pointer: /rows/*[rowType=TOP_BANNER]/teaser
         select: all
         entries:
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: video
           - name: key
             type: string
             select: first
@@ -677,6 +682,11 @@ queries:
         pointer: /rows/*[rowType=TOP_BANNER]/teaser
         select: all
         entries:
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: video
           - name: key
             type: string
             select: first

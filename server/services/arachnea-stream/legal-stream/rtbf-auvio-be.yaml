@@ -375,6 +375,11 @@ queries:
         row_pointer: /data/content/*
         target: banners
         entries:
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: video
           - name: key
             type: string
             select: first
@@ -434,6 +439,11 @@ queries:
         row_pointer: /data
         target: banners
         entries:
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: video
           - name: key
             type: string
             select: first
