@@ -130,6 +130,7 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- Windows console attachment no longer discards standard handles inherited for redirection. `AttachConsole` can reset `stdout`, `stderr` and `stdin` to the console streams, so the inherited pipes or redirected files are restored after a successful attach and `CONOUT$`/`CONIN$` are only opened when no usable handle was inherited. Release builds started with `> file`, a pipe, or a wrapper that captures output now keep writing their logs to the intended destination.
 - Desktop and server-tray Tauri event loops now return to the owning executable on normal exit, allowing application runtime cleanup instead of exiting the process directly.
 - macOS executable pattern resolution now probes `.app` candidates in application resources, finding bundled Chrome under `Contents/Resources/` even when the unsuffixed executable path is missing.
 - The exported controller macro now resolves `ApplicationMode` through its defining crate, so callers no longer need that type imported at their crate root. Simplified URL-query fallback construction and made existing SQLite test lock scopes and single cancellation polling explicit without changing assertions.

@@ -781,10 +781,11 @@ pub fn is_running_elevated() -> bool {
 /// Performs application-level initialization before the main entry point logic.
 ///
 /// On Windows, when the process is launched from a console (e.g. `cmd.exe` or
-/// PowerShell), this attaches the process to the parent console and redirects
-/// the standard input, output, and error handles to it. When the process is
-/// launched without a parent console (double-click, shortcut, service), this
-/// is a no-op and no console window is created.
+/// PowerShell), this attaches the process to the parent console and binds the
+/// standard handles to it, while preserving handles inherited for redirection
+/// (pipes or files). When the process is launched without a parent console
+/// (double-click, shortcut, service), this is a no-op and no console window is
+/// created.
 ///
 /// On other platforms this function does nothing.
 pub fn application_init() {
@@ -792,53 +793,94 @@ pub fn application_init() {
     attach_parent_console_if_any();
 }
 
-/// Attaches the process to the parent console on Windows and redirects the
-/// standard handles when a parent console exists.
+/// Attaches the process to the parent console on Windows and binds the standard
+/// handles to that console when they were not already usable.
+///
+/// Handles inherited from the launcher (pipes, redirected files, or an existing
+/// console) are preserved so redirection keeps working. `AttachConsole` may
+/// reset the standard handles, so inherited handles are explicitly restored
+/// after a successful attach; `CONOUT$` and `CONIN$` are only opened when no
+/// usable handle was inherited.
 ///
 /// This is a no-op when the process was not launched from a console.
 #[cfg(target_os = "windows")]
 fn attach_parent_console_if_any() {
     use windows_sys::core::w;
-    use windows_sys::Win32::Foundation::{
-        GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
-    };
-    use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-    };
+    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
     use windows_sys::Win32::System::Console::{
-        AttachConsole, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
+        AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
         STD_OUTPUT_HANDLE,
     };
+
+    // Capture the handles inherited from the launcher before attaching: the
+    // attach call can replace them with the console handles.
+    let inherited_output = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    let inherited_error = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+    let inherited_input = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
 
     // Attach to the parent console if one exists. Fails with
     // ERROR_INVALID_HANDLE when there is no parent console (e.g. double-click).
     if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } == 0 {
-        // No parent console: keep the GUI behavior (no console window).
+        // No parent console: keep the GUI behavior (no console window) and the
+        // inherited handles untouched.
         return;
     }
 
-    // Redirect the standard output and error handles to the attached console.
-    let output: HANDLE = unsafe {
-        CreateFileW(
-            w!("CONOUT$"),
-            GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            std::ptr::null(),
-            OPEN_EXISTING,
-            0,
-            std::ptr::null_mut(),
-        )
+    bind_std_handle(
+        STD_OUTPUT_HANDLE,
+        inherited_output,
+        w!("CONOUT$"),
+        GENERIC_WRITE,
+    );
+    bind_std_handle(
+        STD_ERROR_HANDLE,
+        inherited_error,
+        w!("CONOUT$"),
+        GENERIC_WRITE,
+    );
+    bind_std_handle(
+        STD_INPUT_HANDLE,
+        inherited_input,
+        w!("CONIN$"),
+        GENERIC_READ,
+    );
+}
+
+/// Binds a standard handle to a usable handle, preferring the one inherited
+/// from the launcher.
+///
+/// When `inherited` is usable it is restored on the standard handle, which
+/// keeps pipes and redirected files working after a console attach. Otherwise
+/// the `device` console stream is opened and bound instead.
+///
+/// # Arguments
+/// * `std_handle` - Identifier of the standard handle to bind.
+/// * `inherited` - Handle returned by `GetStdHandle` before attaching the
+///   console.
+/// * `device` - Console device path opened when `inherited` is not usable.
+/// * `access` - Access mode used to open `device`.
+#[cfg(target_os = "windows")]
+fn bind_std_handle(
+    std_handle: u32,
+    inherited: windows_sys::Win32::Foundation::HANDLE,
+    device: *const u16,
+    access: u32,
+) {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
-    if output != INVALID_HANDLE_VALUE {
-        unsafe { SetStdHandle(STD_OUTPUT_HANDLE, output) };
-        unsafe { SetStdHandle(STD_ERROR_HANDLE, output) };
+    use windows_sys::Win32::System::Console::SetStdHandle;
+
+    if !inherited.is_null() && inherited != INVALID_HANDLE_VALUE {
+        unsafe { SetStdHandle(std_handle, inherited) };
+        return;
     }
 
-    // Redirect the standard input handle to the attached console.
-    let input: HANDLE = unsafe {
+    let device_handle = unsafe {
         CreateFileW(
-            w!("CONIN$"),
-            GENERIC_READ,
+            device,
+            access,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             std::ptr::null(),
             OPEN_EXISTING,
@@ -846,8 +888,8 @@ fn attach_parent_console_if_any() {
             std::ptr::null_mut(),
         )
     };
-    if input != INVALID_HANDLE_VALUE {
-        unsafe { SetStdHandle(STD_INPUT_HANDLE, input) };
+    if !device_handle.is_null() && device_handle != INVALID_HANDLE_VALUE {
+        unsafe { SetStdHandle(std_handle, device_handle) };
     }
 }
 
