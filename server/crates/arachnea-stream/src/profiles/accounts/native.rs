@@ -1,7 +1,7 @@
 //! Native session broker with OS-backed storage and explicit memory fallback.
 
 use super::credentials;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use anyhow::Context;
 use anyhow::Result;
 use std::sync::Mutex;

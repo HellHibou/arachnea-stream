@@ -51,10 +51,16 @@
       "video.js": "$video.js"
     },
     "@videojs/themes": {
-      "postcss-inline-svg": "^6.0.0"
+      "postcss-inline-svg": {
+        ".": "^6.0.0",
+        "css-select": {
+          ".": "^7.0.0",
+          "css-what": "^8.1.0"
+        }
+      }
     }
   },
   "engines": {
-    "node": ">=20.12.0"
+    "node": ">=20.19.0"
   }
 }

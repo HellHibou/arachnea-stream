@@ -18,6 +18,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Changed
 
+- RPM installers now use gzip level 1 instead of Tauri's default level 6, reducing compression work for native and Docker Linux packaging at the cost of potentially larger packages.
+
 - Release tooling versions are now centralized in `build-release/build-config.json` (minimum rustc, cross image tag, in-image Tauri CLI) instead of constants scattered across `lib.mjs`/`docker.mjs`/`Dockerfile`; the Docker image build forwards the Tauri CLI version as a build arg.
 - Platform selection is now host-aware and positional: `-p`/`--platform` were removed, and both `release.mjs` and `install-tools.mjs` take plain target arguments (exact ids, family names/`osx`, `*` for every configured platform, trailing-`*` patterns, several targets space- or comma-separated). With no target, `release.mjs` builds only the platform matching the host OS and CPU (`windows-x86_64` on a 64-bit Windows host, `darwin-arm64` on Apple Silicon, `darwin-x86_64` on Intel Macs, `linux-arm64`/`linux-x86_64` on Linux) instead of every configured platform, so building everything now requires `release.mjs "*"`. The host mapping lives in `capabilities.mjs` (`hostPlatformSelector`) and is applied through `lib.mjs`'s `defaultSelectors`; an unknown host CPU falls back to the host family and an unsupported host OS keeps the previous "all platforms" behavior with a warning. `--list` keeps listing every configured platform (filtered when targets are given), `install-tools.mjs` keeps provisioning every platform the host can build when called without target, and the `package.json` scripts pass their id positionally. Using a removed flag fails with an explicit message pointing at the new syntax.
 - The final build summary now appends, on every successful target, the packages that target produced (`packages=[...]`, same names as in `--dry-run`, e.g. `success packages=[nsis, msi, portable]`); failed targets keep showing only their error.
@@ -25,6 +27,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- macOS Windows x86_64 cross-builds now enable the existing compiler wrappers too, fixing QuickJS JIT preprocessing failing with `no input files` on absolute `/Users/...` source paths.
+- macOS Windows ARM64 cross-builds now provide an explicit `clang-cl` wrapper ahead of LLVM on PATH and mark absolute Unix C/C++ source paths. This fixes QuickJS JIT preprocessing interpreting `/Users/...` as the MSVC `/U` option and failing with `no input files`; the `clang` invocation retains its `/imsvc` translation for ring.
 - Explicit shell and PowerShell invocations now use literal executable names at their call sites, preventing CodeQL from treating unrelated paths passed to the shared release runner as shell source. Existing command quoting and environment-based path handling are preserved.
 
 - Docker cross-build and bundle commands now escape dynamic shell arguments, including paths and JSON containing apostrophes. Windows elevation passes executable paths and argument strings as environment data instead of interpolating executable paths into PowerShell source.
@@ -131,6 +135,7 @@ All notable changes to the server workspace are recorded here.
 #### Fixed
 
 - Windows console attachment no longer discards standard handles inherited for redirection. `AttachConsole` can reset `stdout`, `stderr` and `stdin` to the console streams, so the inherited pipes or redirected files are restored after a successful attach and `CONOUT$`/`CONIN$` are only opened when no usable handle was inherited. Release builds started with `> file`, a pipe, or a wrapper that captures output now keep writing their logs to the intended destination.
+- Server tray startup now logs its background event-loop launch and successful icon creation, and warns when no icon is available. Windows desktop startup reports its default WebView2 data directory, and tab initialization failures retain their full error chain for diagnosis.
 - Desktop and server-tray Tauri event loops now return to the owning executable on normal exit, allowing application runtime cleanup instead of exiting the process directly.
 - macOS executable pattern resolution now probes `.app` candidates in application resources, finding bundled Chrome under `Contents/Resources/` even when the unsuffixed executable path is missing.
 - The exported controller macro now resolves `ApplicationMode` through its defining crate, so callers no longer need that type imported at their crate root. Simplified URL-query fallback construction and made existing SQLite test lock scopes and single cancellation polling explicit without changing assertions.
@@ -594,6 +599,8 @@ All notable changes to the server workspace are recorded here.
 
 #### Fixed
 
+- Linux builds now import `anyhow::Context` for native session credential storage, fixing the compilation error in `profiles/accounts/native.rs`.
+
 - RMC+ editorial `fip-edito` destinations now open as collections from banners, section cards and search cards, including Calendrier de l’Avent. Category loading also converts public `/s-programme/<slug>` URLs to their editorial API endpoint; ordinary `fip` and `player` video links keep entry navigation.
 
 - RMC+ category loading now accepts public `/thematique/<slug>` URLs and preserves titled mosaic grids on both `default` and `mosaique` pages, including Téléfilms de Noël. Mosaic grids use their section title with a fallback to the page title instead of an unsupported parent pointer that caused the section to be filtered out.
@@ -964,6 +971,7 @@ All notable changes to the server workspace are recorded here.
 - MP4 storyboard previews now display every completed seek before requesting the latest pointer position and retain the last decoded frame during pending seeks, so continuous pointer movement no longer postpones previews until the pointer stops.
 - Updated Vite to 6.4.6 and refreshed `shell-quote`, `source-map-js` and `fast-uri` to patched releases. Overrode the prebuilt Video.js theme's `postcss-inline-svg` dependency to version 6, removing vulnerable PostCSS 7 and `nth-check` 1 dependencies.
 - Updated the public frontend's transitive `cross-spawn` dependency from 7.0.6 to 7.1.2 to address the Dependabot security alert.
+- Updated the prebuilt Video.js theme's transitive `css-select` dependency to version 7 and `css-what` to version 8.1 or newer to address three Dependabot alerts. The public frontend now requires Node.js 20.19.0 or newer.
 
 - The server picker header row is now bold and uses the same `0.45rem 0.65rem` padding and `1.4em` line height as the server rows below it, instead of its former tighter top padding and default line box. The emoji columns keep a normal weight; only the text column is bold.
 - The Server and Download popup rows were noticeably shorter than the audio language menu rows. Their font size, font family and padding already matched, but being buttons they missed the `line-height: 1.4em` that Video.js applies to `<li>` menu items, leaving a 16px line box instead of 22.4px. Both now set that line height explicitly, so all three menus share the same row height.

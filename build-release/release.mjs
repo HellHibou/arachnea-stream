@@ -640,11 +640,12 @@ async function buildPlatform(platform, config, version, releaseDir, tauriDir, sk
     // ring invokes `clang` directly on Windows ARM64 while cargo-xwin supplies
     // clang-cl-only `/imsvc` flags. Keep clang-cl for CMake/BoringSSL and route
     // ring through a wrapper that translates those flags for the Unix driver.
-    if (process.platform === 'darwin' && platform.target === 'aarch64-pc-windows-msvc') {
+    // Both Windows architectures need explicit source switches for /Users paths.
+    if (process.platform === 'darwin' && platform.target.endsWith('-pc-windows-msvc')) {
       const llvmBin = ['/opt/homebrew/opt/llvm/bin', '/usr/local/opt/llvm/bin']
         .find((dir) => existsSync(path.join(dir, 'clang')));
       if (!llvmBin) {
-        throw new Error('Homebrew LLVM `clang` was not found for the macOS Windows ARM64 cross-build.');
+        throw new Error('Homebrew LLVM `clang` was not found for the macOS Windows cross-build.');
       }
       buildEnv.ARACHNEA_XWIN_REAL_CLANG = path.join(llvmBin, 'clang');
       buildEnv.PATH = `${path.join(ROOT, 'build-release')}:${buildEnv.PATH}`;

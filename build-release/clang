@@ -1,7 +1,35 @@
 #!/bin/bash
 # cargo-xwin invokes this wrapper as clang-cl and ring invokes it as clang.
-if [ "$(basename "$0")" = "clang-cl" ]; then
-  exec "$ARACHNEA_XWIN_REAL_CLANG" --driver-mode=cl "$@"
+if [ "$(basename "$0")" = "clang-cl" ] || [ "${1:-}" = "--driver-mode=cl" ]; then
+  if [ "${1:-}" = "--driver-mode=cl" ]; then
+    shift
+  fi
+  # Explicit source switches prevent /Users/... from being parsed as /U.
+  args=()
+  options_ended=false
+  for arg in "$@"; do
+    if [ "$options_ended" = true ]; then
+      args+=("$arg")
+      continue
+    fi
+    case "$arg" in
+      --)
+        options_ended=true
+        ;;
+      /*.c)
+        if [ -f "$arg" ]; then
+          arg="/Tc$arg"
+        fi
+        ;;
+      /*.cc|/*.cpp|/*.cxx|/*.C)
+        if [ -f "$arg" ]; then
+          arg="/Tp$arg"
+        fi
+        ;;
+    esac
+    args+=("$arg")
+  done
+  exec "$ARACHNEA_XWIN_REAL_CLANG" --driver-mode=cl "${args[@]}"
 fi
 
 args=()

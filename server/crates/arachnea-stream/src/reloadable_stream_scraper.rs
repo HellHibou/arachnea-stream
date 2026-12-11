@@ -153,7 +153,7 @@ impl ReloadableStreamScraper {
             .resolved_chrome_executable()
             .context("Invalid browser executable setting")?;
         if chrome_executable.is_none() {
-            tracing::warn!(
+            tracing::info!(
                 pattern = settings.effective_chrome_executable(),
                 "Configured browser executable was not found; falling back to CHROME_BIN and system Chrome detection"
             );

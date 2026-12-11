@@ -32,6 +32,11 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "linux": {
+      "rpm": {
+        "compression": { "type": "gzip", "level": 1 }
+      }
+    },
     "resources": {
       "../../../server/services": "services/",
       "../../../server/bin": "bin/"

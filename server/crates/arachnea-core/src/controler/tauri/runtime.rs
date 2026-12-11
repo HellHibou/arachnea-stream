@@ -39,6 +39,18 @@ pub(super) fn launch(service: &mut TauriControlerService) {
         .expect("Failed to install the Tauri main-thread dispatcher.");
     let builder = ::tauri::Builder::default()
         .setup(move |app| {
+            #[cfg(target_os = "windows")]
+            {
+                use tauri::Manager;
+
+                match app.path().app_local_data_dir() {
+                    Ok(path) => tracing::info!(
+                        path = %path.display(),
+                        "Default desktop WebView2 data directory (configuration or environment may override it)"
+                    ),
+                    Err(error) => tracing::warn!(%error, "Failed to resolve the default WebView2 data directory"),
+                }
+            }
             setup_dispatcher.attach_app_handle(app.handle().clone())?;
             if let Some(config) = main_window_config {
                 match browsing_mode {

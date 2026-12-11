@@ -1,0 +1,3 @@
+#!/bin/bash
+# Keep the MSVC driver wrapper ahead of LLVM's clang-cl on PATH.
+exec "$(dirname "$0")/clang" --driver-mode=cl "$@"

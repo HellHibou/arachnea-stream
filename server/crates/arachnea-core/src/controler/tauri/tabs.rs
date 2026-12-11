@@ -162,17 +162,19 @@ pub(super) fn setup(
             let size = layout.size;
             let mut shell_config = config;
             shell_config.label = host.shell.clone();
-            host.window.add_child(
-                WebviewBuilder::from_config(&shell_config)
-                    .initialization_script("window.__DESKTOP_TAB_SHELL__ = true;"),
-                layout.origin,
-                LogicalSize::new(size.width, STRIP_HEIGHT),
-            )?;
+            host.window
+                .add_child(
+                    WebviewBuilder::from_config(&shell_config)
+                        .initialization_script("window.__DESKTOP_TAB_SHELL__ = true;"),
+                    layout.origin,
+                    LogicalSize::new(size.width, STRIP_HEIGHT),
+                )
+                .context("Failed to create desktop tab shell webview")?;
             host.open(host.home.clone())?;
             Ok(())
         })();
         if let Err(error) = initialize {
-            tracing::error!(%error, "failed to initialize desktop tabs");
+            tracing::error!(error = ?error, "failed to initialize desktop tabs");
         }
         while let Ok(job) = rx.recv() {
             job(&mut host);

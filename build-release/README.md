@@ -171,9 +171,14 @@ cross-compiles it inside the Arachnea Docker image (`docker.mjs` +
   `<productName>.app` bundle (see "Portable archives" below).
 - **Linux targets additionally get their installers** (`.deb`, `.rpm`,
   `.AppImage`) bundled inside the container through the in-image Tauri CLI:
-  one `cargo tauri build --target <triple>` pass **per bundle type** produces
-  the release binary and one installer (the Tauri bundler crashes when asked
-  for several types in a single process). The `.deb`/`.rpm` bundlers are pure
+  one `cargo build --release --target <triple>` pass compiles the binary, then
+  one `cargo tauri bundle --target <triple>` pass **per bundle type** creates
+  each installer without recompiling (the Tauri bundler crashes when asked
+  for several types in a single process). RPM packages use gzip level 1 instead
+  of Tauri's default level 6 to reduce compression time, especially under CPU
+  emulation, at the cost of potentially larger packages. The setting lives in
+  `server/crates/arachnea-stream/tauri.conf.json` and also applies to native
+  Linux bundling. The `.deb`/`.rpm` bundlers are pure
   Rust, and the AppImage one runs linuxdeploy with `--appimage-extract-and-run` +
   linuxdeploy downloads cached in `<workspace target>/.tauri-bundle-cache/<arch>/`.
   Each bundle is attempted independently: if one cannot be produced (e.g. the
@@ -252,6 +257,7 @@ the Debian base image, so they target distributions of same-or-newer vintage.
   `cargo-tauri` binary (Docker-built platforms use the in-image CLI instead).
 - `cargo-xwin` when a Windows target is built from a non-Windows host.
 - LLVM tools (`clang`, `lld-link`, `llvm-rc`) through Homebrew on macOS or apt on Linux for cargo-xwin.
+- macOS Windows x86_64 and ARM64 builds prepend the repository's `clang` and `clang-cl` wrappers to PATH. The `clang` driver translates cargo-xwin's `/imsvc` flags for ring. The `clang-cl` driver marks absolute Unix C/C++ source paths with `/Tc` or `/Tp`, preventing paths beginning with `/Users` from being parsed as MSVC options during QuickJS preprocessing and compilation. An explicit `clang-cl` entry keeps this handling ahead of LLVM's executable even when cargo-xwin appends its own symlink directory later in PATH.
 - CMake, Ninja, NASM, Go, Perl and a C++ compiler — required by BoringSSL-based dependencies: BoringSSL's CMake runs `find_package(Perl REQUIRED)` and generates `err_data.c` through `go run`, NASM supplies the x86 assembly on Windows, and `cmake -G Ninja` drives the build. Installed through Homebrew on macOS and apt on Linux; on Windows through winget (`Kitware.CMake`, `Ninja-build.Ninja`, `NASM.NASM`, `GoLang.Go`, `StrawberryPerl.StrawberryPerl`) after the standard `[y/N]` confirmation, elevated through a UAC prompt when the shell is not administrator, with the resulting directories added to this run's PATH (Strawberry Perl's `c\bin` is left out — the GCC it ships makes the build misdetect the compiler). A `ninja`/`cl.exe` shipped inside Visual Studio counts as present, since CMake and rustc locate those through the VS installation; any tool left missing is reported with the matching winget id. The known install directories (Go, Strawberry `perl\bin`, NASM, CMake, `ninja-build`, winget's `Links` shims) are prepended to the run's PATH **before** that check, because the installers only refresh the *machine* PATH: a terminal started before them (VS Code's integrated shell) would otherwise report the tools as missing on every run and ask to install them again, and the build itself would not find `perl`/`go` either.
 - `makensis`, plus a `makensis.exe` shim in `~/.arachnea-cross-tools/bin/` wrapping the native compiler: the Tauri NSIS bundler looks for the Windows-style executable name even on non-Windows hosts. Spawned builds automatically prepend that directory to PATH.
 - The frontend workspace dependencies (`npm install` in `front/`, `front/public-app` and `front/admin-app`) whenever the run builds the frontend: the app build scripts spawn the local `run-p` binary from their `npm-run-all2` dependency, so a checkout without `node_modules` failed with `'run-p' is not recognized as an internal or external command`. A single `[y/N]` confirmation covers all pending workspaces, and workspaces whose `node_modules` is already up to date (lockfile marker newer than `package.json`) are skipped. Skipped entirely with `--skip-build`/`--no-frontend-build`.

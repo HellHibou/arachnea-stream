@@ -550,8 +550,13 @@ fn build_tauri_server_tray(
                 .or_else(|| embedded_icon.clone())
             {
                 tray = tray.icon(icon);
+            } else {
+                tracing::warn!(
+                    "Server tray has no icon; the notification area may show no visible image"
+                );
             }
             tray.build(app)?;
+            tracing::debug!("Server tray icon created");
 
             handle_setup.set_app_handle(app.handle().clone());
             handle_setup.set_info_items(server_info, network_info);
@@ -643,6 +648,7 @@ pub fn spawn_tauri_server_tray(
             handle: scaffold.handle,
         };
 
+        tracing::info!("Starting the server tray event loop on a dedicated thread");
         std::thread::spawn(move || run_tauri_server_tray_app(scaffold));
 
         Some(handle)

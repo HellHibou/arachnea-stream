@@ -266,7 +266,7 @@ async fn main() -> Result<()> {
     )
     .context("Invalid `--chrome-executable` option")?;
     if chrome_executable.is_none() {
-        tracing::warn!(
+        tracing::info!(
             pattern = options
                 .chrome_executable
                 .as_deref()
