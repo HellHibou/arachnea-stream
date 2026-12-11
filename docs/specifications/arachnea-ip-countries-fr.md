@@ -57,28 +57,29 @@ paramètres d'exécution. Ce paramètre est injecté dans le template
 query_url: "{base_url}/{ip}"
 ```
 
-Par exemple, avec `ip=8.8.8.8` et `base_url=http://ip-api.com/json`,
-la requête demande `http://ip-api.com/json/8.8.8.8`.
+Par exemple, avec `ip=192.0.2.1` et `base_url=https://geo.example.org/lookup`,
+la requête demande `https://geo.example.org/lookup/192.0.2.1`.
 
 ---
 
 ## 5. Exemple complet
 
+Cette API fictive retourne un objet racine avec les champs `country_code` et `ip`.
+Le domaine et l’adresse IP de documentation sont illustratifs, pas des entrées
+de test en direct.
+
 ```yaml
-id: ip-api
-title: "ip-api.com IP geolocation"
+id: example-geolocation
+title: "Example IP geolocation"
 description:
-  en: "Free IP geolocation API that returns country code for any public IP address."
+  en: "Fictional API illustrating country-code extraction for an IP address."
 http:
   mode: direct
 
 constants:
   - name: base_url
-    value: http://ip-api.com/json
-    description: Base URL for the ip-api.com JSON endpoint.
-  - name: fields
-    value: query,countryCode
-    description: Response fields to request from the API.
+    value: https://geo.example.org/lookup
+    description: Base URL for the fictional JSON endpoint.
 
 queries:
   - name: resolve_ip_country
@@ -91,10 +92,10 @@ queries:
     entries:
       - name: country_code
         type: string
-        pointer: /countryCode
+        pointer: /country_code
       - name: query_ip
         type: string
-        pointer: /query
+        pointer: /ip
 ```
 
 ---
@@ -105,7 +106,7 @@ Les champs extraits par le scraper sont mappés dans le code Rust comme suit :
 
 - `country_code` → `IpCountryRecord.country` (`String`, normalisé en majuscules)
 - L'adresse IP provient du paramètre d'appel, pas du résultat YAML
-- `source` est défini statiquement dans le code (ex: `"ip-api.com"`)
+- `source` est défini statiquement dans le code (ex: `"example-geolocation"`)
 
 
 
@@ -148,7 +149,7 @@ Format du fichier persistant :
 ```json
 [
   {
-    "ip": "8.8.8.8",
+    "ip": "192.0.2.1",
     "country": "US",
     "source": "resolver"
   }
@@ -156,7 +157,7 @@ Format du fichier persistant :
 ```
 
 Le champ `source` vaut `"resolver"` pour les entrées ajoutées lors d'une
-résolution à la volée, et peut valoir `"ip-api.com"` ou autre pour les
+résolution à la volée, et peut valoir `"example-geolocation"` ou autre pour les
 rafraîchissements en masse.
 
 ## 9. Requête de pays de la connexion sortante
@@ -179,10 +180,10 @@ Ajouter cette seconde requête à la liste `queries` de l'exemple complet :
     entries:
       - name: country_code
         type: string
-        pointer: /countryCode
+        pointer: /country_code
       - name: query_ip
         type: string
-        pointer: /query
+        pointer: /ip
 ```
 
 Le moteur nettoie les espaces et met le pays extrait en majuscules ; il ne valide
@@ -198,24 +199,21 @@ diagnostic : les enregistrements de lot utilisent l'IP demandée sans la compare
    `services.json`, selon le format de manifeste de la spécification commune.
 2. Implémenter `resolve_ip_country` pour les adresses explicites et
    `resolve_current_country` si la détection du pays sortant est nécessaire.
-3. Conserver `http.mode: direct` pour le fournisseur de référence ; passer la
+3. Conserver `http.mode: direct` pour la détection du pays sortant ; passer la
    détection par un proxy ferait observer le pays sortant de ce proxy.
 4. Déclarer le type de média sur les deux requêtes. Utiliser `row_pointer: "/"`
    pour un objet racine et un pointeur vers des objets répétés pour un tableau.
 5. Vérifier que les IP non prises en charge et les erreurs fournisseur ne
    deviennent pas des pays. Le consommateur prend la première ligne contenant
    une valeur de pays non vide.
-6. Déclarer seulement les paramètres réellement interpolés. Dans le service de
-   référence, `fields` est déclaré mais n'est ajouté à aucune URL ; sa seule
-   présence ne modifie pas la réponse HTTP du fournisseur.
+6. Déclarer seulement les paramètres réellement interpolés. Une constante ne
+   modifie la requête que si elle est utilisée dans l’URL, les en-têtes ou le corps.
 7. Vérifier séparément la syntaxe YAML, le JSON final, l'activation du manifeste
    et la réponse réelle de l'API. La persistance est gérée par l'application ;
    ce n'est pas un champ YAML de service.
 
-### Exemples de services existants
+### Exemples génériques
 
-Ces exemples facultatifs illustrent des modèles propres aux fournisseurs. Le
-contrat complet reste dans ce guide et la spécification commune ; ne pas copier
-une URL, un identifiant ou un sélecteur sans vérifier la réponse de la cible.
-
-- [ip-api.yaml](../../server/services/arachnea-ip-countries/ip-api.yaml) — Requêtes pour une IP explicite et pour le pays sortant.
+La collection fictive de la section 5 illustre la résolution d’une IP explicite ;
+la requête de la section 9 illustre la détection du pays sortant. Adapter leurs
+URL et pointeurs de champs à la réponse à convertir.

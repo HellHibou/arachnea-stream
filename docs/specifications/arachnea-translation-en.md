@@ -11,7 +11,7 @@ orchestration, conditional revalidation and API handlers; Stream injects a
 runtime snapshot and configures Translation’s authorized HTTP, proxy and HLS adapters. The frontend
 shares the effective catalog between settings and playback. The simulated REST
 and route-resolution checks are recorded in the [refactor analysis](../dev-tracking/translation-document-refactor-analysis.md).
-Real LibreTranslate model changes, an actual Tauri WebView and the end-to-end
+Real provider capability changes, an actual Tauri WebView and the end-to-end
 player/configuration-reload cycle remain to be qualified.
 
 The `runtime` feature provides the effective catalog, provider selection and
@@ -248,11 +248,11 @@ source text, translated text, credentials or provider secrets. Attempt logs
 report counts, durations and statuses, including failures, without raw errors.
 
 Dedicated detection also receives `translation_detection_text`, the same
-representative sample as plain text. LibreTranslate uses this string for `q`;
-Azure uses the single block in `translation_blocks_json`. LibreTranslate uses
-dedicated detection even for one batch because its current YAML does not expose
-the detected language from `/translate`. Empty translated text and inconsistent
-detected languages within one batch are rejected as invalid responses.
+representative sample as plain text. A service YAML can map that string or the
+single block in `translation_blocks_json` to its request body. Declare detection
+capabilities according to the normalized fields actually returned by the query,
+not the upstream API alone. Empty translated text and inconsistent detected
+languages within one batch are rejected as invalid responses.
 
 ## 4. Optional URL query `translate_url`
 
@@ -460,13 +460,13 @@ ETag.
 
 Finite HLS WebVTT subtitle media playlists are also accepted as sources. The frontend discovers rendition URLs through VHS and prefers complete tracks over forced tracks. The backend assembles segments with timestamp-map normalization and duplicate cue removal, preserving proxy options and applying public-destination checks to every request. Aggregate bytes/cues remain bounded; assembly is limited to 4096 segments and 120 seconds. Live playlists, encryption, discontinuities, byte ranges and initialization maps are rejected. Revalidation uses the assembled content hash, never the playlist ETag alone. Assembled documents require a text-capable translation provider; the playlist URL is never sent for provider URL translation.
 
-LibreTranslate loads directional pairs from `/languages` on the first catalog
-request, after a failed load, or on service reload. Only published lowercase
-two-letter codes are retained; variants are excluded without truncation. HTTP
-errors, invalid responses or no usable pair leave the provider unpublished and
-are retried on the next catalog request. Reload the service configuration after
-changing installed models. Effective metadata contributes to the configuration
-revision.
+A service may load supported language pairs from an upstream metadata query.
+Map its result to the normalized two-letter codes and directional pairs described
+in section 2; do not infer support from undocumented variants. Metadata loads on
+first catalog use, after a failed load, or on service reload. Invalid or unusable
+metadata leaves the service unpublished and permits a retry on the next catalog
+request. Reload service configuration after upstream capabilities change;
+effective metadata contributes to the configuration revision.
 
 ## 10. Out of scope
 

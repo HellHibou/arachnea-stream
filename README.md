@@ -1,200 +1,101 @@
 <p align="center">
-  <img src="server/crates/arachnea-stream/icons/icon.png" alt="Arachnea Stream logo" width="120" />
+  <img src="server/crates/arachnea-stream/icons/icon.png" alt="Arachnea Stream logo" width="100" />
 </p>
 
 # Arachnea Stream
 
-**Arachnea Stream** is a streaming application that centralizes multiple
-streaming services behind a single interface. Instead of juggling separate
-apps and websites (legal platforms, alternative catalogs, live TV
-channels...), the user finds all catalogs, searches, and video players in one
-place.
+**Your video platforms, together in an interface that feels like yours.**
 
-The application ships in two execution modes:
+Explore films, series, anime, documentaries and live channels from several sources. Search across services, build your own home pages and keep your favourites close at hand.
 
-- **Desktop application** (Tauri) for Windows, macOS, and Linux;
-- **Server mode**: the web interface and API are reachable from a browser on
-  the local network (for example `http://localhost:8080/`).
+**English** · [Français](README.fr.md)
 
-You can download the binaries and installers at <a href="https://github.com/HellHibou/arachnea-stream/releases">https://github.com/HellHibou/arachnea-stream/releases</a>
+[Download](https://github.com/HellHibou/arachnea-stream/releases) · [User guide](docs/USER_GUIDE.md) · [Get started](#get-started)
 
+![A personalised Arachnea Stream home page](docs/screenshots/en/home.png)
 
+## Discover more, in one place
 
-## Features
+Browse each service's own home page, highlights and categories from a shared interface. Looking for a particular title? Search across the enabled services and narrow the results by source or content type.
 
-### Centralizing streaming services
+![Search across video sources](docs/screenshots/en/search.png)
 
-- Every streaming service (TF1+, M6 Play, France TV, RTBF Auvio, Anime-Sama,
-  etc.) is described by a **collection file** and exposed as a uniform source
-  in the interface.
-- A unified catalog aggregates entries from every enabled service: users
-  browse media cards without caring about the originating platform.
-- Services can be **enabled or disabled** individually from the
-  administration interface, with persisted preferences.
+## Expand your catalogue with new sources
 
-### Extensible through YAML files
+Arachnea can support additional services through **YAML source files**, without changing the application's code. These files describe how to find a provider's content and bring it into the shared interface: browsing, search and playback, depending on the source's capabilities.
 
-- The core of the system is a **YAML-driven scraping engine**
-  (`arachnea-scrapyfy`): adding a new service means writing a YAML file that
-  describes its HTTP requests and how to shape the responses (JSON or HTML),
-  without touching application code.
-- Each collection declares up to **10 standard queries**: service metadata,
-  home page, categories and paginated sections, promotional banners, search,
-  entry details, season episodes, and live channels.
-- Per-source HTTP configuration handles both plain APIs (`direct`) and
-  Cloudflare-protected sites (`auto`), with user-agent profiles and proxy
-  support.
-- Services can be hot-reloaded through the administration API, without
-  restarting the application.
+## Go beyond geographic restrictions
 
-### Watching videos
+Built-in geographic routing can bypass some location restrictions through **proxies in countries accepted by the provider**. For compatible sources, Arachnea can automatically select a suitable relay to access content normally unavailable from your country. Results depend on relay availability and the provider's checks.
 
-- **Built-in video player** (Video.js) with HLS and DASH support, including
-  multi-period streams.
-- **Stream resolution**: player resolvers extract the actual playback URL
-  from service pages, including third-party streaming hosters.
-- Plays **live TV** and VOD episodes (movies, series, anime, documentaries,
-  sport, kids, news...).
+## Make the home page your own
 
-<p align="center">
-  <a href="docs/screenshots/entry_01.png"><img src="docs/screenshots/entry_01.png" alt="Entry details — player" width="80%"></a>
-</p>
-<p align="center">
-  <a href="docs/screenshots/entry_02.png"><img src="docs/screenshots/entry_02.png" alt="Entry details — seasons and episodes" width="80%"></a>
-</p>
+Create a home for movie nights, documentaries or your favourite channels. Combine sections from different services, add category shortcuts, choose featured banners and arrange everything in the order you prefer. Set your favourite home as your landing page.
 
-### Browsing and discovery
+Keep programmes in your favourites and return to saved viewing progress. Each profile has its own personal space.
 
-- **Per-service home page**: sections, categories, and highlighted banners,
-  just like the original platform.
-- **Categories and sections**: filtered navigation by channel or topic, with
-  pagination.
-- **Detailed entry pages**: synopsis, artwork (posters, banners), seasons,
-  and episodes.
-- **Normalized media types** (movie, series, anime, documentary, sport, kids,
-  news, live, manga/webtoon) for consistent navigation across sources.
+## Enjoy watching
+
+Open a programme's details, choose a season and select an episode. The integrated player brings playback, audio and subtitle options together, with fullscreen, an expanded player and picture-in-picture where supported.
+
+Depending on the video, you can also choose quality, change playback speed, browse chapters, continue to the next episode or download the files offered by the player. Subtitle appearance and preferred languages are customisable; subtitle translation is available with a compatible configured translation service.
+
+![Programme details and the integrated player](docs/screenshots/en/entry.png)
+
+## See what's on live
+
+Browse live channels and their TV listings. Move through the guide by date, return to **Now**, and open a channel's current broadcast. Guide coverage depends on the information supplied by each service.
+
+![Live channels and the TV guide](docs/screenshots/en/live.png)
+
+## A personal space for everyone
+
+Choose your profile, avatar, interface language and colour theme. Your home pages, favourites and saved progress follow the same profile when you connect to the same Arachnea instance from another device. Some playback and display choices stay on the device.
+
+![Personal profiles](docs/screenshots/en/profiles.png)
+
+## On your desktop or in your browser
+
+| How you use Arachnea | What you need |
+| --- | --- |
+| Desktop application | A release for Windows, macOS or Linux |
+| Web browser, including on mobile | The address of a running Arachnea instance and an account on it |
+
+The browser interface adapts to smaller screens. Arachnea needs an internet connection to access providers and a connection to its instance to save personal data.
 
 <p align="center">
-  <a href="docs/screenshots/home_01.png"><img src="docs/screenshots/home_01.png" alt="Home view — desktop" height="260"></a>
-  <a href="docs/screenshots/home_02.png"><img src="docs/screenshots/home_02.png" alt="Home view — smartphone" height="260"></a>
-</p>
-<p align="center">
-  <a href="docs/screenshots/home_03.png"><img src="docs/screenshots/home_03.png" alt="Home view — desktop" height="260"></a>
-  <a href="docs/screenshots/home_04.png"><img src="docs/screenshots/home_04.png" alt="Home view — smartphone" height="260"></a>
+  <img src="docs/screenshots/en/mobile.png" alt="The video source list in a narrow browser viewport" width="240" />
 </p>
 
-### Search
+## Get started
 
-- **Multi-source search**: a single search bar queries every enabled service
-  and aggregates the results.
-- Supports the **filters** declared by each source in its YAML.
-- Caching and conditional validation (ETag) keep responses fast and cheap on
-  bandwidth.
+1. [Download a release](https://github.com/HellHibou/arachnea-stream/releases) for your computer, or open the address supplied by the person hosting your instance.
+2. Sign in with an Arachnea user account. For a first installation, open **Administration** from the sign-in screen and create an account under **Users**.
+3. Replace the temporary password if requested, then create your first profile.
+4. Choose a video service, search for a programme and start exploring.
 
-<p align="center">
-  <a href="docs/screenshots/search_01.png"><img src="docs/screenshots/search_01.png" alt="Multi-source search" width="80%"></a>
-</p>
+The [user guide](docs/USER_GUIDE.md) walks you through first-time setup, playback and personalising your home pages.
 
-### Accounts and personal profiles
+## About the sources
 
-Content requires a public account created in **Administration → Users**. The
-administrator assigns a temporary password; the user replaces it at first login.
-Public accounts, administrator access and streaming-provider credentials are
-independent. Resetting a public password revokes its sessions and requires another
-password change. Sessions expire after 30 days without authenticated activity.
+Arachnea Stream brings third-party sources together; it does not host their media or replace their subscriptions. Available catalogues and player options depend on the enabled services, your location, provider access requirements and the content itself. A source may temporarily become unavailable when its provider changes.
 
-Each account has up to **3 profiles** by default; change the limit in administrator
-Settings. Profiles keep their name/avatar, interface language/theme, streaming
-preferences, custom homes, pinned sections, bookmarks and progress on the server.
-The first-profile guide and selector work across devices; **Save/Cancel** controls
-settings edits. Existing browser data is not imported. Volume, mute, navigation
-and the last-profile resume hint stay on the device. Personal data requires the
-server; there is no offline write mode, and conflicts require explicit review.
+Use the sources and content you are authorised to access, in accordance with applicable laws and provider terms.
 
-The two profile databases share the same profile UUIDs and must be backed up and
-restored together with configuration. See the [profile operations guide](server/crates/arachnea-stream/README.md#profile-backup-and-restore)
-for storage locations, restart recovery and known validation limits.
+## Project and community
 
-### Administration interface
+- [Contributing](CONTRIBUTING.md)
+- [Build and development documentation](docs/BUILDING.md)
+- [Self-hosting with Docker](arachnea-docker/README.md)
+- [Source format specifications](docs/specifications/)
+- [Changelog](CHANGELOG.md)
+- [Report a security vulnerability](SECURITY.md)
 
-- Admin API mounted under `/api/admin/...` (web) or reachable through Tauri
-  `invoke` commands (desktop).
-- **Service management**: enable/disable, full catalog with localized
-  descriptions and logos.
-- **Credential management**: encrypted per-service credential storage (for
-  platforms that require sign-in).
-- **Settings**: port, root, and network mode, applied hot whenever possible.
-- **Admin password** (Argon2id hashing), cookie sessions, login rate
-  limiting, and CSRF protection.
-- **Hot reload** of service groups with atomic runtime swap.
+### Project skills
 
-### Privacy and network infrastructure
-
-- **Built-in proxy** (`arachnea-proxy`): outbound request routing,
-  configurable transports (HTTP/HTTPS/SOCKS), loopback-only listener by
-  default.
-- **Custom DNS resolution** (`arachnea-dns`) with policies, cache, and
-  upstream transports.
-- **Egress country detection** (`arachnea-ip-countries`) to adapt
-  geo-restricted requests.
-
-## Screenshots
-
-Feature screenshots are shown inline in the sections above
-([Watching videos](#watching-videos),
-[Browsing and discovery](#browsing-and-discovery),
-[Search](#search)). Images are rendered centered at 80% width (the home
-desktop/smartphone pairs share a fixed height); click any image to view it
-full size. Screenshot files live in `docs/screenshots/`.
-
-## Getting started
-
-### Download a release
-
-Prebuilt installers (Windows NSIS/MSI, macOS `.dmg`, Linux `.deb`/`.rpm`/
-`.AppImage`, plus a portable Windows `.zip`) are produced for every release —
-grab the latest one from the repository's **Releases** page.
-
-### Run from sources
-
-See [`docs/BUILDING.md`](docs/BUILDING.md) for full prerequisites and build
-commands. The short version:
-
-```bash
-cd server
-cargo run -p arachnea-stream --bin arachnea   # desktop executable / local server
-```
-
-## Legal notice
-
-Arachnea Stream is an aggregator: it does not host any media. Content comes
-from third-party sources described by YAML collections, and some sources may
-be subject to the laws of your country. Use the sources available to you in
-accordance with applicable legislation.
+- #build-yaml-source - Create or update an Arachnea service YAML from source URLs using the maintained YAML specifications.
+- #update-readme - Maintain Arachnea README files, build commands, crate summaries and the project skill list.
 
 ## License
 
-Arachnea Stream is dual-licensed under the **MIT license** and the
-**Apache License 2.0**, at your option — see
-[`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE).
-This matches the `license = "MIT OR Apache-2.0"` declaration used across the
-workspace manifests.
-
-Unless you explicitly state otherwise, any contribution submitted for
-inclusion in the project is licensed, at the project's option, under both
-licenses, without any additional terms or conditions.
-
-## Skills
-
-The following Codex skills are provided by this project.
-
-- `#build-yaml-source` - Create or update an Arachnea service YAML from source URLs using the maintained YAML specifications.
-- `#update-readme` - Maintain all Arachnea README.md files by updating Cargo commands, NPM commands, crate summaries, and the list of project-related Codex skills.
-
-## Documentation
-
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) - how to contribute (workflow, source YAML guide, licensing of contributions).
-- [`SECURITY.md`](SECURITY.md) - how to report security vulnerabilities.
-- [`docs/BUILDING.md`](docs/BUILDING.md) - build prerequisites, commands, and release packaging.
-- [`docs/specifications/`](docs/specifications/) - YAML scraper format specifications (English and French).
-- [`CHANGELOG.md`](CHANGELOG.md) - notable changes.
+Arachnea Stream is available under the [MIT license](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE), at your option. Unless explicitly stated otherwise, contributions are provided under both licenses, without additional terms or conditions.

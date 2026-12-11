@@ -13,7 +13,7 @@ injecte un instantané du runtime et configure les adaptateurs autorisés HTTP,
 proxy et HLS de Translation. Le frontend partage le catalogue effectif entre réglages et lecture. Les
 vérifications REST simulées et de résolution des routes sont décrites dans
 [l’analyse de refonte](../dev-tracking/translation-document-refactor-analysis.md).
-Les changements de modèles LibreTranslate réels, une WebView Tauri et le cycle
+Les changements réels de capacités fournisseur, une WebView Tauri et le cycle
 complet lecteur/rechargement de configuration restent à qualifier.
 
 La feature `runtime` fournit le catalogue effectif, la sélection et les budgets
@@ -256,11 +256,11 @@ fournisseur. Les journaux de tentative exposent compteurs, durées et statuts,
 y compris lors d'un échec, sans erreur brute.
 
 La détection dédiée reçoit aussi `translation_detection_text`, le même
-échantillon sous forme de texte brut. LibreTranslate utilise cette chaîne pour
-`q` ; Azure utilise le bloc unique de `translation_blocks_json`. LibreTranslate
-emploie la détection dédiée même sur un lot unique car son YAML actuel ne
-restitue pas la langue détectée par `/translate`. Un texte traduit vide ou des
-langues détectées contradictoires dans un lot invalident la réponse.
+échantillon sous forme de texte brut. Le YAML d’un service peut adapter cette
+chaîne ou le bloc unique de `translation_blocks_json` au corps de sa requête.
+Déclarer les capacités de détection selon les champs normalisés réellement
+retournés par la query, pas selon la seule API distante. Un texte traduit vide ou
+des langues détectées contradictoires dans un lot invalident la réponse.
 
 ## 4. Query URL optionnelle `translate_url`
 
@@ -480,14 +480,14 @@ revalidant avec `If-None-Match`. Une réponse `304` est vide et conserve l'ETag.
 
 Les playlists média HLS finies de sous-titres WebVTT sont également acceptées. Le frontend découvre les URL via VHS et privilégie les pistes complètes aux pistes forcées. Le backend assemble les segments, normalise les horodatages via X-TIMESTAMP-MAP et déduplique les cues. Les options proxy sont conservées et chaque requête vérifie les destinations publiques. Les limites cumulées de taille et de cues restent appliquées ; l’assemblage est limité à 4096 segments et 120 secondes. Le direct, le chiffrement, les discontinuités, les plages d’octets et les cartes d’initialisation sont refusés. La revalidation utilise le hash du document assemblé, jamais le seul ETag de la playlist. Un fournisseur capable de traduire du texte est nécessaire ; la playlist n’est pas envoyée au mode de traduction par URL.
 
-LibreTranslate charge les couples directionnels depuis `/languages` à la première
-demande de catalogue, après un échec de chargement ou lors d’un rechargement des
-services. Seuls les codes publiés de deux lettres minuscules sont conservés ; les
-variantes sont exclues sans troncature. Une erreur HTTP, une réponse invalide ou
-l’absence de couple exploitable laisse le fournisseur non publié et est retentée
-à la demande de catalogue suivante. Recharger la configuration des services après
-modification des modèles installés. Les métadonnées effectives participent à la
-révision.
+Un service peut charger les couples de langues depuis une requête de métadonnées
+distante. Adapter sa réponse aux codes de deux lettres et aux couples directionnels
+décrits en section 2, sans déduire de capacités depuis des variantes non documentées.
+Les métadonnées sont chargées à la première utilisation du catalogue, après un
+échec ou lors d’un rechargement des services. Des métadonnées invalides ou
+inexploitables laissent le service non publié et permettent une nouvelle tentative
+à la demande suivante. Recharger la configuration après un changement de capacités
+distant ; les métadonnées effectives participent à la révision de configuration.
 
 ## 10. Hors périmètre du socle
 

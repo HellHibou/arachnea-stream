@@ -54,9 +54,8 @@ YAML source files.
 
 ### 3.1 Grouped result with `result_item_field`
 
-Both reference sources (`iplocate`, `proxifly`) wrap proxies in a group named
-`proxies` and use `result_item_field: proxies` to flatten this group into
-result rows:
+When extracted proxies are nested in a group named `proxies`, use
+`result_item_field: proxies` to flatten that group into result rows:
 
 ```yaml
 result_item_field: proxies
@@ -263,11 +262,9 @@ YAML configuration field. Unknown countries are never inferred from the request.
 HTTP engine and proxy routing options belong to the common specification;
 provider YAML does not configure inventory persistence or probe scheduling.
 
-### Existing service examples
+### Generic examples
 
-These optional examples illustrate provider-specific patterns. The complete
-authoring contract remains in this guide and the common specification; do not
-copy a provider URL, identifier or selector without checking the target response.
-
-- [iplocate-free-proxy-list.yaml](../../server/services/arachnea-proxies/iplocate-free-proxy-list.yaml) — JSON proxy groups flattened into result rows.
-- [spysone.yaml](../../server/services/arachnea-proxies/spysone.yaml) — HTML extraction and JavaScript-derived values.
+Section 4 provides fictional text, JSON and HTML sources. For a nested JSON
+array, combine the JSON example with section 3.1's `result_item_field` pattern.
+For HTML, adapt the example's row selectors and actions to the observed markup.
+The example domains and identifiers are placeholders, not provider integrations.

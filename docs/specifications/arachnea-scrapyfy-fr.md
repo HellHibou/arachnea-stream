@@ -51,11 +51,11 @@ elle ne garantit pas l'accès à toute source protégée. Identifier préciséme
 l'opération manquante si les capacités existantes ne permettent pas d'exprimer
 le parcours observé.
 
-Les YAML de services existants sont des exemples facultatifs propres aux
-fournisseurs, pas un remplacement de cette spécification. Réutiliser seulement
-les modèles pertinents et les vérifier avec la réponse actuelle de la cible.
-Les guides de groupes indiquent des exemples utiles ; leur lecture n'est pas
-nécessaire pour comprendre le schéma ou le contrat de sortie.
+Les spécifications décrivent des contrats indépendants des services. Les exemples
+utilisent des identifiants et domaines fictifs ; adapter les requêtes et sélecteurs
+à la réponse cible. Conserver les endpoints, parcours d’authentification et recettes
+d’extraction propres aux fournisseurs dans les YAML de services ou les notes de
+développement dédiées, pas dans les spécifications.
 
 ## Procédure de rédaction
 
@@ -148,14 +148,14 @@ Identifiant unique de la source. Utilisé comme clé de recherche.
 Alias YAML : `name` (interchangeable avec `id`).
 
 ```yaml
-id: m6play-fr
+id: example-source
 ```
 
 ### `title` (optionnel)
 Titre lisible de la source. Si absent, la valeur de `id` est utilisée.
 
 ```yaml
-title: "M6 Play France"
+title: "Example streaming source"
 ```
 
 ### `logo` (optionnel)
@@ -170,8 +170,8 @@ Carte multilingue de descriptions, clé = code langue, valeur = texte.
 
 ```yaml
 description:
-  fr: "Service de streaming M6"
-  en: "M6 streaming service"
+  fr: "Service de streaming fictif"
+  en: "Fictional streaming service"
 ```
 
 ### `credentials` (optionnel)
@@ -211,7 +211,7 @@ Pour les entrées textuelles, le chargement parcourt les entrées imbriquées sa
 ```yaml
 constants:
   - name: base_url
-    value: "https://www.m6play.fr"
+    value: "https://www.example.org"
   - name: query_url
     value: "{base_url}/api/search"
 ```
@@ -281,7 +281,7 @@ http:
   user_agent: "Custom UA"       # optionnel : surcharge complète du User-Agent
   proxy_countries: ["US", "CA"] # optionnel : pays proxy ordonnés
   proxy_prevalidate_destination_tls: false # optionnel : prévalidation TLS pour cette requête
-  proxy_domain_group: ["m6.fr", "6play.fr", "6cloud.fr", "bedrock.tech"] # groupe optionnel de domaines
+  proxy_domain_group: ["example.org", "example.net"] # groupe optionnel de domaines
   proxy_affinity: "opaque-session-id" # optionnel : conserve le même proxy admissible
   proxy_rejection_statuses: [403] # optionnel : rejet par destination ; reprises selon le budget partagé
   max_redirects: 16             # optionnel : nombre max de redirections (défaut global: 16)
@@ -842,7 +842,7 @@ entries:
   - name: platform
     type: object
     value:
-      name: "M6 Play"
+      name: "Example platform"
       url: "{base_url}"
 
   # Liste d'items statiques
@@ -1351,7 +1351,7 @@ Convertit chaque valeur (page path) en URL `/_next/data/...json`.
 
 | Champ | Type | Description |
 |-------|------|-------------|
-| `data_root` | string (opt.) | Préfixe avant `/_next/data` (ex: `/rtlplay`) |
+| `data_root` | string (opt.) | Préfixe avant `/_next/data` (ex: `/catalogue`) |
 | `route_prefix` | string (opt.) | Préfixe entre le build id et le path |
 | `page_path_prefix_to_strip` | string (opt.) | Préfixe à retirer du path courant |
 
@@ -1659,7 +1659,8 @@ JavaScript retournée est attendue avant la source suivante ; les jobs exécutab
 sont vidés avant de continuer. Un rejet, une promesse dépassant le délai ou un
 rejet non traité observé fait échouer l’action sans sortie partielle.
 Les fonctions hôtes asynchrones natives, `crypto.subtle`, modules, timers, réseau
-et accès disque ne sont pas installés. Byse conserve ses helpers crypto JavaScript.
+et accès disque ne sont pas installés. Les scripts qui nécessitent des opérations
+cryptographiques doivent utiliser les capacités disponibles dans ce bac à sable.
 
 `timeout_ms` devient un budget mural positif partagé entre initialisation du
 runtime/JIT, sources, jobs de promesses et collecte des sorties. Il remplace le
@@ -2207,7 +2208,7 @@ Structure `ScraperNestedFieldLookup` :
 | `value` | string | Champ scalaire lu sur chaque item comme valeur |
 
 Lorsque `lookup` est combiné avec `host_from`, le nom d'hôte exact est essayé
-en premier, puis chaque domaine parent (`video.sibnet.ru` → `sibnet.ru`). Les
+en premier, puis chaque domaine parent (`video.example.org` → `example.org`). Les
 valeurs sans correspondance sont écrites telles quelles. Les lookups
 `copy_from` utilisent uniquement une correspondance exacte.
 

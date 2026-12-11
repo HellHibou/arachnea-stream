@@ -311,26 +311,18 @@ with `base_url: "{url}"`, `query_url: "{url}"`, `input_html: "{html}"`, a precis
 8. Validate YAML loading, extracted JSON and actual playback independently.
    A syntax/schema pass cannot establish that an upstream host still works.
 
-## 8. Byse / Kaydendown
+## 8. Multi-step resolution
 
-`byse.yaml` recognizes `kaydendown.lol/e/<code>` directly and Byse mirrors by
-`<title>Byse Frontend</title>`. It reads `/api/videos/<code>/embed/details`, uses
-`embed_frame_url` to select the playback origin when present, then performs the
-player's P-256 session attestation, memory-hard proof and authenticated AES-GCM
-playback decoding. The implementation uses existing YAML sub-queries and
-sandboxed `exec_js` actions; it requires no Rust extension or browser session.
-Attestation keys and tokens are created per resolution and are not persisted.
+A resolver can combine YAML sub-queries and sandboxed `exec_js` actions when
+extraction requires several requests or transformations. For example, a fictional
+host may return an intermediate document containing a temporary media URL.
+Resolve that URL against the correct response origin and emit only normalized
+playback fields.
 
-The proof accepts difficulty 0–20 and tries at most 1,048,576 candidates in
-Scrapyfy's synchronous QuickJS JIT runtime. It limits computation to the smaller
-of 20 seconds and `expires_in - 3` seconds, checking the deadline every 64
-candidates and before returning a solution; missing/invalid expiry or at most
-3 seconds remaining fails immediately. The action also has a wall-clock budget.
-Unsupported difficulty, an exhausted budget or an invalid AES-GCM tag fails
-resolution. P-256 and AES-GCM remain implemented in JavaScript; native Web Crypto
-is not installed.
-Interactive image-CAPTCHA fallback is not implemented. Hosts that require a distinct authorized embedding parent
-can reject the request: the resolver only has the supplied embed URL as parent
-context. External subtitle tracks are exposed through the application proxy;
-streams retain their upstream quality and format, with the playback origin as
-Referer and Origin. Session and proof fields are removed from the output.
+Bound request counts and script execution using the common specification's
+limits. Validate intermediate responses and expiry values before using them;
+missing data or an exhausted budget must not produce an apparently usable stream.
+Keep temporary tokens and computation fields out of public results and logs.
+Only use runtime capabilities documented for the selected HTTP/JavaScript engine.
+Keep request authentication, media headers and auxiliary-resource proxying in
+their respective scopes, as described in sections 3–4.

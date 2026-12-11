@@ -56,9 +56,8 @@ déclarés dans le YAML source.
 
 ### 3.1 Résultat groupé avec `result_item_field`
 
-Les deux sources de référence (`iplocate`, `proxifly`) encapsulent les proxys
-dans un groupe nommé `proxies` et utilisent `result_item_field: proxies`
-pour aplatir ce groupe en lignes de résultat :
+Lorsque les proxys extraits sont imbriqués dans un groupe nommé `proxies`,
+utiliser `result_item_field: proxies` pour aplatir ce groupe en lignes de résultat :
 
 ```yaml
 result_item_field: proxies
@@ -267,11 +266,9 @@ pas un champ YAML. Un pays inconnu n'est jamais déduit de la demande.
 Les options HTTP et de routage proxy appartiennent à la spécification commune ;
 le YAML fournisseur ne configure ni la persistance de l'inventaire ni les sondes.
 
-### Exemples de services existants
+### Exemples génériques
 
-Ces exemples facultatifs illustrent des modèles propres aux fournisseurs. Le
-contrat complet reste dans ce guide et la spécification commune ; ne pas copier
-une URL, un identifiant ou un sélecteur sans vérifier la réponse de la cible.
-
-- [iplocate-free-proxy-list.yaml](../../server/services/arachnea-proxies/iplocate-free-proxy-list.yaml) — Groupes de proxys JSON aplatis en lignes de résultat.
-- [spysone.yaml](../../server/services/arachnea-proxies/spysone.yaml) — Extraction HTML et valeurs calculées par JavaScript.
+La section 4 fournit des sources fictives texte, JSON et HTML. Pour un tableau
+JSON imbriqué, combiner l’exemple JSON avec le modèle `result_item_field` de la
+section 3.1. Pour le HTML, adapter les sélecteurs et actions au balisage observé.
+Les domaines et identifiants d’exemple sont fictifs, sans intégration fournisseur.

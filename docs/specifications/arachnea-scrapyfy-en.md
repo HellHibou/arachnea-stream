@@ -48,10 +48,10 @@ the documented runtime support and configuration; it does not guarantee access
 to every protected source. Identify the precise missing operation when the
 existing capabilities cannot express the observed flow.
 
-Existing service YAML is an optional provider-specific example, not a replacement
-for this specification. Reuse only matching patterns and verify them against the
-current target response. The group specifications link relevant examples; reading
-those files is not required to understand the schema or output contract.
+Specifications describe service-independent contracts. Examples use fictional
+identifiers and domains; adapt request details and selectors to the target
+response. Keep provider-specific endpoints, authentication flows and extraction
+recipes in the service YAML or dedicated development notes, not in specifications.
 
 ## Authoring procedure
 
@@ -140,14 +140,14 @@ YAML alias: `name` (interchangeable with `id`).
 The root `parameters` key also accepts the compatibility alias `parametres`.
 
 ```yaml
-id: m6play-fr
+id: example-source
 ```
 
 ### `title` (optional)
 Human-readable source title. If absent, the `id` value is used.
 
 ```yaml
-title: "M6 Play France"
+title: "Example streaming source"
 ```
 
 ### `logo` (optional)
@@ -162,8 +162,8 @@ Multilingual description map, key = language code, value = text.
 
 ```yaml
 description:
-  fr: "Service de streaming M6"
-  en: "M6 streaming service"
+  fr: "Service de streaming fictif"
+  en: "Fictional streaming service"
 ```
 
 ### `credentials` (optional)
@@ -202,7 +202,7 @@ The `@` prefix is reserved for dynamic variables produced while a request is ext
 ```yaml
 constants:
   - name: base_url
-    value: "https://www.m6play.fr"
+    value: "https://www.example.org"
   - name: query_url
     value: "{base_url}/api/search"
 ```
@@ -272,7 +272,7 @@ http:
   user_agent: "Custom UA"       # optional: complete User-Agent override
   proxy_countries: ["US", "CA"] # optional: allowed proxy countries
   proxy_prevalidate_destination_tls: false # optional: request-local destination TLS preflight
-  proxy_domain_group: ["m6.fr", "6play.fr", "6cloud.fr", "bedrock.tech"] # optional domain defaults
+  proxy_domain_group: ["example.org", "example.net"] # optional domain defaults
   proxy_affinity: "opaque-session-id" # optional: retain the same eligible proxy
   proxy_rejection_statuses: [403] # optional: destination rejection; safe retries share one budget
   proxy_retry_replayable: false # optional: explicit safe-replay guarantee for modifying operations
@@ -823,7 +823,7 @@ entries:
   - name: platform
     type: object
     value:
-      name: "M6 Play"
+      name: "Example platform"
       url: "{base_url}"
 
   # List of static items
@@ -1322,7 +1322,7 @@ Converts each value (page path) to a `/_next/data/...json` URL.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `data_root` | string (opt.) | Prefix before `/_next/data` (e.g. `/rtlplay`) |
+| `data_root` | string (opt.) | Prefix before `/_next/data` (e.g. `/catalogue`) |
 | `route_prefix` | string (opt.) | Prefix between build id and path |
 | `page_path_prefix_to_strip` | string (opt.) | Prefix to strip from current path |
 
@@ -1621,7 +1621,8 @@ A returned JavaScript promise is awaited before the next source; runnable jobs a
 drained before proceeding. Rejection, a pending promise exceeding the deadline,
 or an observed unhandled rejection fails the action without partial results.
 Native asynchronous host functions, `crypto.subtle`, modules, timers, network and
-filesystem access are not installed. Byse retains its JavaScript crypto helpers.
+filesystem access are not installed. Scripts requiring cryptographic operations
+must use capabilities available in this sandbox.
 
 `timeout_ms` is a positive wall-clock budget shared by runtime/JIT initialization,
 all sources, promise jobs and output collection. This replaces Boa's loop budget.
@@ -2162,7 +2163,7 @@ through a lookup group.
 | `value` | string | Scalar field read from each lookup item as the value |
 
 When `lookup` is combined with `host_from`, the exact hostname is tried first,
-then each parent domain (`video.sibnet.ru` → `sibnet.ru`). Unmatched values are
+then each parent domain (`video.example.org` → `example.org`). Unmatched values are
 written unchanged. `copy_from` lookups use exact key matches only.
 
 ```yaml
