@@ -20,13 +20,64 @@ contributors. For a functional overview of the project, see the root
 
 ## Installation
 
+Git must be available on PATH: `boring-sys2` initializes a repository and applies
+patches to its bundled BoringSSL sources before compiling them. The release
+tooling checks and installs missing Git after confirmation, including on Windows
+through `Git.Git`; `--tools-dir` places it under the `git/` subdirectory.
+
+Windows bindgen additionally requires a libclang DLL matching the Rust host
+architecture. Release provisioning discovers it or offers to install LLVM,
+then sets `LIBCLANG_PATH` for compilation. With `--tools-dir`, a new LLVM
+installation uses the `llvm/` subdirectory. Existing explicit `LIBCLANG_PATH`
+settings must point to a compatible DLL.
+
+The release wrapper also defaults native Windows ARM64 CMake builds to Ninja
+and clang-cl, including assembly compilation, to retain BoringSSL's ARM64
+assembly routines. Its Windows ARM64 CMake toolchain declares the target
+architecture explicitly, including when CMake runs through x64 emulation.
+The toolchain also passes the selected compilers explicitly, and cache migration
+removes remaining BoringSSL CMake projects before reconfiguration.
+Existing explicit compiler/generator/toolchain overrides
+are preserved. It invalidates only boring-sys2's release artifacts once when
+switching those settings; see the [release tooling](../build-release/README.md#usage).
+
 Install Rust with `rustup`, Node.js with npm, and the platform build tools required by Tauri and native Rust dependencies. The workspace requires rustc >= 1.91.0 (locked `foyer@0.22.4+` dependency); run `rustup update` if the release tooling reports your toolchain as too old. BoringSSL-based dependencies additionally need Go, Perl and a C++ compiler: BoringSSL's CMake runs `find_package(Perl REQUIRED)` and generates `err_data.c` with `go run`, so both commands must be on PATH (a missing one fails `boring-sys2`'s configure step with `Os { code: 2, kind: NotFound }`), and NASM is additionally required on Windows for its x86 assembly. The `build-release` tooling installs these through Homebrew, apt or winget when a build needs them. After installation, open a new terminal and verify `rustc -V`, `cargo -V`, `node -v`, `npm -v`, and `cmake --version`.
+
+For frontend dependencies, run `install.cmd` on Windows or `./install.sh` on
+macOS/Linux from the repository root. These scripts run `npm update` in `front/`,
+`front/admin-app` and `front/public-app`. On Windows, `install.cmd` checks that npm
+can run and reloads the persisted PATH before treating it as missing. If npm is
+still unavailable, it offers to install Node.js LTS (including npm) through
+WinGet, with explicit `[y/N]` confirmation before installation. It reloads PATH
+and verifies npm again before updating dependencies. Refusal or installation
+failure stops the script. Automatic installation requires WinGet (App Installer
+from the Microsoft Store); without it, install Node.js LTS with npm from
+[nodejs.org](https://nodejs.org/) and rerun the script. The macOS/Linux script
+requires Node.js and npm to be installed beforehand.
+
+For Windows release builds, `build.cmd` also verifies both Node.js and npm,
+checks the persisted PATH, and offers to install Node.js LTS with npm through
+WinGet after confirmation when either command cannot run. Installation selects
+the Windows OS architecture, including ARM64, and refreshes PATH before
+continuing the build. The legacy `build-release/build-release.cmd` uses the
+same wrapper. Existing working Node.js/npm installations are reused.
+
+To select a common installation root for missing Windows build applications,
+run `build.cmd --tools-dir "D:\ArachneaTools" windows-arm64`. The wrapper reads
+the option before installing Node.js; the same option is accepted by
+`build-release/release.mjs` and `build-release/install-tools.mjs`. Each application
+gets its own subdirectory, and the build discovers those directories on later
+runs when passed the same option. Existing installations are reused rather than
+moved. The option is Windows-only and does not relocate project build outputs
+or Docker images; Visual Studio still needs some system-drive space. See the
+[installation layout and limitations](../build-release/README.md#usage).
 
 Windows PowerShell:
 
 ```powershell
 winget install --id Rustlang.Rustup -e
 winget install --id Kitware.CMake -e
+winget install --id Git.Git -e
 winget install --id GoLang.Go -e
 winget install --id StrawberryPerl.StrawberryPerl -e
 winget install --id NASM.NASM -e

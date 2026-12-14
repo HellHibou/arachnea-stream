@@ -19,6 +19,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 serde_urlencoded.workspace = true
 tauri = { workspace = true, features = ["unstable"] }
+tauri-macros.workspace = true
 tauri-plugin-opener.workspace = true
 tokio = { workspace = true, features = ["full"] }
 urlencoding.workspace = true

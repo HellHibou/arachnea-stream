@@ -22,6 +22,7 @@ import { installTools, ensurePlatformRustupTargets } from './install-tools.mjs';
 import {
   ROOT,
   buildEnvWithLlvm,
+  prepareWindowsArm64CmakeBuild,
   loadConfig,
   parseWorkspaceVersion,
   producedPackages,
@@ -44,6 +45,7 @@ import {
   ensureRustToolchain,
   ensureTauriCli,
   ensureLocalTargetDir,
+  configureToolInstallDir,
 } from './lib.mjs';
 import { APP_PACKAGE, PORTABLE_PACKAGE, archShort, outputFolderName, familyOf, dockerBundlesFor, hostPlatformSelector, knownPackageNames } from './capabilities.mjs';
 import {
@@ -91,6 +93,11 @@ function parseArgs(argv) {
       options.packages.push(value);
       i += 1;
     }
+    else if (arg === '--tools-dir') {
+      const value = argv[++i];
+      if (!value || value.startsWith('-')) throw new Error('Missing value for `--tools-dir`.');
+      options.toolsDir = value;
+    }
     else if (arg === '--list') options.list = true;
     else if (arg === '--version') options.showVersion = true;
     else if (arg === '--no-install') options.noInstall = true;
@@ -137,6 +144,8 @@ Cross-platform release builder (host: ${hostLabel()}).
                         (every configured platform unless TARGETs are given).
   --version             Print the project version (from server/Cargo.toml).
   --no-install          Do not install/verify tools before building.
+  --tools-dir <path>    Windows: install missing tools under this directory,
+                        with one subdirectory per application. Existing tools are reused.
   --skip-build          Reuse existing Tauri build artifacts (target/…); only assemble.
   --no-frontend-build   Do not build the frontend once upfront (reuse its configured dist/).
   --continue-on-error   Continue with remaining platforms after a platform build failure.
@@ -637,6 +646,7 @@ async function buildPlatform(platform, config, version, releaseDir, tauriDir, sk
     // Augment PATH so cargo-xwin finds llvm-rc installed by install-tools
     // even when the Homebrew LLVM directory is not on the shell PATH.
     const buildEnv = buildEnvWithLlvm();
+    prepareWindowsArm64CmakeBuild(tauriDir, platform.target, buildEnv);
     // ring invokes `clang` directly on Windows ARM64 while cargo-xwin supplies
     // clang-cl-only `/imsvc` flags. Keep clang-cl for CMake/BoringSSL and route
     // ring through a wrapper that translates those flags for the Unix driver.
@@ -837,6 +847,7 @@ async function main() {
     console.log(version);
     return;
   }
+  configureToolInstallDir(options.toolsDir);
 
   // With no target, only the platform matching this host OS+CPU is built;
   // `--list` keeps showing every configured platform (and what this host can
@@ -928,6 +939,12 @@ async function main() {
   // rustc guard, builds). Runs before `installTools()` so provisioning itself
   // already compiles outside the shared mount.
   await ensureLocalTargetDir();
+  if (!options.skipBuild) mkdirSync(path.join(ROOT, 'server', 'target', 'tmp'), { recursive: true });
+  if (process.env.CARGO_TARGET_DIR && !process.env.CARGO_BUILD_BUILD_DIR) {
+    process.env.CARGO_BUILD_BUILD_DIR = path.resolve(
+      ROOT, 'server', process.env.CARGO_TARGET_DIR, 'tmp',
+    );
+  }
 
   if (!options.noInstall) {
     console.log('[release] Ensuring build tools...');

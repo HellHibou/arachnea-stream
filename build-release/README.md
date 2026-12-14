@@ -7,7 +7,7 @@ Local, zero-dependency Node tooling that builds the Arachnea Tauri application f
 | File | Role |
 |---|---|
 | `release-config.json` | Release configuration: project paths (including `frontendProject`), platform ids, Rust target triples, requested bundles, and portable archive config (`.zip` for Windows, `.tar.gz` for Linux/macOS). Single source of truth for what gets built. |
-| `build-config.json` | Build tool versions: minimum rustc (`minRustcVersion`), cross image tag (`crossImage`), in-image Tauri CLI (`tauriCliVersion`). Single source of truth for the `ensureRustcVersion()` guard (offers `rustup update` with confirmation when outdated) and the Docker image build. |
+| `build-config.json` | Build tool versions: minimum rustc (`minRustcVersion`), cross image tag (`crossImage`), in-image Tauri CLI (`tauriCliVersion`), and the Windows NASM ZIP version/checksums (`windowsNasm`). Single source of truth for the rustc guard, Docker image build and custom NASM archive installation. |
 | `capabilities.mjs` | Cross-compilation capability matrix per host (which bundles each OS can actually produce), family/output-folder naming, selector aliases, host OS+CPU to platform id mapping (`hostPlatformSelector`), architecture short names. |
 | `lib.mjs` | Shared helpers: config loading, workspace version parsing, platform resolution, artifact discovery, checksums, zip/tar.gz creation. |
 | `install-tools.mjs` | Installs everything required to build on this host (see below). |
@@ -21,6 +21,106 @@ Local, zero-dependency Node tooling that builds the Arachnea Tauri application f
 The release version is read once from the `[workspace.package]` section of `server/Cargo.toml`. Keep it in sync with `tauri.conf.json`; every installer name and the output folder derive from it.
 
 ## Usage
+
+On Windows, run `build.cmd [TARGET...] [OPTIONS]` from the repository root.
+It checks that both Node.js and npm can run, refreshing the persisted PATH
+before treating them as missing. If either is unavailable, it offers to install
+Node.js LTS with npm through WinGet after explicit confirmation, selecting the
+Windows OS architecture (including ARM64). It then reloads PATH and checks both
+commands before starting the release builder. Refusal, missing WinGet or an
+installation failure stops the build with an explanatory error. An existing
+working Node.js/npm installation is reused without a version upgrade.
+The legacy `build-release/build-release.cmd` delegates to this same wrapper.
+Direct `node ...` commands require Node.js to be installed beforehand.
+
+Use the optional Windows `--tools-dir <path>` argument to choose where missing
+build applications are installed, with one subdirectory per application:
+
+```bat
+build.cmd --tools-dir "D:\ArachneaTools" windows-arm64
+node build-release/release.mjs --tools-dir "D:\ArachneaTools" windows-arm64
+node build-release/install-tools.mjs --tools-dir "D:\ArachneaTools" windows-arm64
+```
+
+| Application | Directory below the selected root |
+|---|---|
+| Node.js and npm | `nodejs/` |
+| Rust and Cargo | `rust/` (`cargo/` and `rustup/` inside it) |
+| Tauri CLI | `tauri-cli/` |
+| Visual Studio Build Tools | `visual-studio/install/`, with sibling `visual-studio/cache/` and `visual-studio/shared/` directories |
+| CMake, Ninja, NASM, Go, Strawberry Perl | `cmake/`, `ninja/`, `nasm/`, `go/`, `perl/` respectively |
+| Git for Windows | `git/` (`cmd/git.exe` is added to the build PATH) |
+| LLVM for bindgen, when needed | `llvm/` (`bin/libclang.dll`) |
+
+The batch wrapper reads this option before checking Node.js. Relative paths
+are resolved from the directory where the command was invoked; quote paths
+containing spaces. Quotes, wildcards and semicolons are not allowed inside the
+path. Installers retain their own path restrictions. The option is Windows-only;
+macOS/Linux system package locations remain managed by Homebrew/apt.
+
+Without the option, installation locations are unchanged. Existing tools are
+reused wherever they are found, and existing Visual Studio installations are
+modified in place. The option does not move installed applications. New
+installations still require confirmation, display their destinations and are
+checked for the expected executables at the requested locations. If an
+installer ignores the requested location, provisioning stops with an error.
+WinGet locations and MSI properties are supplied per application; this is not
+a portable or isolated installation mode.
+
+Native dependency provisioning launches WinGet in the build terminal's security
+context, with visible output, and lets individual installers request elevation
+when needed. Run the build from a normal terminal: WinGet can reject operations
+on user-scoped packages when it runs as administrator (`0x8A15007D`). Failures
+include the numeric/hexadecimal code and an explanatory hint for that case.
+
+Git is checked before compiling Cargo tools or the application: `boring-sys2`
+uses `git init` and `git apply` while preparing its bundled BoringSSL sources.
+Missing Git is installed after confirmation through Homebrew, apt or WinGet
+(`Git.Git` on Windows). Windows discovery checks the selected `git/cmd` directory
+as well as Git's standard machine/user installation locations. Only Git's `cmd`
+directory is added, preserving the MSVC compiler/linker tool selection. If Git
+remains unavailable, provisioning stops with a specific error before compilation.
+
+CMake detection accepts both the MSI layout (`cmake/bin/cmake.exe`) and WinGet's
+ZIP layout (`cmake/cmake-<version>-windows-<architecture>/bin/cmake.exe`). The
+same executable lookup is used for installation verification and the build
+PATH, including on subsequent runs. Versioned ZIP directories are searched
+only inside the selected CMake directory; the host architecture is preferred.
+
+With `--tools-dir`, missing NASM is installed from its official ZIP into
+`<root>/nasm`, with confirmation covering that installation method. NASM's
+[NSIS initialization](https://github.com/netwide-assembler/nasm/blob/nasm-3.02/nsis/NASMMultiUser.nsh)
+resets the installation directory, so its executable installer can ignore the
+location passed by WinGet. The ZIP is downloaded from `www.nasm.us`, checked
+against the pinned SHA-256 in `build-config.json`, extracted in a temporary
+directory, then copied with its supporting files into the selected directory.
+The build checks both `nasm.exe` and `ndisasm.exe` and runs `nasm -v` before
+continuing. Temporary downloads are removed afterwards. The x64 archive is
+used on x64/ARM64 Windows and the x86 archive on 32-bit Windows.
+The pinned archive paths, directory layout and checksums match the
+[Scoop NASM manifest](https://github.com/ScoopInstaller/Main/blob/master/bucket/nasm.json).
+Without `--tools-dir`, the existing WinGet installation method is retained.
+
+Pass the same option on later build runs to rediscover these applications.
+The build exposes their executable directories through its own PATH. For a
+Rust toolchain installed here, it also sets `CARGO_HOME=<root>\rust\cargo` and
+`RUSTUP_HOME=<root>\rust\rustup` for the build process. Set those variables
+yourself when using that Rust installation outside the build wrapper; the
+wrapper does not persist them in the Windows environment.
+
+Visual Studio's installer and some shared/system components still require
+space on the system drive. Existing shared-component locations cannot always
+be changed: see Microsoft's [installation-location restrictions](https://learn.microsoft.com/en-us/visualstudio/install/change-installation-locations).
+The installation, package cache and shared-component directories are siblings:
+the package cache must not overlap the installation directory.
+Downloads, general caches, frontend `node_modules`, project build outputs and
+Docker images are not relocated by this option. `--no-install` retains its
+existing behavior; `--tools-dir` does not force installation or relocation.
+
+Windows Rust and build-tool installation confirmations use the native
+`choice.exe` prompt: press Y or N without Enter. A leftover Enter from a
+previous bootstrap prompt does not reject the next installation. Redirected,
+non-interactive input still cannot authorize installation.
 
 ```bash
 node build-release/install-tools.mjs                # provision tools for every platform this host can build
@@ -50,6 +150,83 @@ list produced by an unquoted `*`, so both `./build.sh *` and `./build.sh "*"`
 select every configured platform.
 
 When a required tool or Rust target is missing, `install-tools` asks for confirmation before installing it. This also applies when `release.mjs` invokes tool provisioning automatically; in a non-interactive terminal, the release stops rather than installing software without confirmation.
+
+Both entry points check Cargo before provisioning the other tools. If Cargo is
+missing from PATH, they first look in `CARGO_HOME/bin` (or `~/.cargo/bin`). If Rust
+is missing, they offer to run the official rustup installer: a native MSVC
+installer for Windows ARM64/x64/x86, or the shell installer on macOS/Linux.
+Windows installation does not require WinGet. The Cargo directory is added to
+the current process PATH so the build can continue without reopening the
+terminal; Windows installer downloads are removed afterwards. The existing
+rustc minimum-version check and native build-tool provisioning then continue.
+
+On Windows ARM64, MSVC ARM64 tools (including `link.exe`) and clang-cl are
+checked and provisioned before compiling host Cargo tools such as `tauri-cli`.
+This also applies when an ARM64 host builds a Windows x64 target. Detection
+accepts both `Hostarm64` and `Hostx64` tool directories; missing Visual Studio
+components are installed after confirmation, including the recommended C++
+workload components when installing Build Tools.
+
+The ARM64 prerequisite check requires both `clang.exe` and `clang-cl.exe`.
+The Windows `cargo install` for Tauri CLI receives the same Visual Studio LLVM
+and MSVC executable paths as the application build, including LLVM's native
+ARM64, x64 and unqualified `bin` locations. This lets dependencies such as
+`ring` invoke `clang` even when the terminal was opened before Visual Studio
+was installed. These paths are added only to the child process environment.
+
+Windows bindgen also needs a loadable `libclang.dll` or `clang.dll`; the compiler
+executables alone are insufficient. Before compiling, provisioning searches the
+selected LLVM directory, Visual Studio, standard LLVM installations and PATH.
+It checks the DLL's PE machine type against `rustc -vV`'s host architecture.
+If no matching DLL is present, it offers to install `LLVM.LLVM` for that
+architecture through WinGet, using `<tools-dir>/llvm` when configured. The
+discovered DLL directory is passed as `LIBCLANG_PATH` to both Tauri CLI
+installation and application builds, without changing the persisted environment.
+An explicit `LIBCLANG_PATH` is honored; if it contains no compatible DLL,
+provisioning stops with instructions to correct it rather than replacing it.
+
+Native Windows ARM64 CMake dependencies default to Ninja with clang-cl for C,
+C++ and assembly. This
+keeps BoringSSL's ARM64 assembly objects in the resulting libraries; the Visual
+Studio generator can otherwise produce C/C++ libraries with unresolved AES,
+GCM, SHA and elliptic-curve assembly symbols at final linking. The defaults use
+target-specific `CMAKE_GENERATOR_aarch64_pc_windows_msvc`,
+`CC_aarch64_pc_windows_msvc` and `CXX_aarch64_pc_windows_msvc` variables and do
+not affect other targets or hosts. A target-specific `CMAKE_TOOLCHAIN_FILE`
+selects `windows-arm64.cmake`, which declares Windows/ARM64 explicitly so an
+emulated x64 CMake does not select NASM/x86 objects for an ARM64 library.
+The toolchain also selects the C, C++ and assembly compilers from the target's
+`CC`/`CXX` environment settings, since cmake-rs does not pass compiler paths
+when a toolchain file is present.
+Explicit generator/compiler/toolchain
+settings are preserved. Direct Cargo builds outside the wrapper need equivalent
+settings when building this native dependency configuration.
+
+Before an application build first uses these CMake settings, the release
+builder runs `cargo clean --package boring-sys2 --release --target
+aarch64-pc-windows-msvc` to discard incompatible cached CMake projects and
+libraries, then removes any remaining `boring-sys2` build directories in the
+host and target release caches (both `crate-hash` and `crate/hash` layouts).
+A marker under the Cargo intermediate directory records the selected
+tools and toolchain contents, so subsequent runs retain the cache until those
+settings change or the cache is cleared. Other packages are not cleaned by this
+migration.
+
+WinGet uses the `winget` source explicitly and passes `--wait` to the Visual
+Studio bootstrapper so component detection runs after installation completes.
+Visual Studio discovery requests UTF-8 output from `vswhere`. If WinGet returns
+success but no Visual Studio instance is registered, provisioning stops before
+attempting to modify components and points to Visual Studio Installer and the
+`%TEMP%\dd_bootstrapper*` / `%TEMP%\dd_setup*` logs. Finish or repair the
+installation there, restart Windows if requested, then rerun the build.
+
+If the Visual Studio installation or component modification fails, provisioning
+includes the paths and bounded error excerpts from up to four recent non-empty
+`dd_bootstrapper`, `dd_client`, `dd_installer` or `dd_setup` logs updated during
+that attempt. Empty logs are skipped, and English/French error lines are recognized.
+Only the last 64 KiB of each log is read. The full logs remain in `%TEMP%` for
+diagnosis; a generic installer exit code such as `1` does not identify a cause
+by itself.
 
 ## Platform selectors
 
@@ -146,6 +323,10 @@ Only what a run rebuilds is removed beforehand:
 The frontend project path comes from `frontendProject` in `release-config.json`. It is compiled **once** per run and shared by every target: each `cargo tauri build` gets a `--config` override disabling `beforeBuildCommand` (which stays active for manual `cargo tauri build` runs outside this tooling). Before that shared build, `install-tools` ensures each workspace (`front/`, `front/public-app`, `front/admin-app`) has its `node_modules`: the app build scripts spawn their local `run-p` (from `npm-run-all2`), so a checkout without dependencies stops with `'run-p' is not recognized as an internal or external command`. Skipped with `--no-install`, `--skip-build` or `--no-frontend-build`. Bundle types are also passed through the same `--config` merge because the CLI restricts its `--bundles` flag to a host-dependent value list. Linux installer bundles (`*-unknown-linux-gnu` targets) additionally merge `productName` from `release-config.json` (`arachnea`) through the same `--config` override: the Tauri Debian bundler copies `productName` verbatim into the control `Package:` field, which rejects the accented `Arachnéa` from `tauri.conf.json` (`dpkg` only allows `[a-z0-9+.-]`) and stages resources under `/usr/lib/Arachnéa/`. macOS/Windows builds keep the `tauri.conf.json` display name untouched.
 
 ## Failure handling
+
+The workspace Cargo configuration stores intermediate artifacts in `server/target/tmp` and sets `TMP` and `TEMP` to that directory for Cargo child processes on all hosts. Cargo creates its build directory automatically, including after `cargo clean`; direct `cargo build` and `cargo run` commands inherit these settings when launched from `server/` or its descendants. Final executable and bundle locations are unchanged. This works around observed Windows MSVC `D8050` failures with temporary directories outside the project; the underlying cause remains unconfirmed. User and system environment variables and `TMPDIR` are unchanged. The frontend Vite launcher separately uses `front/.tmp` on Windows.
+
+Release builds also create `server/target/tmp` before invoking Cargo, including inside Docker. If `CARGO_TARGET_DIR` is set or selected by the local-filesystem fallback, the release tooling defaults `CARGO_BUILD_BUILD_DIR` to `<CARGO_TARGET_DIR>/tmp`, preserving an explicit `CARGO_BUILD_BUILD_DIR`. Docker cross builds set both directories inside their container-architecture-specific output tree, keeping intermediate artifacts isolated between architectures. The `TMP` and `TEMP` directory remains `server/target/tmp`.
 
 By default, a platform build failure stops the release build. Pass `--continue-on-error` to continue with the remaining platforms instead. The final summary lists attempted targets with `✓` for success and `✗` for failure, and success lines append the packages that platform produced (`packages=[...]`, same names as `--dry-run`). Any failed target returns a non-zero process exit code, including when subsequent targets completed successfully.
 
@@ -258,7 +439,7 @@ the Debian base image, so they target distributions of same-or-newer vintage.
 - `cargo-xwin` when a Windows target is built from a non-Windows host.
 - LLVM tools (`clang`, `lld-link`, `llvm-rc`) through Homebrew on macOS or apt on Linux for cargo-xwin.
 - macOS Windows x86_64 and ARM64 builds prepend the repository's `clang` and `clang-cl` wrappers to PATH. The `clang` driver translates cargo-xwin's `/imsvc` flags for ring. The `clang-cl` driver marks absolute Unix C/C++ source paths with `/Tc` or `/Tp`, preventing paths beginning with `/Users` from being parsed as MSVC options during QuickJS preprocessing and compilation. An explicit `clang-cl` entry keeps this handling ahead of LLVM's executable even when cargo-xwin appends its own symlink directory later in PATH.
-- CMake, Ninja, NASM, Go, Perl and a C++ compiler — required by BoringSSL-based dependencies: BoringSSL's CMake runs `find_package(Perl REQUIRED)` and generates `err_data.c` through `go run`, NASM supplies the x86 assembly on Windows, and `cmake -G Ninja` drives the build. Installed through Homebrew on macOS and apt on Linux; on Windows through winget (`Kitware.CMake`, `Ninja-build.Ninja`, `NASM.NASM`, `GoLang.Go`, `StrawberryPerl.StrawberryPerl`) after the standard `[y/N]` confirmation, elevated through a UAC prompt when the shell is not administrator, with the resulting directories added to this run's PATH (Strawberry Perl's `c\bin` is left out — the GCC it ships makes the build misdetect the compiler). A `ninja`/`cl.exe` shipped inside Visual Studio counts as present, since CMake and rustc locate those through the VS installation; any tool left missing is reported with the matching winget id. The known install directories (Go, Strawberry `perl\bin`, NASM, CMake, `ninja-build`, winget's `Links` shims) are prepended to the run's PATH **before** that check, because the installers only refresh the *machine* PATH: a terminal started before them (VS Code's integrated shell) would otherwise report the tools as missing on every run and ask to install them again, and the build itself would not find `perl`/`go` either.
+- CMake, Ninja, NASM, Go, Perl, Git and a C++ compiler, required by BoringSSL-based dependencies. Git prepares and patches the bundled sources, CMake requires Perl and invokes Go to generate `err_data.c`, and NASM supplies x86 assembly on Windows. Missing tools are installed after confirmation through Homebrew, apt or WinGet (`Kitware.CMake`, `Ninja-build.Ninja`, `NASM.NASM`, `GoLang.Go`, `StrawberryPerl.StrawberryPerl`, `Git.Git`); custom NASM installations use the official ZIP as described above. WinGet keeps the terminal's security context, and installers request UAC elevation when needed. Existing Visual Studio C++/Ninja tools count as available. Standard and selected installation directories are exposed to this run before checking availability, without reopening the shell. Git contributes only its `cmd` directory, and Strawberry Perl's GCC-containing `c\bin` is excluded to preserve MSVC compiler/linker selection. A still-missing Git command stops provisioning before compilation; other missing tools are reported with installation hints.
 - `makensis`, plus a `makensis.exe` shim in `~/.arachnea-cross-tools/bin/` wrapping the native compiler: the Tauri NSIS bundler looks for the Windows-style executable name even on non-Windows hosts. Spawned builds automatically prepend that directory to PATH.
 - The frontend workspace dependencies (`npm install` in `front/`, `front/public-app` and `front/admin-app`) whenever the run builds the frontend: the app build scripts spawn the local `run-p` binary from their `npm-run-all2` dependency, so a checkout without `node_modules` failed with `'run-p' is not recognized as an internal or external command`. A single `[y/N]` confirmation covers all pending workspaces, and workspaces whose `node_modules` is already up to date (lockfile marker newer than `package.json`) are skipped. Skipped entirely with `--skip-build`/`--no-frontend-build`.
 - Linux system packages (`libwebkit2gtk-4.1-dev`, `libssl-dev`, `git`, `clang`, ...) when running on Linux: `dpkg-query` is checked first, so a run where everything is already installed skips the `sudo`/`apt-get update` round-trip (password prompt) instead of reinstalling idempotently.

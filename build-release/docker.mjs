@@ -457,7 +457,11 @@ function crossRunBase(platform, tauriDir) {
   const workspaceRel = path.relative(ROOT, workspaceRootFor(path.resolve(tauriDir))).replace(/\\/g, '/');
   const dockerTargetDir = ['/io', workspaceRel, 'target', 'docker-build', contArch].filter(Boolean).join('/');
 
-  const args = ['run', '--rm', '--env', `CARGO_TARGET_DIR=${dockerTargetDir}`];
+  const args = [
+    'run', '--rm',
+    '--env', `CARGO_TARGET_DIR=${dockerTargetDir}`,
+    '--env', `CARGO_BUILD_BUILD_DIR=${dockerTargetDir}/tmp`,
+  ];
   const imagePlatform = imagePlatformFor(platform);
   if (imagePlatform) args.push('--platform', imagePlatform);
   args.push('--volume', `${repoMount}:/io`);
@@ -537,9 +541,10 @@ function crossBundleCacheDir(platform) {
  * shell command and optional additional environment variables.
  */
 function buildCrossRunArgs(platform, tauriDir, command, extraEnv) {
-  const { args } = crossRunBase(platform, tauriDir);
+  const { args, workspaceRel } = crossRunBase(platform, tauriDir);
   for (const [name, value] of extraEnv) args.push('--env', `${name}=${value}`);
-  args.push(crossImage(), 'sh', '-c', command);
+  const tempDir = ['/io', workspaceRel, 'target', 'tmp'].filter(Boolean).join('/');
+  args.push(crossImage(), 'sh', '-c', `mkdir -p ${shellQuote(tempDir)} && ${command}`);
   return args;
 }
 

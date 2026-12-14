@@ -1,3 +1,10 @@
+[build]
+build-dir = "target/tmp"
+
+[env]
+TMP = { value = "target/tmp", relative = true, force = true }
+TEMP = { value = "target/tmp", relative = true, force = true }
+
 [alias]
 build-doc = "doc --no-deps"
 show-doc = "doc --no-deps --open"

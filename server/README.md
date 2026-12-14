@@ -40,6 +40,17 @@ for the configuration and database files to keep together.
 
 ## Install Prerequisites
 
+The workspace constrains `tauri-macros` to `2.6.3` through `arachnea-core` to
+keep Tauri 2.11 builds compatible with fresh dependency resolution. Macros 2.7
+and newer can emit `Error::UnexpectedMenuKind`, introduced in Tauri 2.12 and
+absent from 2.11.6. Revisit this compatibility constraint when upgrading Tauri.
+
+Git is required to prepare BoringSSL patches. Bindgen also needs a libclang
+shared library matching the Rust host architecture. On Windows, the release
+tooling checks that DLL, offers installation through `LLVM.LLVM` when missing,
+and supplies `LIBCLANG_PATH` to the build process. See the
+[release provisioning documentation](../build-release/README.md#usage).
+
 Install Rust with `rustup`, Node.js with npm, Tauri's native platform requirements, and CMake. BoringSSL-based dependencies additionally need Go, Perl and a C++ compiler: BoringSSL's CMake runs `find_package(Perl REQUIRED)` and generates `err_data.c` with `go run`, so a missing one fails the configure step with `Os { code: 2, kind: NotFound }` (NASM is also required on Windows). Reopen the shell after installing CMake and verify `cmake --version`.
 
 Windows PowerShell:
@@ -81,6 +92,10 @@ sudo apt install -y build-essential cmake pkg-config libssl-dev libwebkit2gtk-4.
 - Reject unsafe public proxy or recursive DNS exposure by default unless ACLs or explicit unsafe options are configured.
 
 ## Commands
+
+Run these commands from `server/`. The workspace Cargo configuration requires Cargo 1.91 or newer and stores intermediate build artifacts in `server/target/tmp`, which Cargo creates automatically, including after `cargo clean`. Final executables remain under `server/target/debug` or `server/target/release` (with a target-triple subdirectory when selected).
+
+Cargo also sets `TMP` and `TEMP` to the absolute path of `server/target/tmp` for its child processes, including build scripts and the application launched by `cargo run`. This applies on all hosts and overrides inherited values without changing the user or system environment. It works around observed Windows MSVC `D8050` failures with temporary files outside the project; the underlying cause remains unconfirmed. `TMPDIR` is unchanged. For direct Cargo commands, `CARGO_TARGET_DIR` only redirects final outputs; set `CARGO_BUILD_BUILD_DIR` separately to redirect intermediate artifacts. Changing that setting does not change `TMP` or `TEMP`, so their configured directory must still exist before compilation if Cargo no longer creates it as its build directory.
 
 - `cargo build` - Build the backend workspace.
 - `cargo check --workspace` - Type-check the backend workspace.

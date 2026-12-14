@@ -1,5 +1,12 @@
 {
   "minRustcVersion": "1.91.0",
   "tauriCliVersion": "2.11.4",
-  "crossImage": "arachnea-cross-builder:1.0.2"
+  "crossImage": "arachnea-cross-builder:1.0.2",
+  "windowsNasm": {
+    "version": "3.02",
+    "sha256": {
+      "win64": "161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7",
+      "win32": "dca7d736580aafcf88a07838bb597a4f093fa157e56ce522891e86ab0a37c949"
+    }
+  }
 }

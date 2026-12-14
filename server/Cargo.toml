@@ -60,6 +60,8 @@ serde_yaml = "0.9"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 thiserror = "2.0"
 tauri = { version = "2.10.3", features = ["tray-icon", "image-png"] }
+# Tauri 2.11 lacks Error::UnexpectedMenuKind emitted by tauri-macros 2.7+.
+tauri-macros = "=2.6.3"
 tauri-build = { version = "2.5.6", features = [] }
 tauri-plugin-opener = "2"
 tokio = { version = "1", features = ["full"] }

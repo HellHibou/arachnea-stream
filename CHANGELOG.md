@@ -6,6 +6,7 @@
 
 #### Added
 
+- Optional Windows `--tools-dir <path>` for build wrappers and release/tool-provisioning commands, selecting one installation subdirectory per application, including Node.js bootstrap, Rust, Tauri CLI, Visual Studio Build Tools and native dependencies. Existing installations are reused, and requested installation locations are verified.
 - Package selection through repeatable or comma-separated `--package` arguments, including portable archives and macOS application archives. Listing, dry runs, summaries and cleanup respect the selected packages.
 - Optional installation of missing Rust and native Tauri tooling, frontend dependencies and Linux Docker Engine, with confirmation and contextual errors for unsupported or non-interactive installation.
 - Detection of unreliable build mounts, with an optional local Cargo target directory and support for an explicit `CARGO_TARGET_DIR`.
@@ -17,9 +18,28 @@
 - Toolchain and cross-image versions are centralized in `build-release/build-config.json`, with a Rust version check and an optional update before building.
 - Dependency provisioning installs only missing system packages and recognizes installed Windows tools without requiring a new shell. Docker is required only for targets actually built through Docker.
 - Linux cross builds use the Debian Bookworm-based `arachnea-cross-builder:1.0.2` image and the required tray, systemd, OpenSSL and BoringSSL dependencies. RPM packages use gzip level 1.
+- Workspace Cargo commands store intermediate artifacts in `server/target/tmp` and pass that directory as `TMP` and `TEMP`, including for direct `cargo run` calls. Final output paths are preserved; release builds keep redirected and Docker intermediate artifacts isolated.
 
 #### Fixed
 
+- The Windows ARM64 CMake toolchain selects C/C++ and assembly compilers explicitly when cmake-rs delegates compiler selection to it. Configuration migration removes residual boring-sys2 build directories across Cargo cache layouts before reconfiguration.
+- Windows ARM64 CMake builds explicitly declare the target architecture in a toolchain file, avoiding x86 NASM objects in ARM64 BoringSSL libraries when CMake runs through emulation. The targeted cache migration also tracks toolchain contents.
+- Native Windows ARM64 CMake dependencies default to Ninja/clang-cl so BoringSSL's ARM64 assembly routines are linked. The release builder invalidates only boring-sys2's cached release artifacts once when adopting the new tools; explicit toolchain settings and other targets are preserved.
+- Windows builds discover a libclang DLL matching the Rust host architecture, provision missing LLVM after confirmation and pass `LIBCLANG_PATH` to Cargo child processes, including with `--tools-dir`.
+- Native build provisioning checks and installs Git before compilation, including `Git.Git` on Windows and the `git/cmd` layout under `--tools-dir`. Standard Git installation directories are discovered, and a missing Git command fails early instead of panicking during boring-sys2's BoringSSL patch preparation.
+- Windows Tauri CLI installation receives Visual Studio LLVM/MSVC paths before compiling dependencies such as `ring`. LLVM discovery recognizes ARM64, x64 and unqualified layouts, and the ARM64 prerequisite check requires both `clang.exe` and `clang-cl.exe`.
+- Custom Windows NASM installations use the official ZIP with a pinned version and SHA-256 verification, avoiding the NSIS installer's reset of the requested directory. Installation preserves supporting files, verifies both executables and checks `nasm -v` after confirmation.
+- Custom CMake installations recognize WinGet ZIP archives with versioned architecture directories as well as MSI layouts, using the same executable lookup for post-installation verification and PATH discovery on later builds.
+- Windows native dependency provisioning retains the caller's WinGet context instead of forcing administrator elevation, avoiding `0x8A15007D` for user-scoped packages. Installer output remains visible and failures include hexadecimal codes and a hint for administrator-context restrictions.
+- Custom Visual Studio installation paths use sibling `install`, `cache` and `shared` directories under `visual-studio`, avoiding the installer's overlapping installation/cache path error. Discovery and post-installation verification use the `install` subdirectory.
+- Visual Studio failure diagnostics also collect `dd_installer` client logs, skip empty log files and recognize French error messages.
+- Visual Studio provisioning failures include recent installer-log paths and bounded diagnostic excerpts for both initial installation and component modification, preserving the original failure when logs are unavailable.
+- Windows Rust and build-tool installation prompts use native Y/N input so a leftover Enter after Node.js installation does not immediately cancel the next confirmation; non-interactive installation still requires an interactive run.
+- Windows build wrappers check Node.js and npm before starting the release builder, offer Node.js LTS installation through WinGet after confirmation with the native OS architecture, and refresh PATH for the current run. The legacy Windows wrapper delegates to the root build script.
+- Windows Build Tools provisioning waits for the Visual Studio bootstrapper, uses the explicit WinGet source and UTF-8 instance discovery, and reports installation diagnostics when no instance is registered instead of attempting to modify a null installation.
+- Windows ARM64 builds provision MSVC and native dependencies before compiling Cargo tools such as `tauri-cli`, check for the ARM64 linker, and recognize native ARM64 Visual Studio tool directories. Visual Studio provisioning uses stable ARM64 component IDs and a separate `--add` argument per component.
+- Windows release builds offer to install missing Rust through the official host-specific rustup installer after confirmation, and discover Cargo in its installation directory without requiring a new terminal (including custom `CARGO_HOME`).
+- Native release builds on Windows use the project-local `server/target/tmp` directory for `TMP` and `TEMP`, working around observed MSVC `D8050` failures without changing the user or system environment.
 - Windows cross-compilation from macOS handles absolute Unix source paths correctly for both x86_64 and ARM64 QuickJS builds.
 - Release commands escape dynamic shell arguments, disable implicit shells and pass Windows paths through working directories or environment data, including ZIP fallback and elevation commands.
 - The root `build.sh` accepts quoted and unquoted all-platform wildcards.
@@ -56,6 +76,7 @@
 #### Fixed
 
 - Windows console attachment preserves inherited redirected standard handles.
+- The workspace constrains Tauri macros to 2.6.3 through arachnea-core, preventing fresh dependency resolution from pairing Tauri 2.11 with macros that emit the unavailable `UnexpectedMenuKind` error variant.
 - Desktop and tray event loops return to the executable on normal exit so application cleanup runs. Tray creation and WebView initialization failures provide contextual diagnostics.
 - Exported controller macros resolve `ApplicationMode` through their defining crate.
 - Balanced REST route registration reduces nested polling-stack pressure while preserving route priority and client access checks.
@@ -316,5 +337,6 @@
 #### Fixed
 
 - Frontend Vite launchers use a repository-local temporary directory on Windows to avoid antivirus locks on esbuild transform files.
+- The root Windows installer checks npm before updating frontend dependencies and offers to install Node.js LTS with npm through WinGet after explicit confirmation, reloading PATH for the current run.
 - Shell scripts and Dockerfiles use LF line endings across platforms; Windows command scripts retain CRLF.
 - The makepng lockfile matches patched `sharp` 0.35.5 and native image libraries.

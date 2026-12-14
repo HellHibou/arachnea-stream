@@ -13,17 +13,20 @@
 // Usage:
 //   node release/install-tools.mjs                 # all locally buildable platforms
 //   node release/install-tools.mjs windows-*       # tools for matching platforms only
-import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { canRun, commandPath, run, loadConfig, resolvePlatforms, resolveFromRelease, hostLabel, CROSS_TOOLS_BIN_DIR, findVsInstallation, msvcToolsetDir, vsWhereExe, windowsNativeMsvcArm64State, isElevated, runElevatedSync, ensureRustcVersion, ensureRustToolchain, ensureTauriCli, ensureLocalTargetDir } from './lib.mjs';
+import { canRun, commandPath, run, loadConfig, loadBuildConfig, copyDir, resolvePlatforms, resolveFromRelease, hostLabel, CROSS_TOOLS_BIN_DIR, findVsInstallation, msvcToolsetDir, vsWhereExe, windowsNativeMsvcArm64State, isElevated, runElevatedSync, ensureRustcVersion, ensureRustToolchain, ensureTauriCli, ensureLocalTargetDir, confirmYesNo, configureToolInstallDir, toolInstallDir, prependSelectedToolDirs, selectedToolExecutable, findWindowsLibclang, windowsRustHostArch } from './lib.mjs';
 import { assertDocker, crossImagePresent, ensureCrossImage } from './docker.mjs';
 
 function parseArgs(argv) {
   const options = { targets: [] };
-  for (const arg of argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
     // Removed flag: give the new syntax instead of a generic unknown-argument
     // error, so existing callers (scripts, CI) get an actionable message.
     if (arg === '--platform' || arg === '-p') {
@@ -32,7 +35,12 @@ function parseArgs(argv) {
           'e.g. `node build-release/install-tools.mjs windows-*`.',
       );
     }
-    if (arg === '--help' || arg === '-h') options.help = true;
+    if (arg === '--tools-dir') {
+      const value = argv[++i];
+      if (!value || value.startsWith('-')) throw new Error('Missing value for `--tools-dir`.');
+      options.toolsDir = value;
+    }
+    else if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg.startsWith('-') && arg !== '-') throw new Error(`Unknown argument: ${arg}`);
     else {
       // Positional platform selectors. Several may be given, and a single
@@ -61,13 +69,16 @@ current host (${hostLabel()}):
                         \`*\` so the shell keeps it.
                         Default: every platform this host can build.
   --help, -h            Show this help.
+  --tools-dir <path>    Windows: install missing tools under this directory,
+                        with one subdirectory per application. Existing tools are reused.
 `);
 }
 
 /**
  * Requests confirmation before changing the host toolchain.
  *
- * Reads the answer through a readline interface instead of a raw synchronous
+ * Windows uses the shared native Y/N prompt. Other hosts read through a
+ * readline interface instead of a raw synchronous
  * stdin read: `readSync(0, ...)` fails with EAGAIN when stdin sits in
  * non-blocking mode (e.g. IDE terminals), while readline handles it correctly.
  * The prompt is written explicitly through plain stdout because readline
@@ -80,6 +91,13 @@ async function confirmInstallation(description) {
       `Cannot install ${description} without confirmation in a non-interactive terminal. ` +
         'Run the command interactively.',
     );
+  }
+
+  if (process.platform === 'win32') {
+    if (!await confirmYesNo(`[install-tools] Install ${description}?`)) {
+      throw new Error(`Installation cancelled: ${description}.`);
+    }
+    return;
   }
 
   const rl = createInterface({ input: process.stdin, terminal: false });
@@ -248,7 +266,7 @@ async function installCargoXwin(platforms) {
  * platform uses the native method (host-side `cargo tauri build` needs the
  * `cargo-tauri` binary; Docker-built platforms use the in-image CLI instead).
  *
- * Must run after Rust provisioning (`ensureRustToolchain`/`ensureRustcVersion`):
+ * Must run after Rust and native build-tool provisioning:
  * the version probe shells out to `cargo`, and installing `tauri-cli` pins the
  * `tauriCliVersion` from `build-config.json` (same version as the cross image).
  */
@@ -443,7 +461,7 @@ async function ensureWindowsCrossLlvmTools(platforms) {
 }
 
 /** Native build tools required by crates with C/C++ build scripts (e.g. BoringSSL). */
-const NATIVE_BUILD_TOOLS = ['cmake', 'ninja', 'nasm', 'go', 'perl', 'c++'];
+const NATIVE_BUILD_TOOLS = ['cmake', 'ninja', 'nasm', 'go', 'perl', 'git', 'c++'];
 
 /**
  * winget ids of the Windows native build tools this tooling can install, keyed
@@ -457,6 +475,7 @@ const WINDOWS_WINGET_IDS = {
   nasm: 'NASM.NASM',
   go: 'GoLang.Go',
   perl: 'StrawberryPerl.StrawberryPerl',
+  git: 'Git.Git',
 };
 
 /**
@@ -474,6 +493,9 @@ function windowsNativeToolDirs() {
   const localAppData = process.env.LOCALAPPDATA || '';
   return [
     path.join(programFiles, 'Go', 'bin'),
+    path.join(programFiles, 'Git', 'cmd'),
+    path.join(programFilesX86, 'Git', 'cmd'),
+    localAppData ? path.join(localAppData, 'Programs', 'Git', 'cmd') : '',
     'C:\\Strawberry\\perl\\bin',
     path.join(programFiles, 'NASM'),
     path.join(programFilesX86, 'NASM'),
@@ -501,6 +523,7 @@ function windowsNativeToolDirs() {
  */
 function prependWindowsNativeToolDirs() {
   if (process.platform !== 'win32') return [];
+  prependSelectedToolDirs();
   const normalize = (dir) => dir.replace(/[\\/]+$/, '').toLowerCase();
   const current = (process.env.PATH || '').split(path.delimiter).map(normalize);
   const added = windowsNativeToolDirs().filter((dir) => !current.includes(normalize(dir)));
@@ -520,7 +543,10 @@ function windowsCxxCompilerAvailable() {
   if (canRun('cl') || canRun('clang++')) return true;
   const vs = findVsInstallation();
   const toolset = vs?.installationPath ? msvcToolsetDir(vs.installationPath) : null;
-  return Boolean(toolset && existsSync(path.join(toolset, 'bin', 'Hostx64', 'x64', 'cl.exe')));
+  const target = process.arch === 'arm64' ? 'arm64' : 'x64';
+  return Boolean(toolset && ['Hostarm64', 'Hostx64'].some((host) =>
+    existsSync(path.join(toolset, 'bin', host, target, 'cl.exe')),
+  ));
 }
 
 /**
@@ -551,16 +577,61 @@ function windowsVsNinjaDir() {
   return existsSync(path.join(dir, 'ninja.exe')) ? dir : null;
 }
 
+/** Installs the official NASM ZIP after the caller's Windows tools confirmation. */
+async function installWindowsNasmArchive(installDir) {
+  const config = loadBuildConfig().windowsNasm;
+  const architecture = process.arch === 'ia32' ? 'win32' : 'win64';
+  if (!config?.version || !/^[a-f0-9]{64}$/i.test(config.sha256?.[architecture] || '')) {
+    throw new Error('Missing NASM ZIP version or SHA-256 in build-release/build-config.json.');
+  }
+  const archiveName = `nasm-${config.version}-${architecture}.zip`;
+  const url = `https://www.nasm.us/pub/nasm/releasebuilds/${config.version}/${architecture}/${archiveName}`;
+  const temporary = mkdtempSync(path.join(os.tmpdir(), 'arachnea-nasm-'));
+  try {
+    console.log(`[install-tools] Downloading official NASM archive: ${url}`);
+    const response = await globalThis.fetch(url);
+    if (!response.ok) throw new Error(`Download failed: HTTP ${response.status}`);
+    const archive = Buffer.from(await response.arrayBuffer());
+    const digest = createHash('sha256').update(archive).digest('hex');
+    if (digest !== config.sha256[architecture].toLowerCase()) {
+      throw new Error(`SHA-256 mismatch for ${url}: expected ${config.sha256[architecture]}, received ${digest}`);
+    }
+    const archivePath = path.join(temporary, archiveName);
+    const extracted = path.join(temporary, 'extracted');
+    writeFileSync(archivePath, archive);
+    execFileSync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      'Expand-Archive -LiteralPath $env:ARACHNEA_NASM_ZIP -DestinationPath $env:ARACHNEA_NASM_EXTRACT',
+    ], {
+      stdio: 'inherit', shell: false,
+      env: { ...process.env, ARACHNEA_NASM_ZIP: archivePath, ARACHNEA_NASM_EXTRACT: extracted },
+    });
+    const source = path.join(extracted, `nasm-${config.version}`);
+    for (const executable of ['nasm.exe', 'ndisasm.exe']) {
+      if (!existsSync(path.join(source, executable))) throw new Error(`NASM archive is missing ${executable}.`);
+    }
+    copyDir(source, installDir);
+    run(path.join(installDir, 'nasm.exe'), ['-v']);
+  } catch (error) {
+    throw new Error(`Failed to install NASM archive in ${installDir}: ${error.message}`, { cause: error });
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
 /**
  * Installs the native build tools required by some crates' build scripts
  * (`cmake`, `ninja`, `nasm`, plus the BoringSSL build prerequisites `go`,
- * `perl` and a C++ compiler — BoringSSL's CMake runs `find_package(Perl
+ * `perl`, `git` and a C++ compiler — boring-sys2 applies patches through Git,
+ * and BoringSSL's CMake runs `find_package(Perl
  * REQUIRED)` and generates `err_data.c` with `go run`) when missing, through
  * Homebrew on macOS, apt on Linux, and winget on Windows. On Windows, the
  * VS-provided `ninja` and MSVC `cl.exe` count as present because CMake and
  * rustc locate them through the Visual Studio installation; Go and Perl have no
  * such fallback (their absence fails the BoringSSL configure step), so they are
  * installed through winget, and a tool winget cannot provide is reported.
+ * With --tools-dir, NASM uses its official ZIP because its NSIS initialization
+ * overrides the requested installation directory.
  */
 async function ensureNativeBuildTools() {
   // A tool installed by an earlier run stays invisible in a shell started
@@ -604,38 +675,61 @@ async function ensureNativeBuildTools() {
   }
   if (process.platform === 'win32' && canRun('winget') && missing.some((tool) => WINDOWS_WINGET_IDS[tool])) {
     const installable = missing.filter((tool) => WINDOWS_WINGET_IDS[tool]);
-    const packages = installable.map((tool) => WINDOWS_WINGET_IDS[tool]);
-    console.log(`\n[install-tools] Installing native build tools through winget: ${packages.join(', ')}...`);
-    await confirmInstallation(`winget packages: ${packages.join(', ')}`);
+    console.log(`\n[install-tools] Installing Windows native build tools: ${installable.join(', ')}...`);
+    const destinations = installable.map((tool) =>
+      `${tool}: ${toolInstallDir(tool) || 'installer default'} (${tool === 'nasm' && toolInstallDir(tool) ? 'official ZIP' : 'WinGet'})`,
+    );
+    await confirmInstallation(`Windows build tools:\n${destinations.join('\n')}`);
     const winget = commandPath('winget') || 'winget';
-    // Go and Strawberry Perl install machine-wide MSIs, so winget needs an
-    // elevated process: run it with inherited stdio when already elevated,
-    // otherwise through `Start-Process -Verb RunAs` with the usual UAC prompt
-    // (same handling as the Visual Studio installer).
-    const elevated = isElevated();
-    if (!elevated) {
-      console.log('[install-tools] These packages install machine-wide: a UAC prompt will appear — please accept it.');
-    }
-    for (const id of packages) {
+    console.log('[install-tools] Installers may request administrator rights through a UAC prompt.');
+    for (const tool of installable) {
+      const id = WINDOWS_WINGET_IDS[tool];
+      const installDir = toolInstallDir(tool);
+      if (installDir) console.log(`[install-tools] ${tool} installation directory: ${installDir}`);
+      if (tool === 'nasm' && installDir) {
+        await installWindowsNasmArchive(installDir);
+        console.log(`[install-tools] nasm executable: ${selectedToolExecutable('nasm')}`);
+        continue;
+      }
       const args = [
         'install',
         '--id', id,
         '--exact',
+        '--source', 'winget',
         '--accept-package-agreements',
         '--accept-source-agreements',
-        // Silent install: the elevation prompt above is the interactive part.
+        // Tool consent was collected above; installer UAC prompts may still appear.
         '--disable-interactivity',
       ];
-      // A failing `winget install` (package already present but off PATH,
-      // declined UAC, unavailable source, …) must not abort a build that may
-      // still work: report it and let the availability re-check below decide.
-      const result = elevated
-        ? spawnSync(winget, args, { stdio: 'inherit' })
-        : { status: runElevatedSync(winget, args) };
+      if (installDir) {
+        args.push('--location', installDir);
+        // These MSI packages use properties not supplied by older WinGet manifests.
+        if (tool === 'cmake') args.push('--custom', `INSTALL_ROOT="${installDir}"`);
+        if (tool === 'perl') args.push('--custom', `INSTALLDIR="${installDir}"`);
+      }
+      // WinGet must retain the caller's context: elevating it prevents operations
+      // on user-scoped packages. It handles installer elevation when required.
+      console.log(`\n$ ${winget} ${args.join(' ')}`);
+      const result = spawnSync(winget, args, { stdio: 'inherit', shell: false });
       if (result.error || result.status !== 0) {
+        const code = result.status === null ? 'n/a' :
+          `${result.status} / 0x${(result.status >>> 0).toString(16).toUpperCase()}`;
+        const hint = (result.status >>> 0) === 0x8A15007D
+          ? ' WinGet prohibits this operation from an administrator context for a user-scoped package. Run the build from a normal, non-elevated terminal.'
+          : '';
+        if (installDir) {
+          throw new Error(`Failed to install ${tool} in ${installDir} (exit ${code}).${result.error ? ` ${result.error.message}` : ''}${hint}`);
+        }
         console.warn(
-          `[install-tools] \`winget install ${id}\` failed (exit ${result.status ?? 'n/a'}). Install it manually before building.`,
+          `[install-tools] \`winget install ${id}\` failed (exit ${code}).${hint} Install it manually before building.`,
         );
+      }
+      if (installDir) {
+        const executable = selectedToolExecutable(tool);
+        if (!executable) {
+          throw new Error(`The installer did not place ${tool} in the requested directory ${installDir}. Check its installation settings before retrying.`);
+        }
+        console.log(`[install-tools] ${tool} executable: ${executable}`);
       }
     }
     // winget refreshed the machine PATH: expose the new directories to this run
@@ -652,10 +746,85 @@ async function ensureNativeBuildTools() {
       ? ' Go: `winget install GoLang.Go`. Perl: `winget install StrawberryPerl.StrawberryPerl`.' +
         ' The C++ compiler comes with the Visual Studio "Desktop development with C++" workload.'
       : '';
+  if (missing.includes('git')) {
+    throw new Error(
+      'Git is required by boring-sys2 to prepare and apply BoringSSL patches, but `git` is still unavailable. ' +
+        (process.platform === 'win32' ? 'Install it with `winget install --id Git.Git --exact --source winget`, then retry.' :
+          'Install Git through your system package manager, then retry.'),
+    );
+  }
   console.warn(
     `[install-tools] Missing native build tools: ${missing.join(', ')}. Install them before building.${windowsHint}`,
   );
 }
+/** Ensures bindgen can load a libclang DLL matching the Rust host architecture. */
+async function ensureWindowsLibclang(platforms) {
+  if (process.platform !== 'win32' || !platforms.some((platform) => platform.method === 'native')) return;
+  const installed = findWindowsLibclang();
+  if (installed) {
+    console.log(`[install-tools] libclang found: ${installed}`);
+    return;
+  }
+  const architecture = windowsRustHostArch();
+  if (process.env.LIBCLANG_PATH) {
+    throw new Error(`LIBCLANG_PATH=${process.env.LIBCLANG_PATH} contains no libclang DLL compatible with the Rust ${architecture} host. Correct or unset it before rebuilding.`);
+  }
+  if (!canRun('winget')) throw new Error('bindgen requires a native libclang DLL. Install LLVM for the Rust host architecture or provide LIBCLANG_PATH; automatic installation requires WinGet.');
+  const installDir = toolInstallDir('llvm');
+  await confirmInstallation(`LLVM (${architecture}) with libclang through WinGet${installDir ? ` in ${installDir}` : ''}`);
+  run('winget', [
+    'install', '--id', 'LLVM.LLVM', '--exact', '--source', 'winget',
+    '--architecture', architecture === 'ia32' ? 'x86' : architecture,
+    ...(installDir ? ['--location', installDir] : []),
+    '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity',
+  ]);
+  const library = findWindowsLibclang();
+  if (!library) throw new Error(`LLVM installation completed but no libclang DLL compatible with the Rust ${architecture} host was found. Set LIBCLANG_PATH to its bin directory and retry.`);
+  console.log(`[install-tools] libclang found: ${library}`);
+}
+
+/** Includes bounded excerpts from this installation attempt's Visual Studio logs. */
+function visualStudioInstallError(message, startedAt, cause) {
+  const details = [message];
+  try {
+    const logs = readdirSync(os.tmpdir())
+      .filter((name) => /^dd_(bootstrapper|client|installer|setup).*\.log$/i.test(name))
+      .flatMap((name) => {
+        const file = path.join(os.tmpdir(), name);
+        try {
+          const stat = statSync(file);
+          return stat.isFile() && stat.size > 0 && stat.mtimeMs >= startedAt - 2000 ? [{ file, stat }] : [];
+        } catch { return []; }
+      })
+      .sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs)
+      .slice(0, 4);
+    for (const { file, stat } of logs) {
+      details.push(`Visual Studio log: ${file}`);
+      let fd;
+      try {
+        fd = openSync(file, 'r');
+        const header = Buffer.alloc(2);
+        readSync(fd, header, 0, header.length, 0);
+        const offset = Math.max(0, stat.size - 65536);
+        const buffer = Buffer.alloc(stat.size - offset);
+        const length = readSync(fd, buffer, 0, buffer.length, offset);
+        const encoding = header[0] === 0xff && header[1] === 0xfe ? 'utf16le' : 'utf8';
+        const lines = buffer.subarray(0, length).toString(encoding).split(/\r?\n/).filter((line) => line.trim());
+        const errors = lines.filter((line) => /error|fail|exception|erreur|échec|overlap|chevauch|exit code [1-9]|HRESULT|0x8[0-9a-f]{7}/i.test(line));
+        details.push(...(errors.length ? errors.slice(-12) : lines.slice(-6)).map((line) => line.slice(0, 1000)));
+      } catch (error) {
+        details.push(`Could not read log: ${error.message}`);
+      } finally {
+        if (fd !== undefined) closeSync(fd);
+      }
+    }
+  } catch (error) {
+    details.push(`Could not locate Visual Studio logs: ${error.message}`);
+  }
+  details.push('Inspect the latest %TEMP%\\dd_bootstrapper*, %TEMP%\\dd_client*, %TEMP%\\dd_installer* and %TEMP%\\dd_setup* logs for the installer failure reason.');
+  return new Error(details.join('\n'), { cause });
+}
+
 /**
  * Adds the missing Visual Studio components (MSVC ARM64 build tools and the
  * C++ Clang Compiler for Windows) to the current VS installation through
@@ -664,23 +833,20 @@ async function ensureNativeBuildTools() {
  * @param {object} state - Output of `windowsNativeMsvcArm64State()`.
  */
 async function addVsComponents(state) {
-  const components = [];
-  if (!state.msvcArm64ClPath) {
-    const vsVersion = (state.vs?.installationVersion || '').match(/^(\d+)\.(\d+)/);
-    const toolsetName = state.toolset ? path.basename(state.toolset) : '';
-    const msvcMajorMinor = toolsetName.split('.').slice(0, 2).join('.');
-    if (!vsVersion || !msvcMajorMinor || !/^\d+\.\d+$/.test(msvcMajorMinor)) {
-      throw new Error(
-        'Could not derive the Visual Studio MSVC ARM64 component id from the current installation. ' +
-          'Install the "MSVC v143 - VS 2022 C++ ARM64 build tools" component manually or ' +
-          'reinstall Visual Studio Build Tools.',
-      );
-    }
-    components.push(
-      `Microsoft.VisualStudio.Component.VC.${msvcMajorMinor}.${vsVersion[1]}.${vsVersion[2]}.ARM64`,
+  if (!state.vs?.installationPath) {
+    throw new Error(
+      'Cannot modify Visual Studio components: no Visual Studio installation was detected. ' +
+        'Open Visual Studio Installer and finish or repair the Build Tools installation, then retry. ' +
+        'If a restart is requested, restart Windows first. Check %TEMP%\\dd_bootstrapper* and ' +
+        '%TEMP%\\dd_setup* for installation errors.',
     );
   }
-  if (!state.clangClPath) components.push('Microsoft.VisualStudio.Component.VC.Llvm.Clang');
+  const components = [];
+  if (!state.msvcArm64ClPath) {
+    components.push('Microsoft.VisualStudio.Component.VC.Tools.ARM64');
+  }
+  if (!state.toolset) components.push('Microsoft.VisualStudio.Workload.VCTools');
+  if (!state.clangClPath || !state.clangPath) components.push('Microsoft.VisualStudio.Component.VC.Llvm.Clang');
   if (components.length === 0) return;
 
   const vsWhere = vsWhereExe();
@@ -698,8 +864,8 @@ async function addVsComponents(state) {
     'modify',
     '--installPath',
     state.vs.installationPath,
-    '--add',
-    ...components,
+    ...components.flatMap((component) => ['--add', component]),
+    '--includeRecommended',
     '--quiet',
     '--norestart',
     // Skip the installer self-update / channel feed checks: those extra network
@@ -713,6 +879,7 @@ async function addVsComponents(state) {
   // synchronous here and returns 3010 when a reboot is required but the
   // operation itself succeeded; `--wait` is not a valid `modify` option on this
   // installer version.
+  const startedAt = Date.now();
   let status;
   if (isElevated()) {
     status = spawnSync(installer, installerArgs, { stdio: 'inherit' }).status;
@@ -723,7 +890,7 @@ async function addVsComponents(state) {
     status = runElevatedSync(installer, installerArgs);
   }
   if (status !== 0 && status !== 3010) {
-    throw new Error(`Visual Studio component installation failed (exit ${status}).`);
+    throw visualStudioInstallError(`Visual Studio component installation failed (exit ${status}).`, startedAt);
   }
   console.log('[install-tools] Visual Studio component installation finished.');
 
@@ -739,17 +906,18 @@ async function addVsComponents(state) {
         'C++ ARM64 build tools" and "C++ Clang Compiler for Windows", then Modify).',
     );
   }
-  console.log('\n[install-tools] MSVC ARM64 toolchain and clang-cl are now installed.');
+  console.log('\n[install-tools] MSVC ARM64 toolchain, clang and clang-cl are now installed.');
 }
 
 /**
  * Ensures the native Windows MSVC ARM64 C/C++ toolchain when a Windows host
- * natively builds `aarch64-pc-windows-msvc`. Two Visual Studio Build Tools
+ * natively builds `aarch64-pc-windows-msvc` or compiles Cargo tools on an ARM64
+ * host. Two Visual Studio Build Tools
  * components are required:
  * - the **MSVC ARM64 build tools** (compiler + CRT libraries, used by rustc
  *   to link Windows ARM64 executables);
- * - **clang-cl** ("C++ Clang Compiler for Windows"), required by `ring` and
- *   `aws-lc-sys` to compile/assemble C for `aarch64-pc-windows-msvc`.
+ * - **clang** and **clang-cl** ("C++ Clang Compiler for Windows"), required
+ *   to compile/assemble C for `aarch64-pc-windows-msvc`; `ring` invokes clang.
  *
  * Missing components are installed automatically after explicit confirmation;
  * when no Visual Studio installation exists at all, `winget` installs the
@@ -760,13 +928,14 @@ async function addVsComponents(state) {
 async function ensureWindowsArm64MsvcToolchain(platforms) {
   if (process.platform !== 'win32') return;
   const needsArm64 = platforms.some(
-    (p) => p.buildable && p.method === 'native' && p.target === 'aarch64-pc-windows-msvc',
+    (p) => p.buildable && p.method === 'native' &&
+      (process.arch === 'arm64' || p.target === 'aarch64-pc-windows-msvc'),
   );
   if (!needsArm64) return;
 
   const state = windowsNativeMsvcArm64State();
   if (state.ok) {
-    console.log('\n[install-tools] MSVC ARM64 toolchain and clang-cl found (Windows ARM64 C/C++ build OK).');
+    console.log('\n[install-tools] MSVC ARM64 toolchain, clang and clang-cl found (Windows ARM64 C/C++ build OK).');
     return;
   }
   console.log(`\n[install-tools] Missing Windows ARM64 C/C++ toolchain parts: ${state.missing.join(', ')}.`);
@@ -777,19 +946,34 @@ async function ensureWindowsArm64MsvcToolchain(platforms) {
   }
 
   if (canRun('winget')) {
-    await confirmInstallation('Visual Studio Build Tools 2022 (C++ workload) through winget');
+    const installDir = toolInstallDir('visual-studio', 'install');
+    await confirmInstallation('Visual Studio Build Tools 2022 (C++ workload) through winget' +
+      (installDir ? ` in ${installDir}` : ''));
     const override = [
+      '--wait',
       '--quiet',
       '--norestart',
+      '--includeRecommended',
       '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+      '--add', 'Microsoft.VisualStudio.Component.VC.Tools.ARM64',
       '--add', 'Microsoft.VisualStudio.Component.VC.Llvm.Clang',
+      ...(installDir ? [
+        '--installPath', `"${installDir}"`,
+        '--path', `cache="${toolInstallDir('visual-studio', 'cache')}"`,
+        '--path', `shared="${toolInstallDir('visual-studio', 'shared')}"`,
+      ] : []),
     ].join(' ');
-    run('winget', [
-      'install', '--id', 'Microsoft.VisualStudio.2022.BuildTools',
-      '--override', override,
-      '--accept-source-agreements', '--accept-package-agreements',
-      '--disable-interactivity', '--silent',
-    ]);
+    const startedAt = Date.now();
+    try {
+      run('winget', [
+        'install', '--id', 'Microsoft.VisualStudio.2022.BuildTools', '--exact', '--source', 'winget',
+        '--override', override,
+        '--accept-source-agreements', '--accept-package-agreements',
+        '--disable-interactivity', '--silent',
+      ]);
+    } catch (error) {
+      throw visualStudioInstallError(`Visual Studio Build Tools installation failed: ${error.message}`, startedAt, error);
+    }
   } else {
     throw new Error(
       'No Visual Studio Build Tools installation found and `winget` is not available. ' +
@@ -799,9 +983,24 @@ async function ensureWindowsArm64MsvcToolchain(platforms) {
     );
   }
 
-  // The VCTools workload only installs x64/x86 MSVC tools: provisioning the
-  // ARM64 toolset through the same component adder is still necessary.
+  // Verify that the requested ARM64 components were actually installed.
   const after = windowsNativeMsvcArm64State();
+  if (!after.vs?.installationPath) {
+    const vsWhere = vsWhereExe();
+    throw new Error(
+      'WinGet completed, but no Visual Studio Build Tools installation was detected. ' +
+        'The bootstrapper may have failed or Windows may need a restart. ' +
+        'Open Visual Studio Installer and finish or repair Build Tools before retrying. ' +
+        'Check %TEMP%\\dd_bootstrapper* and %TEMP%\\dd_setup* for installation errors. ' +
+        (vsWhere
+          ? `Inspect registered installations with: "${vsWhere}" -all -products * -format json -utf8`
+          : 'The Visual Studio Installer vswhere.exe utility is also missing.'),
+    );
+  }
+  const requestedDir = toolInstallDir('visual-studio', 'install');
+  if (requestedDir && path.resolve(after.vs.installationPath).toLowerCase() !== path.resolve(requestedDir).toLowerCase()) {
+    throw new Error(`Visual Studio was not installed in the requested directory ${requestedDir}; detected ${after.vs.installationPath}.`);
+  }
   if (!after.ok) await addVsComponents(after);
 }
 
@@ -912,6 +1111,11 @@ export async function installTools(platforms, options = {}) {
   // Docker-built targets compile inside the container via osxcross/its own
   // toolchains, so only install host rustup targets for natively-built ones.
   await installRustTargets(buildable.filter((p) => p.method !== 'docker'));
+  // Cargo installs compile host binaries too, so provision MSVC and native
+  // dependencies before installing tauri-cli or cargo-xwin.
+  await ensureWindowsArm64MsvcToolchain(buildable);
+  await ensureNativeBuildTools();
+  await ensureWindowsLibclang(buildable);
   // Host `cargo tauri build` needs the `cargo-tauri` binary; `install-tools`
   // never installed it (the CLI version was only forwarded to the Docker
   // image), so native Linux runs failed with `no such command: 'tauri'`.
@@ -922,8 +1126,6 @@ export async function installTools(platforms, options = {}) {
   if (options.frontendDeps !== false) await ensureFrontendDeps();
   await installCargoXwin(buildable);
   await ensureWindowsCrossLlvmTools(buildable);
-  await ensureNativeBuildTools();
-  await ensureWindowsArm64MsvcToolchain(buildable);
   await ensureMakensis(buildable);
   await installLinuxSystemDeps();
   await ensureDockerCrossBuild(buildable);
@@ -939,6 +1141,7 @@ async function main() {
     help();
     return;
   }
+  configureToolInstallDir(options.toolsDir);
   const config = loadConfig();
   const platforms = resolvePlatforms(config, options.targets);
   await installTools(platforms);

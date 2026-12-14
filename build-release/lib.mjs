@@ -3,6 +3,7 @@ import {
   readFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   copyFileSync,
   readdirSync,
   statSync,
@@ -383,6 +384,73 @@ export function commandPath(cmd) {
   return first || null;
 }
 
+/** Returns the selected Windows application directory or one of its subdirectories. */
+export function toolInstallDir(application, ...subdirectories) {
+  return process.env.ARACHNEA_TOOLS_DIR ? path.join(process.env.ARACHNEA_TOOLS_DIR, application, ...subdirectories) : null;
+}
+
+/** Applies --tools-dir without creating directories or changing the persisted environment. */
+export function configureToolInstallDir(directory) {
+  if (directory === undefined) return;
+  if (process.platform !== 'win32') {
+    throw new Error('`--tools-dir` is supported only on Windows; Homebrew and apt manage their own installation locations.');
+  }
+  if (!directory.trim() || /["<>|?*;\x00-\x1f]/.test(directory)) {
+    throw new Error('`--tools-dir` must be a non-empty Windows directory without quotes, wildcards or semicolons.');
+  }
+  const root = path.resolve(process.env.ARACHNEA_BUILD_CALL_DIR || process.cwd(), directory);
+  if (existsSync(root) && !statSync(root).isDirectory()) {
+    throw new Error(`The tools installation path is not a directory: ${root}`);
+  }
+  process.env.ARACHNEA_TOOLS_DIR = root;
+  const cargoHome = path.join(root, 'rust', 'cargo');
+  if (existsSync(path.join(cargoHome, 'bin', 'cargo.exe'))) {
+    process.env.CARGO_HOME = cargoHome;
+    process.env.RUSTUP_HOME = path.join(root, 'rust', 'rustup');
+  }
+  prependSelectedToolDirs();
+  console.log(`[release] New tools will be installed under ${root} (one subdirectory per application).`);
+}
+
+/** Finds a native tool inside its selected directory, including CMake ZIP layouts. */
+export function selectedToolExecutable(tool) {
+  const root = toolInstallDir(tool);
+  if (!root || !existsSync(root)) return null;
+  const relative = {
+    cmake: ['bin', 'cmake.exe'], go: ['bin', 'go.exe'],
+    perl: ['perl', 'bin', 'perl.exe'], ninja: ['ninja.exe'], nasm: ['nasm.exe'],
+    git: ['cmd', 'git.exe'],
+  }[tool];
+  if (!relative) return null;
+  const candidates = [path.join(root, ...relative)];
+  if (tool === 'cmake') {
+    const nativeArch = { arm64: 'arm64', x64: 'x86_64', ia32: 'i386' }[process.arch];
+    const archives = readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^cmake-\d[\d.]*-windows-(arm64|x86_64|i386)$/.test(entry.name))
+      .sort((a, b) => {
+        const nativeFirst = Number(b.name.endsWith(`-${nativeArch}`)) - Number(a.name.endsWith(`-${nativeArch}`));
+        return nativeFirst || b.name.localeCompare(a.name, 'en', { numeric: true });
+      });
+    for (const archive of archives) candidates.push(path.join(root, archive.name, 'bin', 'cmake.exe'));
+  }
+  return candidates.find((candidate) => existsSync(candidate) && statSync(candidate).isFile()) || null;
+}
+
+/** Exposes applications already installed under --tools-dir to this build. */
+export function prependSelectedToolDirs() {
+  if (!process.env.ARACHNEA_TOOLS_DIR) return;
+  const candidates = [
+    ['nodejs'], ['rust', 'cargo', 'bin'], ['tauri-cli', 'bin'],
+  ].map(([application, ...parts]) => path.join(toolInstallDir(application), ...parts));
+  for (const tool of ['cmake', 'ninja', 'nasm', 'go', 'perl', 'git']) {
+    const executable = selectedToolExecutable(tool);
+    if (executable) candidates.push(path.dirname(executable));
+  }
+  const current = (process.env.PATH || '').split(path.delimiter);
+  const added = candidates.filter((dir) => existsSync(dir) && !current.includes(dir));
+  if (added.length) process.env.PATH = [...added, ...current].join(path.delimiter);
+}
+
 /**
  * Loads `build-config.json` (single source of truth for toolchain floors and
  * build tool versions).
@@ -435,15 +503,24 @@ export function rustcVersion() {
 }
 
 /**
- * Asks a yes/no question on the terminal, following the `install-tools`
- * confirmation pattern (readline instead of a raw stdin read, explicit prompt
- * through stdout since readline ignores its own prompt without `terminal`).
+ * Asks a yes/no question on the terminal. Windows uses `choice.exe` so a
+ * leftover Enter after a bootstrap installation cannot reject the next prompt.
+ * Other hosts use readline, with an explicit prompt through stdout.
  *
  * @param {string} question - Question to display (without the `[y/N]` suffix).
- * @returns {Promise<boolean>} `true` when the user answers `y`/`yes`.
+ * @returns {Promise<boolean>} `true` for Y on Windows or `y`/`yes` elsewhere.
  */
 export async function confirmYesNo(question) {
   if (!process.stdin.isTTY) return false;
+  if (process.platform === 'win32') {
+    process.stdout.write(`\n${question} [y/N] `);
+    const choice = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'choice.exe');
+    const result = spawnSync(choice, ['/c', 'NY', '/n'], { stdio: 'inherit', shell: false });
+    if (result.error || result.status === 255) {
+      throw new Error(`Could not read installation confirmation through choice.exe: ${result.error?.message || 'exit 255'}`);
+    }
+    return result.status === 2;
+  }
   const rl = createInterface({ input: process.stdin, terminal: false });
   try {
     process.stdout.write(`\n${question} [y/N] `);
@@ -482,21 +559,72 @@ export async function ensureRustcVersion() {
 
 /**
  * Ensures `cargo` is available on the PATH, offering to install the Rust
- * toolchain when it is missing: on non-Windows hosts the official rustup
- * installer is run after explicit confirmation (the `-y` flag keeps a single
- * prompt, the confirmation above already being the user's consent), then
- * `~/.cargo/bin` is prepended to the process PATH so the rest of the run sees
- * the fresh `cargo`/`rustc`/`rustup` without restarting the shell. On refusal,
- * in a non-interactive terminal, or on Windows (Rust is installed there
- * through `winget` as documented in `server/README.md`), the usual "install
- * Rust first" error is thrown unchanged.
+ * toolchain when it is missing. The official rustup installer is run after
+ * explicit confirmation, using the host-specific executable on Windows and
+ * the shell installer elsewhere. Cargo's bin directory (`CARGO_HOME/bin` or
+ * `~/.cargo/bin`) is checked before installation and exposed to the current
+ * process afterwards, without restarting the shell. Refusal or a
+ * non-interactive terminal leaves installation to the user.
  *
  * @returns {Promise<void>} Resolves when `cargo` can be run.
  */
 export async function ensureRustToolchain() {
   const missingCargo = '`cargo` is not installed. Install Rust first: https://rustup.rs';
   if (canRun('cargo')) return;
-  if (process.platform === 'win32') throw new Error(missingCargo);
+
+  let cargoBin = path.resolve(process.env.CARGO_HOME || path.join(os.homedir(), '.cargo'), 'bin');
+  const prependCargoBin = () => {
+    const entries = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+    if (!entries.includes(cargoBin)) {
+      process.env.PATH = [cargoBin, ...entries].join(path.delimiter);
+    }
+  };
+  if (existsSync(cargoBin)) {
+    prependCargoBin();
+    if (canRun('cargo')) return;
+  }
+
+  const rustDir = toolInstallDir('rust');
+  if (rustDir) {
+    process.env.CARGO_HOME = path.join(rustDir, 'cargo');
+    process.env.RUSTUP_HOME = path.join(rustDir, 'rustup');
+    cargoBin = path.join(process.env.CARGO_HOME, 'bin');
+  }
+
+  if (process.platform === 'win32') {
+    const host = {
+      arm64: 'aarch64-pc-windows-msvc',
+      x64: 'x86_64-pc-windows-msvc',
+      ia32: 'i686-pc-windows-msvc',
+    }[process.arch];
+    if (!host) throw new Error(`Automatic Rust installation is unsupported on Windows ${process.arch}. ${missingCargo}`);
+    if (!await confirmYesNo(
+      `\`cargo\` is not installed. Install the Rust toolchain through the official rustup installer (${host})${rustDir ? ` in ${rustDir}` : ''} now?`,
+    )) throw new Error(missingCargo);
+
+    const installerDir = mkdtempSync(path.join(os.tmpdir(), 'arachnea-rustup-'));
+    try {
+      const url = `https://static.rust-lang.org/rustup/dist/${host}/rustup-init.exe`;
+      console.log(`[release] Downloading ${url}...`);
+      const response = await globalThis.fetch(url);
+      if (!response.ok) throw new Error(`Download failed: HTTP ${response.status} (${url})`);
+      const installer = path.join(installerDir, 'rustup-init.exe');
+      writeFileSync(installer, Buffer.from(await response.arrayBuffer()));
+      run(installer, ['-y', '--default-host', host, '--default-toolchain', 'stable']);
+    } catch (error) {
+      throw new Error(`Rust installation failed: ${error.message}. Install Rust manually: https://rustup.rs`, { cause: error });
+    } finally {
+      rmSync(installerDir, { recursive: true, force: true });
+    }
+    prependCargoBin();
+    if (rustDir && !existsSync(path.join(cargoBin, 'cargo.exe'))) {
+      throw new Error(`The Rust installer did not place cargo.exe in the requested directory ${cargoBin}.`);
+    }
+    if (!canRun('cargo')) {
+      throw new Error(`Rust installation completed but \`cargo\` is unavailable in ${cargoBin}. Open a new shell and retry.`);
+    }
+    return;
+  }
 
   const hasCurl = canRun('curl');
   if (!hasCurl && !canRun('wget')) {
@@ -516,13 +644,7 @@ export async function ensureRustToolchain() {
   console.log(`\n$ sh -c ${fetch} | sh -s -- -y`);
   execFileSync('sh', ['-c', `${fetch} | sh -s -- -y`], { stdio: 'inherit', shell: false });
 
-  // rustup installs into `~/.cargo/bin`, which the running shell profile (not
-  // yet loaded by this process) is the only place the installer updates.
-  const cargoBin = path.join(os.homedir(), '.cargo', 'bin');
-  const entries = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
-  if (!entries.includes(cargoBin)) {
-    process.env.PATH = [cargoBin, ...entries].join(path.delimiter);
-  }
+  prependCargoBin();
   if (!canRun('cargo')) {
     throw new Error(
       'Rust was installed but `cargo` is still not on PATH. Open a new shell and retry.',
@@ -874,13 +996,71 @@ const LLVM_BIN_DIRS = [
   '/usr/local/opt/lld/bin',
 ];
 
+/** Returns existing Visual Studio LLVM directories, preferring the host architecture. */
+function windowsVsLlvmDirs(vsPath) {
+  const architectures = process.arch === 'arm64' ? ['ARM64', 'x64', ''] : ['x64', 'ARM64', ''];
+  return architectures.map((architecture) => path.join(vsPath, 'VC', 'Tools', 'Llvm', architecture, 'bin'))
+    .filter((directory) => existsSync(directory));
+}
+
+/** Returns the architecture of Rust host tools, which load bindgen's DLL. */
+export function windowsRustHostArch() {
+  const result = spawnSync('rustc', ['-vV'], { encoding: 'utf8', windowsHide: true });
+  const host = result.status === 0 ? result.stdout.match(/^host:\s*(\S+)/m)?.[1] : null;
+  if (host?.startsWith('aarch64-')) return 'arm64';
+  if (host?.startsWith('x86_64-')) return 'x64';
+  if (host?.startsWith('i686-')) return 'ia32';
+  return process.arch;
+}
+
+/** Rejects DLLs whose PE machine type cannot be loaded by Rust host tools. */
+function windowsDllMatchesArch(file, architecture) {
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+    const header = Buffer.alloc(64);
+    if (readSync(fd, header, 0, header.length, 0) !== header.length || header.readUInt16LE(0) !== 0x5a4d) return false;
+    const coff = Buffer.alloc(6);
+    if (readSync(fd, coff, 0, coff.length, header.readUInt32LE(60)) !== coff.length) return false;
+    return coff.readUInt32LE(0) === 0x4550 &&
+      coff.readUInt16LE(4) === { arm64: 0xaa64, x64: 0x8664, ia32: 0x14c }[architecture];
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** Finds a libclang DLL matching the Rust host, honoring an explicit LIBCLANG_PATH. */
+export function findWindowsLibclang(vs = findVsInstallation()) {
+  if (process.platform !== 'win32') return null;
+  const architecture = windowsRustHostArch();
+  const explicit = process.env.LIBCLANG_PATH;
+  const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
+  const programFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const directories = explicit ? [explicit] : [
+    toolInstallDir('llvm', 'bin'),
+    ...(vs?.installationPath ? windowsVsLlvmDirs(vs.installationPath) : []),
+    path.join(programFiles, 'LLVM', 'bin'),
+    path.join(programFilesX86, 'LLVM', 'bin'),
+    ...(process.env.PATH || '').split(path.delimiter),
+  ];
+  for (const directory of directories.filter(Boolean)) {
+    const candidates = /\.dll$/i.test(directory) ? [directory] :
+      ['libclang.dll', 'clang.dll'].map((name) => path.join(directory, name));
+    const found = candidates.find((candidate) => windowsDllMatchesArch(candidate, architecture));
+    if (found) return found;
+  }
+  return null;
+}
+
 /**
  * Returns the process environment augmented with:
  * - the common Homebrew LLVM directories and the cross-tools shim directory on
  *   PATH (so `cargo-xwin` finds its LLVM tools and the NSIS bundler finds its
  *   `makensis.exe` shim without requiring a shell profile change);
  * - on Windows hosts with Visual Studio installed, the VS-provided LLVM bin
- *   (for `clang-cl`, required by `ring`/`aws-lc-sys` when building
+ *   (for `clang` and `clang-cl`, required by `ring`/`aws-lc-sys` when building
  *   `aarch64-pc-windows-msvc`), the VS CMake Ninja directory (`ninja.exe`) and
  *   the MSVC toolchain bin dirs. Everything is optional: only existing
  *   directories are prepended.
@@ -890,6 +1070,7 @@ const LLVM_BIN_DIRS = [
 export function buildEnvWithLlvm() {
   const pathSeparator = process.platform === 'win32' ? ';' : ':';
   const extraDirs = [...LLVM_BIN_DIRS, CROSS_TOOLS_BIN_DIR];
+  const env = { ...process.env };
 
   if (process.platform === 'win32') {
     const vs = findVsInstallation();
@@ -901,8 +1082,22 @@ export function buildEnvWithLlvm() {
           extraDirs.push(path.join(toolset, 'bin', host, 'x64'));
         }
       }
-      const llvmBin = path.join(vs.installationPath, 'VC', 'Tools', 'Llvm', 'x64', 'bin');
-      if (existsSync(llvmBin)) extraDirs.push(llvmBin);
+      extraDirs.push(...windowsVsLlvmDirs(vs.installationPath));
+      const arm64Target = 'aarch64-pc-windows-msvc';
+      const arm64Suffix = arm64Target.replaceAll('-', '_');
+      const hasOverride = (name) => [
+        `${name}_${arm64Target}`, `${name}_${arm64Suffix}`, `HOST_${name}`, `TARGET_${name}`, name,
+      ].some((key) => env[key] !== undefined);
+      const clangCl = windowsVsLlvmDirs(vs.installationPath)
+        .map((directory) => path.join(directory, 'clang-cl.exe'))
+        .find((candidate) => existsSync(candidate));
+      if (clangCl && !hasOverride('CMAKE_TOOLCHAIN_FILE')) {
+        // Visual Studio generators omit BoringSSL's ARM64 .S objects.
+        if (!hasOverride('CMAKE_GENERATOR')) env[`CMAKE_GENERATOR_${arm64Suffix}`] = 'Ninja';
+        if (!hasOverride('CC')) env[`CC_${arm64Suffix}`] = clangCl;
+        if (!hasOverride('CXX')) env[`CXX_${arm64Suffix}`] = clangCl;
+        env[`CMAKE_TOOLCHAIN_FILE_${arm64Suffix}`] = path.join(ROOT, 'build-release', 'windows-arm64.cmake');
+      }
       const ninjaDir = path.join(
         vs.installationPath,
         'Common7',
@@ -914,14 +1109,56 @@ export function buildEnvWithLlvm() {
       );
       if (existsSync(ninjaDir)) extraDirs.push(ninjaDir);
     }
+    const libclang = findWindowsLibclang(vs);
+    if (libclang) {
+      env.LIBCLANG_PATH ||= path.dirname(libclang);
+      extraDirs.push(path.dirname(libclang));
+    }
   }
 
   const present = extraDirs.filter((directory) => existsSync(directory));
   const currentEntries = (process.env.PATH || '').split(pathSeparator);
   const missing = present.filter((dir) => !currentEntries.includes(dir));
-  const env = { ...process.env };
   if (missing.length === 0) return env;
   return { ...env, PATH: `${missing.join(pathSeparator)}${pathSeparator}${process.env.PATH}` };
+}
+
+/** Invalidates only BoringSSL artifacts once when switching native ARM64 CMake tools. */
+export function prepareWindowsArm64CmakeBuild(tauriDir, target, env) {
+  if (process.platform !== 'win32' || target !== 'aarch64-pc-windows-msvc') return;
+  const suffix = target.replaceAll('-', '_');
+  const generator = env[`CMAKE_GENERATOR_${suffix}`];
+  const cc = env[`CC_${suffix}`];
+  const cxx = env[`CXX_${suffix}`];
+  if (generator !== 'Ninja' || !cc || !cxx) return;
+  const intermediateDir = env.CARGO_BUILD_BUILD_DIR
+    ? path.resolve(tauriDir, env.CARGO_BUILD_BUILD_DIR)
+    : path.join(ROOT, 'server', 'target', 'tmp');
+  const marker = path.join(intermediateDir, '.arachnea-arm64-boringssl-cmake.json');
+  const toolchain = env[`CMAKE_TOOLCHAIN_FILE_${suffix}`];
+  const toolchainPath = toolchain ? path.resolve(tauriDir, toolchain) : undefined;
+  const toolchainContents = toolchainPath && existsSync(toolchainPath)
+    ? readFileSync(toolchainPath, 'utf8') : undefined;
+  const signature = JSON.stringify({ generator, cc, cxx, toolchain, toolchainContents });
+  if (existsSync(marker) && readFileSync(marker, 'utf8') === signature) return;
+  console.log('[release] Switching Windows ARM64 CMake dependencies to Ninja/clang-cl; rebuilding boring-sys2 artifacts.');
+  run('cargo', ['clean', '--package', 'boring-sys2', '--release', '--target', target], { cwd: tauriDir, env });
+  const targetDir = env.CARGO_TARGET_DIR
+    ? path.resolve(tauriDir, env.CARGO_TARGET_DIR) : path.join(ROOT, 'server', 'target');
+  for (const root of new Set([intermediateDir, targetDir])) {
+    for (const profile of [path.join(root, 'release'), path.join(root, target, 'release')]) {
+      const buildDir = path.join(profile, 'build');
+      if (!existsSync(buildDir)) continue;
+      for (const entry of readdirSync(buildDir, { withFileTypes: true })) {
+        // Cargo versions use either crate/hash or crate-hash build directories.
+        if (entry.isDirectory() && /^boring-sys2(?:-[0-9a-f]+)?$/.test(entry.name)) {
+          rmSync(path.join(buildDir, entry.name), { recursive: true, force: true });
+        }
+      }
+    }
+  }
+  mkdirSync(intermediateDir, { recursive: true });
+  writeFileSync(marker, signature);
 }
 
 /** Removes a directory tree if it exists. */
@@ -953,11 +1190,14 @@ export function vsWhereExe() {
 export function findVsInstallation() {
   const vsWhere = vsWhereExe();
   if (!vsWhere) return null;
-  const result = spawnSync(vsWhere, ['-all', '-products', '*', '-format', 'json'], { encoding: 'utf8' });
+  const result = spawnSync(vsWhere, ['-all', '-products', '*', '-format', 'json', '-utf8'], { encoding: 'utf8' });
   if (result.status !== 0) return null;
   try {
-    const list = JSON.parse(result.stdout);
-    const instance = (list ?? []).find((entry) => entry && entry.installationPath);
+    const list = JSON.parse(result.stdout.replace(/^\uFEFF/, ''));
+    const instances = (list ?? []).filter((entry) => entry && entry.installationPath);
+    const selected = toolInstallDir('visual-studio', 'install');
+    const instance = instances.find((entry) => selected &&
+      path.resolve(entry.installationPath).toLowerCase() === path.resolve(selected).toLowerCase()) || instances[0];
     if (!instance) return null;
     return {
       installationPath: instance.installationPath,
@@ -997,19 +1237,20 @@ export function msvcToolsetDir(vsPath) {
 /**
  * Detects whether the Windows host can compile C/C++ for the
  * `aarch64-pc-windows-msvc` Rust target natively. Two pieces must exist:
- * - the **MSVC ARM64 build tools** (`Hostx64\arm64\cl.exe` plus the `arm64`
- *   MSVC libraries) so `rustc` can link against the MSVC CRT;
- * - **clang-cl** (the "C++ Clang Compiler for Windows" component inside VS or
- *   an otherwise installed LLVM), because `ring` and `aws-lc-sys` require it
- *   to assemble/compile C for Windows ARM64.
+ * - the **MSVC ARM64 build tools** (`cl.exe` and `link.exe` under
+ *   `Hostarm64\arm64` or `Hostx64\arm64`, plus ARM64 MSVC libraries);
+ * - **clang** and **clang-cl** (the "C++ Clang Compiler for Windows" component
+ *   inside VS), used to assemble/compile C for Windows ARM64. In particular,
+ *   `ring` invokes `clang` directly.
  *
- * @returns {{ ok: boolean, missing: string[], vs: (object|null), toolset: (string|null), clangClPath: (string|null), msvcArm64ClPath: (string|null) }}
+ * @returns {{ ok: boolean, missing: string[], vs: (object|null), toolset: (string|null), clangPath: (string|null), clangClPath: (string|null), msvcArm64ClPath: (string|null) }}
  */
 export function windowsNativeMsvcArm64State() {
   const missing = [];
   const vs = findVsInstallation();
   let toolset = null;
   let clangClPath = null;
+  let clangPath = null;
   let msvcArm64ClPath = null;
 
   if (vs && vs.installationPath) {
@@ -1017,25 +1258,29 @@ export function windowsNativeMsvcArm64State() {
     if (!toolset) {
       missing.push('MSVC build tools (x64/x86)');
     } else {
-      const clHostX64Arm64 = path.join(toolset, 'bin', 'Hostx64', 'arm64', 'cl.exe');
+      const hosts = process.arch === 'arm64' ? ['Hostarm64', 'Hostx64'] : ['Hostx64', 'Hostarm64'];
+      const arm64Bin = hosts.map((host) => path.join(toolset, 'bin', host, 'arm64'))
+        .find((bin) => existsSync(path.join(bin, 'cl.exe')) && existsSync(path.join(bin, 'link.exe')));
       const libArm64 = path.join(toolset, 'lib', 'arm64');
-      if (!existsSync(clHostX64Arm64) || !existsSync(libArm64)) {
-        missing.push('MSVC ARM64 build tools');
+      if (!arm64Bin || !existsSync(libArm64)) {
+        missing.push('MSVC ARM64 build tools (compiler, linker and libraries)');
       } else {
-        msvcArm64ClPath = clHostX64Arm64;
+        msvcArm64ClPath = path.join(arm64Bin, 'cl.exe');
       }
     }
-    const clangCl = path.join(vs.installationPath, 'VC', 'Tools', 'Llvm', 'x64', 'bin', 'clang-cl.exe');
-    if (!existsSync(clangCl)) {
-      missing.push('C++ Clang Compiler for Windows (clang-cl)');
-    } else {
-      clangClPath = clangCl;
+    const llvmDirs = windowsVsLlvmDirs(vs.installationPath);
+    clangClPath = llvmDirs.map((directory) => path.join(directory, 'clang-cl.exe'))
+      .find((candidate) => existsSync(candidate)) || null;
+    clangPath = llvmDirs.map((directory) => path.join(directory, 'clang.exe'))
+      .find((candidate) => existsSync(candidate)) || null;
+    if (!clangClPath || !clangPath) {
+      missing.push('C++ Clang Compiler for Windows (clang and clang-cl)');
     }
   } else {
     missing.push('Visual Studio Build Tools');
   }
 
-  return { ok: missing.length === 0, missing, vs, toolset, clangClPath, msvcArm64ClPath };
+  return { ok: missing.length === 0, missing, vs, toolset, clangPath, clangClPath, msvcArm64ClPath };
 }
 
 /**
@@ -1073,21 +1318,27 @@ export async function ensureTauriCli() {
   const reason = installed
     ? `installed Tauri CLI ${installed} is older than the required ${expected}`
     : '`cargo-tauri` is not installed';
+  const installDir = toolInstallDir('tauri-cli');
   if (!process.stdin.isTTY) {
     throw new Error(
       `${reason} (Tauri CLI ${expected} is required for native builds; run \`cargo install --locked --version ${expected} tauri-cli\`).`,
     );
   }
   const ok = await confirmYesNo(
-    `\n[release] ${reason}. Install Tauri CLI ${expected} with \`cargo install --locked --version ${expected} tauri-cli\`? [y/N] `,
+    `\n[release] ${reason}. Install Tauri CLI ${expected}${installDir ? ` in ${installDir}` : ''} with \`cargo install --locked --version ${expected} tauri-cli\`?`,
   );
   if (!ok) {
     throw new Error(
       `${reason} (Tauri CLI ${expected} is required for native builds; run \`cargo install --locked --version ${expected} tauri-cli\`).`,
     );
   }
-  console.log(`[release] Installing Tauri CLI ${expected}...`);
-  run('cargo', ['install', '--locked', '--version', expected, 'tauri-cli']);
+  console.log(`[release] Installing Tauri CLI ${expected}${installDir ? ` in ${installDir}` : ''}...`);
+  run(
+    'cargo',
+    ['install', '--locked', '--version', expected, 'tauri-cli', ...(installDir ? ['--root', installDir] : [])],
+    process.platform === 'win32' ? { env: buildEnvWithLlvm() } : {},
+  );
+  prependSelectedToolDirs();
   const after = tauriCliVersionInstalled();
   if (!after) {
     throw new Error('Tauri CLI installation finished but `cargo tauri --version` still fails.');
@@ -1126,10 +1377,16 @@ export function runElevatedSync(exe, args) {
   // `Start-Process -ArgumentList` with a PowerShell array joins the elements
   // without re-quoting, so paths containing spaces (e.g.
   // "C:\Program Files (x86)\...") would be split into separate arguments. The
-  // reliable form is a single command-line string with every token that
-  // contains whitespace wrapped in double quotes. The whole argument string is
+  // reliable form is a single command-line string with Windows argument
+  // quoting, including embedded quotes in MSI installation properties.
+  // The whole argument string is
   // then passed through the environment so PowerShell never parses it as code.
-  const quoteToken = (token) => (/[\s"]/).test(token) ? `"${token.replace(/"/g, '""')}"` : token;
+  const quoteToken = (token) => {
+    if (token && !/[\s"]/.test(token)) return token;
+    const escaped = token.replace(/(\\*)"/g, (_, slashes) => `${slashes}${slashes}\\"`)
+      .replace(/\\+$/, (slashes) => slashes + slashes);
+    return `"${escaped}"`;
+  };
   const argString = args.map(quoteToken).join(' ');
   // `Start-Process -Verb RunAs` triggers the UAC prompt. `-Wait` is unreliable
   // with `-Verb RunAs` (it can return before the elevated process exits), so
