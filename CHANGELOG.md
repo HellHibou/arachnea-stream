@@ -156,6 +156,7 @@
 - Source metadata for languages, availability countries and content types, plus editable dark-stream base URLs and TF1 territory selection.
 - Fawesome storyboard previews, intro/outro markers and external WebVTT tracks; France TV playback markers expose previously, coming-next, intro and outro chapters.
 - Schema-v1 source-check contracts and a runner covering 14 operations, strict inputs, useful-data assertions, capability discovery and isolated per-step caches. Live checks are ignored by ordinary Cargo runs and produce structured per-source/operation summaries while continuing across recoverable failures.
+- BitChute entry chapters derived from timestamped description lines, with ends taken from the next chapter or the media duration.
 
 #### Changed
 
@@ -329,6 +330,7 @@
 #### Fixed
 
 - Bookmark restoration loads deferred players and later season pages, waits for in-flight pagination and restores the saved selection before fallback. Cross-season autoplay reuses pages already loaded by its playable-episode probe.
+- Chapters declared on a resolver player are kept and installed when the resolved stream returns none, matching the existing storyboard and subtitle fallback.
 - Deferred recommendation rails mount before visibility detection; pinned subsection rails retain their active content and navigation.
 - Document Picture-in-Picture retains player icons/layout; fullscreen uses a black background. Quality switching avoids poster flashes and retains consistent controls.
 - Language flags render correctly on Windows Chromium; media language facts, prices and episode separators use the intended metadata.

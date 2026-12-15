@@ -4,7 +4,7 @@ import { resolveBackendStreamMediaSource, resolveIframeMediaSource, type Resolve
 import { getPlayers, getStream, normalizePlayersResponse } from '@/services/rustify'
 import type { EntryPlayer, EntryResolvedPlayerStream } from '@/types/entry'
 import type { UseEntryVideoPlayerOptions } from './entryPlayerTypes'
-import { attachStoryboardToVideoSource, resolvePlayerStoryboard, resolvePlayerSubtitles } from './entryPlayerMedia'
+import { attachStoryboardToVideoSource, resolvePlayerChapters, resolvePlayerStoryboard, resolvePlayerSubtitles } from './entryPlayerMedia'
 
 interface EntryPlayerStreamOptions extends Pick<UseEntryVideoPlayerOptions, 'details' | 'selectedPlayableItem'> {
   selectedPlayer: Readonly<Ref<EntryPlayer | null>>
@@ -251,6 +251,12 @@ export function createEntryPlayerStream(options: EntryPlayerStreamOptions) {
             : (resolvedStream.subtitles.length > 0
               ? resolvedStream.subtitles
               : resolvePlayerSubtitles(currentPlayer))
+          // Chapters follow the same fallback as storyboard and subtitles.
+          const resolvedChapters = !resolvedStream || 'embedLink' in resolvedStream
+            ? null
+            : (resolvedStream.chapters?.length
+              ? resolvedStream.chapters
+              : resolvePlayerChapters(currentPlayer))
 
           resolvedMediaSource.value = attachStoryboardToVideoSource(
             nextMediaSource.renderer === 'video' ? {
@@ -259,7 +265,7 @@ export function createEntryPlayerStream(options: EntryPlayerStreamOptions) {
               title: nextMediaSource.title ?? currentPlayer.title,
             } : nextMediaSource,
             resolvedStoryboard,
-            null,
+            resolvedChapters,
             resolvedSubtitles,
           )
         } catch (error) {

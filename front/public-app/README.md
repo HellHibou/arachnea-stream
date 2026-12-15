@@ -20,7 +20,9 @@ variant selection, preferring HLS, DASH, MP4, then other supported files. Langua
 and fixed-quality menus live in the player alongside adaptive manifest controls.
 Fatal errors try remaining variants before emitting one final error; active loads
 have a 20-second watchdog. Shared storyboard, chapters, subtitles and compatible
-playback position survive source switches. This applies to episodes, live,
+playback position survive source switches. A resolver player may declare
+storyboard, chapters and subtitles itself; when its resolved stream omits them,
+the player's values are used. This applies to episodes, live,
 trailers and resolved banner/background videos. Independent providers stay separate.
 
 Subtitle cues stay hidden before playback starts and when the large paused-play

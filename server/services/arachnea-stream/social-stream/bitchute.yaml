@@ -696,6 +696,34 @@ queries:
                     "#recent/" + video.category_id);
               - *execute_body
               - *unwrap_body
+    post_process:
+      - type: extract_regex_items
+        source: description
+        target: players
+        target_field: chapters
+        # A chapter line starts with a timestamp, then an optional separator before the title.
+        pattern: '(?mR)^[ \t]*([0-9]{1,3}(?::[0-5][0-9]){1,2})[ \t]+(?:[-–—][ \t]*)?(\S[^\r\n]*?)[ \t]*$'
+        entries:
+          - name: start
+            type: number
+            capture_group: 1
+            actions:
+              - type: normalize_duration
+          - name: title
+            type: string
+            capture_group: 2
+          - name: type
+            type: string
+            actions:
+              - type: format_text
+                argument: chapter
+      - type: offset_items_field
+        source: players
+        nested_source: chapters
+        field: start
+        target: end
+        offset: 1
+        default_field: duration
 
   - name: get_recommendations
     scraper_type: json
