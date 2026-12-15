@@ -98,6 +98,8 @@ export interface HomeSectionSource {
   name: string
   /** The link to fetch content from this source. */
   link: string
+  /** Optional provider URL for the next page; the initial link remains the stable identity. */
+  nextUrl?: string | null
   /** The current page number for pagination. */
   currentPage: number
   /** Whether there are more pages available. */

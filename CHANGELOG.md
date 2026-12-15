@@ -146,6 +146,7 @@
 - Windowed `list_lives` responses with nested program metadata and integer Unix-second intervals. Omitted windows default to the current UTC day; playable channels remain available when guide data is absent.
 - Twitch as a social streaming source, with homepage/directory navigation, channel/game tabs, live streams, recordings, clips and search. Native HLS playback includes recording chapters, timeline sprites, language metadata and playback-time ad playlist handling.
 - BitChute as a social streaming source, with public home sections and topic navigation, paged search and channel listings, playable channel banners, and MP4/HLS playback.
+- Kick as an enabled social streaming source, with deferred featured banners, home sections, live-stream/category/clip navigation, source-owned pagination and HLS playback for live streams and clips.
 - Bouké, Canal Zoom, Télé MB and Télésambre as Belgian local-channel sources, with editorial/locality navigation, replay episodes, live playback, channel logos and available current/upcoming programs.
 - Odysee search, independent Related and More from the channel recommendation subsections and channel pages with pinned videos, artwork and Home/Content/Shorts/Playlists tabs. Playback offers HLS before MP4 and description-derived chapters.
 - mewatch header/category navigation, deferred banners, subcategories and trailers, with normalized languages, title-derived geographic constraints and player-level intro/outro markers.
@@ -174,6 +175,13 @@
 #### Fixed
 
 - RMC+ authentication uses the current Connect/Cognito and authenticated BFF flow. Catalogs restore home categories, editorial collections, public thematic URLs, banners, season/replay rails, series metadata and artwork; live listings use the guide EPG with channel programs.
+- Kick category cards expose displayable artwork, entry channel attribution links to the channel's live catalogue, and banner/entry playback preserves absolute HLS URLs until resolver proxying, including child-manifest URL rewriting.
+- Kick thematic categories include Livestreams and Clips tabs, with category-scoped clip listings and cursor pagination.
+- Kick channel pages include playable banners, Home/Videos/Clips navigation, full upstream video lists, paginated clips and recently streamed categories. Recordings open their own detail/player, and offline banners can feature a recent public recording.
+- Kick live-stream lists serialize correctly by selecting category extraction only for category arrays and requiring a category slug for collection routing fields, avoiding phantom cards and repeated scalar values in polymorphic API responses.
+- Kick live and clip listings, including channel Popular clips, return YAML-built `next_url` continuation URLs with encoded cursors and preserved filters. Each load fetches the next upstream page directly.
+- Kick search is implemented in YAML using its dedicated search API, returning channels, live streams and categories with collection routing and available artwork. The finite provider result window reports no further pages.
+- Kick entry details expose the `18+` content advisory when the provider marks a clip, recording or live stream as mature.
 - BitChute video cards and channel banners convert HTML descriptions to text through the shared scraper action.
 - TF1+ resolves exact watch actions and collection rails, normalizes rental/season metadata and rotates proxies rejected inside mediainfo bodies. Content inspection is limited to mediainfo; remote territories guide negotiation while returned manifest proxy URLs omit geographic/rejection constraints.
 - France TV preserves supplied country lists with an `FR` fallback, restores nested category navigation and mixed catalog rails, and collects available guide programs while discarding incomplete channel cards.
@@ -288,6 +296,7 @@
 
 #### Added
 
+- Optional YAML-defined `next_url` pagination for section and subsection rails, with per-source continuation state, stable identities, retries and numeric-pagination fallback.
 - Independently loaded, titled recommendation subsections on entry details, with per-section pagination and errors.
 
 - Public login, mandatory password replacement and sign-out, plus account-scoped profile onboarding, selection, name/avatar editing and management. The toolbar profile menu includes Settings; direct routes wait for profile restoration, and profile changes reset personal runtime state and restore the selected default home.

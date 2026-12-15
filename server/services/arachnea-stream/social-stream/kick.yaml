@@ -1,0 +1,1343 @@
+id: kick
+title: Kick
+logo: "https://static.kick.com/kick-logo.svg"
+description:
+  en: "Search Kick channels, live streams and categories, and browse clips."
+  fr: "Recherchez des chaînes, directs et catégories Kick, et parcourez les clips."
+
+http:
+  mode: auto
+  user_agent_profile: chrome
+  error_on_statuses: [400, 401, 403, 404, 422, 429, 500, 502, 503]
+
+constants:
+  - name: base_url
+    value: "https://kick.com"
+  - name: web_api_url
+    value: "https://web.kick.com/api/v1"
+  - name: search_api_url
+    value: "https://search.kick.com/api/v1"
+
+shared:
+  media_types: &media_types [collection, video, video/live]
+  headers: &headers
+    - name: Accept
+      actions:
+        - type: format_text
+          argument: application/json
+    - name: Referer
+      actions:
+        - type: format_text
+          argument: "https://kick.com/"
+    - name: x-app-platform
+      actions:
+        - type: format_text
+          argument: web
+  source: &source
+    name: source
+    type: string
+    actions:
+      - type: format_text
+        argument: "{source}"
+  input_url: &input_url
+    type: format_text
+    argument: "{query_url}"
+  exec_js: &exec_js
+    type: exec_js
+    timeout_ms: 500
+    inject_html_scripts: false
+  unwrap_js: &unwrap_js
+    type: regex_find_all
+    pattern: '(?s)^document_write=(.+)$'
+    format: "{1}"
+  channel_link: &channel_link
+    - type: format_text
+      argument: "{base_url}/{}"
+  clip_link: &clip_link
+    - type: build_url
+      base: "{base_url}/{channel_slug}/clips/{clip_id}"
+      fields:
+        channel_slug: /channel/slug
+        clip_id: /id
+  category_link: &category_link
+    - type: format_text
+      argument: "{base_url}/category/{}"
+  current_page: &current_page
+    name: current_page
+    type: number
+    actions:
+      - type: format_text
+        argument: "{page}"
+  continuation:
+    - &have_more
+      name: have_more
+      type: boolean
+      select: first
+      pointer: /data
+      actions:
+        - type: format_text
+          argument: >-
+            (function(data) {
+              document.write(String(Boolean(data && (data.pagination?.next_cursor || data.cursor))));
+            })({});
+        - *exec_js
+        - type: regex_find_all
+          pattern: '^document_write=(true|false)'
+          format: "{1}"
+    - &next_url
+      name: next_url
+      type: string
+      select: first
+      pointer: /data
+      actions:
+        - type: format_text
+          argument: >-
+            (function(data) {
+              const cursor = data?.pagination?.next_cursor ?? data?.cursor;
+              if (cursor === undefined || cursor === null || String(cursor).trim() === "") return;
+              const key = Array.isArray(data.livestreams) ? "after" : "cursor";
+              const parts = "{request_url}".split("?");
+              const params = (parts[1] || "").split("&")
+                .filter(param => param && decodeURIComponent(param.split("=")[0]) !== key);
+              params.push(key + "=" + encodeURIComponent(String(cursor)));
+              document.write(parts[0] + "?" + params.join("&"));
+            })({});
+        - *exec_js
+        - *unwrap_js
+    - &have_more_pages
+      name: have_more
+      type: boolean
+      select: first
+      pointer: /last_page
+      actions:
+        - type: format_text
+          argument: 'document.write(String(Number("{}") > Number("{page}")));'
+        - *exec_js
+        - *unwrap_js
+
+  listing_url: &listing_url
+    - *input_url
+    - type: format_text
+      argument: >-
+        const url = "{}".replace(/\/$/, "");
+        let endpoint;
+        if (url.startsWith("{base_url}/")) {
+          const path = url.slice("{base_url}".length);
+          if (path === "/browse") {
+            endpoint = "{web_api_url}/livestreams?limit=16&sort=viewer_count_desc";
+          } else if (path === "/browse/categories") {
+            endpoint = "{base_url}/api/v1/subcategories?limit=24&page={page}";
+          } else if (path === "/browse/clips") {
+            endpoint = "{web_api_url}/clips?sort=views&time=week";
+          } else if (/^\/category\/[a-zA-Z0-9_-]+(?:\/clips)?$/.test(path)) {
+            endpoint = "{base_url}/api/v1/subcategories/" + path.split("/")[2];
+          } else if (/^\/[a-zA-Z0-9_-]+$/.test(path)) {
+            endpoint = "{base_url}/api/v2/channels/" + path.slice(1);
+          } else if (/^\/[a-zA-Z0-9_-]+\/(?:videos|clips)$/.test(path)) {
+            endpoint = "{base_url}/api/v2/channels/" + path.split("/")[1];
+          }
+        } else if (/^https:\/\/web\.kick\.com\/api\/v1\/(?:clips|livestreams(?:\/featured)?|categories\/[0-9]+\/clips|channels\/[0-9]+\/(?:videos|clips|recent-categories))(?:\?[^#]*)?$/.test(url)) {
+          endpoint = url;
+        }
+        if (endpoint) {
+          document.write(endpoint);
+        }
+    - *exec_js
+    - *unwrap_js
+
+  live_cards: &live_cards
+    - *source
+    - &title
+      name: title
+      type: string
+      pointer: /title
+    - &live_type
+      name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: video/live
+    - &live_link
+      name: link
+      type: string
+      pointer: /channel/slug
+      actions: *channel_link
+    - &live_web_link
+      name: web-link
+      type: string
+      pointer: /channel/slug
+      actions: *channel_link
+    - &live_image
+      name: img/landscape > link
+      type: string
+      pointer: /thumbnail/src
+    - &live_language
+      name: lang/audio
+      type: string[]
+      pointer: /language
+    - &genre
+      name: genre
+      type: string[]
+      pointer: /category/name
+    - &channel_name
+      name: channel > name
+      type: string
+      pointer: /channel/username
+    - &channel_logo
+      name: channel > logo
+      type: string
+      pointer: /channel/profile_pic
+
+  clip_cards: &clip_cards
+    - *source
+    - *title
+    - &video_type
+      name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: video
+    - &clip_entry_link
+      name: link
+      type: string
+      pointer: /id
+      actions: *clip_link
+    - &clip_web_link
+      name: web-link
+      type: string
+      pointer: /id
+      actions: *clip_link
+    - &clip_image
+      name: img/landscape > link
+      type: string
+      pointer: /thumbnail_url
+    - &duration
+      name: duration
+      type: number
+      pointer: /duration
+    - &clip_date
+      name: release-date
+      type: string
+      pointer: /created_at
+      actions:
+        - type: get_date
+          format: yyyy_mm_dd
+    - *genre
+    - *channel_name
+    - name: channel > logo
+      type: string
+      pointer: /channel/profile_picture
+
+  vod_link: &vod_link
+    - type: format_text
+      argument: >-
+        (function(video) {
+          document.write(video.is_live ? "{base_url}/" + video.channel.slug :
+            "{web_api_url}/channels/" + video.channel.id + "/videos/" + video.id);
+        })({});
+    - *exec_js
+    - *unwrap_js
+  vod_public_link: &vod_public_link
+    - type: build_url
+      base: "{base_url}/{channel_slug}/videos/{video_id}"
+      fields:
+        channel_slug: /channel/slug
+        video_id: /id
+  vod_api_link: &vod_api_link
+    - type: build_url
+      base: "{web_api_url}/channels/{channel_id}/videos/{video_id}"
+      fields:
+        channel_id: /channel/id
+        video_id: /id
+  vod_cards: &vod_cards
+    - *source
+    - *title
+    - name: media-type
+      type: string
+      pointer: /is_live
+      actions:
+        - type: map
+          argument:
+            "true": video/live
+            "false": video
+    - name: link
+      type: string
+      actions: *vod_link
+    - name: web-link
+      type: string
+      actions: *vod_public_link
+    - *live_image
+    - *duration
+    - *live_language
+    - *genre
+    - *channel_name
+    - name: channel > request > query_url
+      type: string
+      pointer: /channel/slug
+      actions: *channel_link
+    - name: release-date
+      type: string
+      pointer: /start_time
+      actions:
+        - type: get_date
+          format: yyyy_mm_dd
+
+  # Routing constants require a category slug; /data may also contain live or clip arrays.
+  category_cards: &category_cards
+    - name: source
+      type: string
+      pointer: /slug
+      actions:
+        - type: format_text
+          argument: "{source}"
+    - name: title
+      type: string
+      pointer: /name
+    - name: media-type
+      type: string
+      pointer: /slug
+      actions:
+        - type: format_text
+          argument: collection
+    - name: request > source
+      type: string
+      pointer: /slug
+      actions:
+        - type: format_text
+          argument: "{source}"
+    - name: request > query_url
+      type: string
+      pointer: /slug
+      actions: *category_link
+    - name: web-link
+      type: string
+      pointer: /slug
+      actions: *category_link
+    - name: img/portrait > link
+      type: string
+      pointer: /banner/url
+    - name: img/poster > link
+      type: string
+      select: first
+      pointer: /banner/src
+    - name: img/poster > link
+      type: string
+      select: first
+      pointer: /banner/url
+    - name: img/poster > link
+      type: string
+      select: first
+      pointer: /thumbnail/src
+    - name: tags
+      type: string[]
+      pointer: /tags/*
+
+  listing_entries: &listing_entries
+    - name: source
+      type: string
+      pointer: /
+      actions:
+        - type: format_text
+          argument: >-
+            (function(data) {
+              const categories = Array.isArray(data.data) && data.data.every(item =>
+                item && typeof item.slug === "string" && typeof item.name === "string");
+              document.write(categories ? "/data/*" : "/__kick_no_categories__");
+            })({});
+        - *exec_js
+        - type: extract_variables
+          pattern: '^document_write=(/.+)$'
+          name: "@kick_category_rows"
+          value: "{1}"
+          on_duplicate: replace
+        - type: format_text
+          argument: "{source}"
+    - name: key
+      type: string
+      actions:
+        - type: format_text
+          argument: rail:category-content
+    - name: label
+      type: string
+      select: first
+      actions:
+        - *input_url
+        - type: map
+          argument:
+            "https://kick.com/browse": Live streams
+            "https://kick.com/browse/categories": Categories
+            "https://kick.com/browse/clips": Clips
+          default: Live streams
+    - name: label
+      type: string
+      select: first
+      pointer: /name
+    - name: label
+      type: string
+      select: first
+      pointer: /user/username
+    - name: label
+      type: string
+      select: first
+      pointer: /slug
+      actions:
+        - type: format_text
+          argument: >-
+            if (/\/clips\/?(?:\?[^#]*)?$/.test("{query_url}")) {
+              document.write("Clips");
+            } else if (/\/videos\/?$/.test("{query_url}")) {
+              document.write("Videos");
+            }
+        - *exec_js
+        - *unwrap_js
+    - name: link
+      type: string
+      select: first
+      actions: [*input_url]
+    - name: link
+      type: string
+      select: first
+      pointer: /id
+      actions:
+        - type: format_text
+          argument: >-
+            if (/^https:\/\/kick\.com\/category\//.test("{query_url}")) {
+              document.write(/\/clips\/?$/.test("{query_url}")
+                ? "{web_api_url}/categories/{}/clips?sort=views&time=week"
+                : "{web_api_url}/livestreams?limit=16&sort=viewer_count_desc&category_id={}");
+            } else if (/^https:\/\/kick\.com\/[a-zA-Z0-9_-]+\/(?:videos|clips)\/?$/.test("{query_url}")) {
+              document.write(/\/clips\/?$/.test("{query_url}")
+                ? "{web_api_url}/channels/{}/clips?sort=views&time=all"
+                : "{web_api_url}/channels/{}/videos");
+            }
+        - *exec_js
+        - *unwrap_js
+    - *current_page
+    - *have_more
+    - *next_url
+    - *have_more_pages
+    - name: have_more
+      type: boolean
+      select: first
+      pointer: /user/username
+      actions:
+        - type: format_text
+          argument: "false"
+    - name: entries
+      type: object[]
+      nullable: false
+      pointer: /data/livestreams/*
+      entries: *live_cards
+    - name: entries
+      type: object[]
+      nullable: false
+      pointer: /data/clips/*
+      entries: *clip_cards
+    - name: entries
+      type: object[]
+      nullable: false
+      pointer: "{@kick_category_rows}"
+      entries: *category_cards
+    - name: entries
+      type: object[]
+      nullable: false
+      pointer: /data/*[status=public]
+      entries: *vod_cards
+    - name: entries
+      type: object[]
+      nullable: false
+      pointer: /livestream
+      entries:
+        - *source
+        - name: title
+          type: string
+          pointer: /session_title
+        - *live_type
+        - name: link
+          type: string
+          actions: [*input_url]
+        - name: web-link
+          type: string
+          actions: [*input_url]
+        - name: img/landscape > link
+          type: string
+          pointer: /channel_id
+          actions:
+            - type: format_text
+              argument: "{web_api_url}/channels/{}/thumbnail.jpeg?height=720"
+        - *live_language
+        - name: genre
+          type: string[]
+          pointer: /categories/*/name
+  category_content: &category_content
+    scraper_type: json
+    request_pointer: /id
+    request_actions:
+      - type: format_text
+        argument: >-
+          if (/^https:\/\/kick\.com\/category\//.test("{query_url}")) {
+            document.write(/\/clips\/?$/.test("{query_url}")
+              ? "{web_api_url}/categories/{}/clips?sort=views&time=week"
+              : "{web_api_url}/livestreams?limit=16&sort=viewer_count_desc&category_id={}");
+          }
+      - *exec_js
+      - *unwrap_js
+    row_pointer: /
+    entries:
+      - name: entries
+        type: object[]
+        nullable: false
+        pointer: /data/livestreams/*
+        entries: *live_cards
+      - *have_more
+      - *next_url
+      - name: entries
+        type: object[]
+        nullable: false
+        pointer: /data/clips/*
+        entries: *clip_cards
+
+  detail_url: &detail_url
+    - *input_url
+    - type: format_text
+      argument: >-
+        const url = "{}";
+        const match = url.match(/^https:\/\/kick\.com\/([a-zA-Z0-9_-]+)(?:\/clips\/(clip_[a-zA-Z0-9]+))?\/?$/);
+        if (match) {
+          document.write(match[2] ? "{web_api_url}/clips/" + match[2] : "{base_url}/api/v2/channels/" + match[1]);
+        } else if (/^https:\/\/web\.kick\.com\/api\/v1\/channels\/[0-9]+\/videos\/[a-fA-F0-9-]{36}$/.test(url)) {
+          document.write(url);
+        }
+    - *exec_js
+    - *unwrap_js
+
+  player: &player
+    - &player_name
+      name: name
+      type: string
+      actions:
+        - type: format_text
+          argument: Kick
+    - &player_resolver_kind
+      name: resolver > kind
+      type: string
+      actions:
+        - type: format_text
+          argument: scraper-query
+    - &player_source
+      name: resolver > source
+      type: string
+      actions:
+        - type: format_text
+          argument: "{source}"
+    - &rewrite_manifest_urls
+      name: resolver > proxy > rewrite_manifest_urls
+      type: boolean
+      actions:
+        - type: format_text
+          argument: "true"
+    - name: resolver > target_id
+      type: string
+      actions: [*input_url]
+
+  channel_page_url: &channel_page_url
+    - *input_url
+    - type: regex_find_all
+      pattern: '^https://kick\.com/([a-zA-Z0-9_-]+)(?:/(?:videos|clips))?/?$'
+      format: "{base_url}/{1}"
+  vod_player: &vod_player
+    - *player_name
+    - *player_resolver_kind
+    - *player_source
+    - *rewrite_manifest_urls
+    - name: resolver > target_id
+      type: string
+      actions: *vod_api_link
+
+queries:
+  - name: service_stream_metadata
+    scraper_type: static
+    entries:
+      - {name: id, type: string, value: "{service_id}"}
+      - {name: title, type: string, value: "{service_title}"}
+      - {name: logo, type: string, value: "{service_logo}"}
+      - {name: description, type: object, value: "{service_description}"}
+      - name: category_url_patterns
+        type: string[]
+        value:
+          - '^https://kick\.com/browse(?:/(?:categories|clips))?/?$'
+          - '^https://kick\.com/category/[a-zA-Z0-9_-]+(?:/clips)?/?$'
+          - '^https://kick\.com/(?!browse/?$)[a-zA-Z0-9_-]+/?$'
+          - '^https://kick\.com/[a-zA-Z0-9_-]+/(?:videos|clips)/?$'
+
+  - name: load_home
+    scraper_type: html
+    base_url: "{base_url}"
+    query_url: "{base_url}/"
+    row_selector: html
+    media_types: *media_types
+    entries:
+      - *source
+      - name: banners > link
+        type: string
+        actions:
+          - type: format_text
+            argument: "{web_api_url}/livestreams/featured?language=en"
+      - name: sections
+        type: object[]
+        selector: 'main section:has(h2 a[href^="/category/"]), main section[data-testid="top-live-categories"]'
+        entries:
+          - name: key
+            type: string
+            selector: h2 a
+            actions:
+              - type: get_attribut
+                argument: href
+              - type: format_text
+                argument: "rail:{}"
+          - name: label
+            type: string
+            selector: h2
+            actions:
+              - type: get_text
+          - name: link
+            type: string
+            selector: h2 a
+            actions:
+              - type: get_attribut
+                argument: href
+              - type: resolve_url
+    post_process:
+      - type: append_static_items
+        target: categories
+        unique_field: key
+        items:
+          - key: live
+            label: Live streams
+            request > query_url: "{base_url}/browse"
+            request > source: "{source}"
+          - key: categories
+            label: Categories
+            request > query_url: "{base_url}/browse/categories"
+            request > source: "{source}"
+          - key: clips
+            label: Clips
+            request > query_url: "{base_url}/browse/clips"
+            request > source: "{source}"
+      - type: append_static_items
+        target: sections
+        unique_field: key
+        items:
+          - key: rail:featured-creators
+            label: Featured creators
+            link: "{web_api_url}/livestreams/featured?language=en"
+          - key: rail:directory-1
+            label: Games
+            link: "{web_api_url}/livestreams?limit=16&sort=viewer_count_desc&directory_id=1"
+          - key: rail:directory-3
+            label: Art & Music
+            link: "{web_api_url}/livestreams?limit=16&sort=viewer_count_desc&directory_id=3"
+
+  - name: get_banners
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions:
+      - *input_url
+      - type: format_text
+        argument: >-
+          const url = "{}";
+          const channel = url.match(/^https:\/\/kick\.com\/([a-zA-Z0-9_-]+)(?:\/(?:videos|clips))?\/?$/);
+          if (channel) document.write("{base_url}/api/v2/channels/" + channel[1]);
+          else if (url === "{web_api_url}/livestreams/featured?language=en") document.write(url);
+      - *exec_js
+      - *unwrap_js
+    request_headers: *headers
+    row_pointer: /
+    media_types: *media_types
+    entries:
+      - *source
+      - name: banners
+        type: object[]
+        nullable: false
+        pointer: /data/livestreams/*
+        entries:
+          - *source
+          - name: key
+            type: string
+            pointer: /id
+          - *title
+          - *live_type
+          - *live_link
+          - *live_web_link
+          - name: image
+            type: string
+            pointer: /thumbnail/src
+          - name: logo
+            type: string
+            pointer: /channel/profile_pic
+          - name: subtitle
+            type: string
+            pointer: /channel/username
+          - name: video-kind > kind
+            type: string
+            actions:
+              - type: format_text
+                argument: video
+          - name: players
+            type: object[]
+            pointer: /channel/slug
+            entries:
+              - name: name
+                type: string
+                actions:
+                  - type: format_text
+                    argument: Kick
+              - name: resolver > kind
+                type: string
+                actions:
+                  - type: format_text
+                    argument: scraper-query
+              - name: resolver > source
+                type: string
+                actions:
+                  - type: format_text
+                    argument: "{source}"
+              - *rewrite_manifest_urls
+              - name: resolver > target_id
+                type: string
+                actions: *channel_link
+      - name: banners
+        type: object[]
+        pointer: /
+        entries:
+          - *source
+          - name: key
+            type: string
+            pointer: /slug
+          - name: title
+            type: string
+            pointer: /user/username
+          - name: description
+            type: string
+            pointer: /user/bio
+          - name: image
+            type: string
+            select: first
+            pointer: /offline_banner_image/src
+          - name: image
+            type: string
+            select: first
+            pointer: /banner_image/url
+          - name: logo
+            type: string
+            pointer: /user/profile_pic
+          - name: subtitle
+            type: string
+            pointer: /livestream/session_title
+          - name: media-type
+            type: string
+            pointer: /livestream/id
+            actions:
+              - type: format_text
+                argument: video/live
+          - name: link
+            type: string
+            pointer: /livestream/id
+            actions: *channel_page_url
+          - name: web-link
+            type: string
+            pointer: /livestream/id
+            actions: *channel_page_url
+          - name: video-kind > kind
+            type: string
+            actions:
+              - type: format_text
+                argument: video
+          - name: video-kind > image
+            type: string
+            pointer: /livestream/channel_id
+            actions:
+              - type: format_text
+                argument: "{web_api_url}/channels/{}/thumbnail.jpeg?height=720"
+          - name: players
+            type: object[]
+            nullable: false
+            pointer: /livestream/id
+            entries:
+              - *player_name
+              - *player_resolver_kind
+              - *player_source
+              - *rewrite_manifest_urls
+              - name: resolver > target_id
+                type: string
+                actions: *channel_page_url
+    sub_queries:
+      - scraper_type: json
+        optional: true
+        request_pointer: /
+        request_actions:
+          - type: format_text
+            argument: >-
+              (function(channel) {
+                if (channel.user && !channel.livestream) {
+                  document.write("{web_api_url}/channels/" + channel.id + "/videos");
+                }
+              })({});
+          - *exec_js
+          - *unwrap_js
+        row_pointer: /data/0[status=public]
+        entries:
+          - name: banners
+            type: object[]
+            pointer: /
+            entries:
+              - name: key
+                type: string
+                pointer: /channel/slug
+              - name: subtitle
+                type: string
+                pointer: /title
+              - *video_type
+              - name: link
+                type: string
+                actions: *vod_api_link
+              - name: web-link
+                type: string
+                actions: *vod_public_link
+              - name: video-kind > image
+                type: string
+                pointer: /thumbnail/src
+              - name: players
+                type: object[]
+                pointer: /
+                entries: *vod_player
+    post_process:
+      - type: merge_items_by_field
+        source: banners
+        field: key
+        merge_fields: [subtitle, media-type, link, web-link, video-kind, players]
+      - type: filter_items
+        source: banners
+        field: title
+        pattern: '.+'
+
+  - name: get_category
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions: *listing_url
+    request_headers: *headers
+    row_pointer: /
+    media_types: *media_types
+    entries:
+      - *source
+      - name: channel > name
+        type: string
+        pointer: /user/username
+      - name: channel > logo
+        type: string
+        pointer: /user/profile_pic
+      - name: banners > link
+        type: string
+        pointer: /user/username
+        actions: *channel_page_url
+      - name: categories
+        type: object[]
+        pointer: /slug
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: livestreams
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Livestreams
+          - &category_request_source
+            name: request > source
+            type: string
+            actions:
+              - type: format_text
+                argument: "{source}"
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: >-
+                  if (/^https:\/\/kick\.com\/category\//.test("{query_url}")) {
+                    document.write("{base_url}/category/{}");
+                  }
+              - *exec_js
+              - *unwrap_js
+      - name: categories
+        type: object[]
+        pointer: /slug
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: clips
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Clips
+          - *category_request_source
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: >-
+                  if (/^https:\/\/kick\.com\/category\//.test("{query_url}")) {
+                    document.write("{base_url}/category/{}/clips");
+                  }
+              - *exec_js
+              - *unwrap_js
+      - name: categories
+        type: object[]
+        pointer: /slug
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: home
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Home
+          - *category_request_source
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: >-
+                  if (/^https:\/\/kick\.com\/[a-zA-Z0-9_-]+(?:\/(?:videos|clips))?\/?$/.test("{query_url}")) {
+                    document.write("{base_url}/{}");
+                  }
+              - *exec_js
+              - *unwrap_js
+      - name: categories
+        type: object[]
+        pointer: /slug
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: videos
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Videos
+          - *category_request_source
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: >-
+                  if (/^https:\/\/kick\.com\/[a-zA-Z0-9_-]+(?:\/(?:videos|clips))?\/?$/.test("{query_url}")) {
+                    document.write("{base_url}/{}/videos");
+                  }
+              - *exec_js
+              - *unwrap_js
+      - name: categories
+        type: object[]
+        pointer: /slug
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: channel-clips
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Clips
+          - *category_request_source
+          - name: request > query_url
+            type: string
+            actions:
+              - type: format_text
+                argument: >-
+                  if (/^https:\/\/kick\.com\/[a-zA-Z0-9_-]+(?:\/(?:videos|clips))?\/?$/.test("{query_url}")) {
+                    document.write("{base_url}/{}/clips");
+                  }
+              - *exec_js
+              - *unwrap_js
+      - name: categories
+        type: object[]
+        pointer: /recent_categories/*
+        entries:
+          - name: key
+            type: string
+            pointer: /slug
+          - name: label
+            type: string
+            pointer: /name
+          - *category_request_source
+          - name: request > query_url
+            type: string
+            pointer: /slug
+            actions: *category_link
+      - name: sections
+        type: object[]
+        pointer: /
+        entries: *listing_entries
+      - name: sections
+        type: object[]
+        pointer: /id
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: rail:channel-videos
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Stream videos
+          - name: link
+            type: string
+            actions:
+              - type: format_text
+                argument: >-
+                  if (/^https:\/\/kick\.com\/[a-zA-Z0-9_-]+\/?$/.test("{query_url}")) {
+                    document.write("{web_api_url}/channels/{}/videos");
+                  }
+              - *exec_js
+              - *unwrap_js
+      - name: sections
+        type: object[]
+        pointer: /id
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: rail:channel-clips
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Popular clips
+          - name: link
+            type: string
+            actions:
+              - type: format_text
+                argument: >-
+                  if (/^https:\/\/kick\.com\/[a-zA-Z0-9_-]+\/?$/.test("{query_url}")) {
+                    document.write("{web_api_url}/channels/{}/clips?sort=views&time=all");
+                  }
+              - *exec_js
+              - *unwrap_js
+      - name: sections
+        type: object[]
+        pointer: /id
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: rail:channel-categories
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Recently streamed categories
+          - name: link
+            type: string
+            actions:
+              - type: format_text
+                argument: >-
+                  if (/^https:\/\/kick\.com\/[a-zA-Z0-9_-]+\/?$/.test("{query_url}")) {
+                    document.write("{web_api_url}/channels/{}/recent-categories");
+                  }
+              - *exec_js
+              - *unwrap_js
+    post_process:
+      - type: filter_items
+        source: sections
+        field: link
+        pattern: '.+'
+      - type: filter_fields
+        source: sections
+        field: link
+        pattern: '^https://web\.kick\.com/api/v1/channels/[0-9]+/(?:videos|clips)'
+        remove: [entries, current_page, have_more, source_params]
+      - type: filter_items
+        source: categories
+        field: request > query_url
+        pattern: '.+'
+      - type: filter_items
+        source: sections > entries
+        field: title
+        pattern: '.+'
+
+  - name: get_section
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions: *listing_url
+    request_headers: *headers
+    row_pointer: /
+    media_types: *media_types
+    entries: *listing_entries
+    sub_queries: [*category_content]
+    post_process:
+      - type: filter_items
+        source: entries
+        field: title
+        pattern: '.+'
+
+  - name: search
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{search_api_url}/search/enriched?query={search_terms}"
+    request_headers: *headers
+    row_pointer: /
+    media_types: [collection, video/live]
+    entries:
+      - *source
+      - *current_page
+      - name: have_more
+        type: boolean
+        actions:
+          - type: format_text
+            argument: "false"
+      - name: entries
+        type: object[]
+        nullable: false
+        pointer: /data/channels/*
+        entries:
+          - *source
+          - name: title
+            type: string
+            pointer: /username
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: collection
+          - name: request > source
+            type: string
+            actions:
+              - type: format_text
+                argument: "{source}"
+          - name: request > query_url
+            type: string
+            pointer: /slug
+            actions: *channel_link
+          - name: web-link
+            type: string
+            pointer: /slug
+            actions: *channel_link
+          - name: img/poster > link
+            type: string
+            pointer: /profile_picture
+      - name: entries
+        type: object[]
+        nullable: false
+        pointer: /data/livestreams/*
+        entries: *live_cards
+      - name: entries
+        type: object[]
+        nullable: false
+        pointer: /data/categories/*
+        entries: *category_cards
+
+  - name: get_entry
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions: *detail_url
+    request_headers: *headers
+    row_pointer: /
+    media_types: *media_types
+    entries:
+      - *source
+      - name: title
+        type: string
+        select: first
+        pointer: /user/username
+      - name: title
+        type: string
+        select: first
+        pointer: /data/title
+      - name: title
+        type: string
+        select: first
+        pointer: /livestream/session_title
+      - name: content-advisor
+        type: string
+        select: first
+        pointer: /data/is_mature
+        actions: &mature_advisory
+          - type: regex_find_all
+            pattern: '^true$'
+            format: "18+"
+      - name: content-advisor
+        type: string
+        select: first
+        pointer: /livestream/is_mature
+        actions: *mature_advisory
+      - name: description
+        type: string
+        pointer: /user/bio
+      - name: media-type
+        type: string
+        select: first
+        pointer: /data/id
+        actions:
+          - type: format_text
+            argument: video
+      - name: media-type
+        type: string
+        select: first
+        pointer: /slug
+        actions:
+          - type: format_text
+            argument: video/live
+      - name: link
+        type: string
+        actions: [*input_url]
+      - name: web-link
+        type: string
+        select: first
+        actions: [*input_url]
+      - name: web-link
+        type: string
+        select: first
+        pointer: /data
+        actions:
+          - type: format_text
+            argument: >-
+              (function(video) {
+                if (video.recording_url !== undefined) {
+                  document.write("{base_url}/" + video.channel.slug + "/videos/" + video.id);
+                }
+              })({});
+          - *exec_js
+          - *unwrap_js
+      - name: channel > name
+        type: string
+        pointer: /user/username
+      - name: channel > name
+        type: string
+        pointer: /data/channel/username
+      - name: channel > logo
+        type: string
+        pointer: /user/profile_pic
+      - name: channel > logo
+        type: string
+        pointer: /data/channel/profile_picture
+      - name: channel > request > query_url
+        type: string
+        pointer: /slug
+        actions: *channel_link
+      - name: channel > request > query_url
+        type: string
+        pointer: /data/channel/slug
+        actions: *channel_link
+      - name: img/landscape > link
+        type: string
+        select: first
+        pointer: /banner_image/url
+      - name: img/landscape > link
+        type: string
+        select: first
+        pointer: /offline_banner_image/src
+      - name: img/landscape > link
+        type: string
+        select: first
+        pointer: /livestream/channel_id
+        actions:
+          - type: format_text
+            argument: "{web_api_url}/channels/{}/thumbnail.jpeg?height=720"
+      - name: img/landscape > link
+        type: string
+        select: first
+        pointer: /data/thumbnail_url
+      - name: img/landscape > link
+        type: string
+        select: first
+        pointer: /data/thumbnail/src
+      - name: release-date
+        type: string
+        pointer: /data/start_time
+        actions:
+          - type: get_date
+            format: yyyy_mm_dd
+      - name: lang/audio
+        type: string[]
+        pointer: /data/language
+      - name: duration
+        type: number
+        pointer: /data/duration
+      - name: lang/audio
+        type: string[]
+        pointer: /livestream/language
+      - name: genre
+        type: string[]
+        pointer: /livestream/categories/*/name
+      - name: genre
+        type: string[]
+        pointer: /data/category/name
+      - name: players
+        type: object[]
+        nullable: false
+        pointer: /livestream/id
+        entries: *player
+      - name: players
+        type: object[]
+        nullable: false
+        pointer: /data/playback_url
+        entries: *player
+      - name: players
+        type: object[]
+        nullable: false
+        pointer: /data/recording_url
+        entries: *player
+
+  - name: resolve_stream
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_url_actions: *detail_url
+    request_headers: *headers
+    row_pointer: /
+    entries:
+      - name: streams
+        type: object[]
+        nullable: false
+        entries:
+          - name: type
+            type: string
+            actions:
+              - type: format_text
+                argument: hls
+          - name: url
+            type: string
+            actions:
+              - type: format_text
+                argument: >-
+                  const data = {};
+                  const url = data.data ? (data.data.playback_url || data.data.recording_url) : data.livestream ? data.playback_url : null;
+                  if (url) document.write(url);
+              - *exec_js
+              - *unwrap_js
+              # The scraper-query bridge validates the URL before applying its media proxy.
+              - type: resolve_url
+    post_process:
+      - type: filter_items
+        source: streams
+        field: url
+        pattern: '^https?://'

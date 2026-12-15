@@ -324,6 +324,7 @@ les requêtes des sources et les chemins d’origine facultatifs.
 | `key` | `string` | Identité persistante du rail, à portée source et indépendante du titre |
 | `entries` | `object[]` | Cartes de fiches, catégories ou directs (voir section suivante) |
 | `link` | `string` | URL pour `get_section` (pagination) |
+| `next_url` | `string` | URL facultative pour la page suivante, utilisée après les éléments immédiats |
 | `subsections` | `object[]` | Rails optionnels sélectionnables sous la section parente |
 
 Pour une section chargée paresseusement, émettre `link` même si `entries` est
@@ -343,7 +344,7 @@ Un identifiant fournisseur peut changer si le rail est remplacé : une référen
 manquante doit être réparée, jamais rapprochée d'un titre similaire.
 
 Une sous-section contient un `key` stable, un `label`, des `entries` et peut
-porter les mêmes champs de pagination que la section (`link`, `current_page`,
+porter les mêmes champs de pagination que la section (`link`, `next_url`, `current_page`,
 `have_more`). Les entrées de sous-sections distinctes ne sont jamais aplaties ni
 fusionnées entre elles : lors de l'agrégation multi-source, elles sont fusionnées
 par `key` sous leur section parente. Le frontend affiche un seul rail actif à la
@@ -594,6 +595,7 @@ section et la valeur `page` un basée demandée.
 |---|---|---|
 | `current_page` | `number` | Page courante |
 | `have_more` | `boolean` | Indique si plus de pages existent |
+| `next_url` | `string` | URL facultative transmise à `get_section` pour la page suivante ; le `link` initial reste stable |
 | `total_pages` | `number` | Nombre total de pages (consommé par `derive_pagination`) |
 | `page_size` | `number` | Taille de page |
 | `infer_have_more_from_full_page` | `boolean` | Inférer `have_more` depuis une page pleine |
@@ -1443,6 +1445,20 @@ Retourner les paramètres de continuation de chaque source sous `source_params` 
 ne pas construire la requête suivante depuis le curseur d'une autre source.
 Les paramètres de continuation existants sont prioritaires sur les paramètres
 du descripteur de catégorie.
+
+Les rails de sections home/catégorie acceptent une chaîne `next_url` facultative
+avec `entries`, `current_page` et `have_more`. Le YAML construit cette URL avec le
+curseur fournisseur et les filtres fixes. Après une page réussie, le frontend la
+conserve par source et la transmet comme `link` et `query_url` à `get_section`
+au chargement suivant. La requête passe toujours par le backend et le YAML.
+Le lien initial et les paramètres de requête restent l'identité stable de la
+section ; un échec conserve l'URL de continuation pour réessayer. Une `next_url`
+absente, null ou blanche efface l'URL conservée. Les sources sans ce champ gardent
+la pagination numérique ; `have_more` détermine toujours la disponibilité d'une
+suite. Les sections différées chargent d'abord leur `link` initial. Les mêmes
+règles s'appliquent aux sous-sections, avec un état indépendant par source dans un
+rail fusionné. Aucun parcours générique de curseurs ni code frontend propre au
+fournisseur n'est nécessaire.
 
 ### Construire et vérifier une source
 

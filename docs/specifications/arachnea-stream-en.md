@@ -316,6 +316,7 @@ Category URLs carry the label, source requests, and optional origin paths.
 | `key` | `string` | Source-owned persistent rail identity, independent of its title |
 | `entries` | `object[]` | Entry, category or live cards (see next section) |
 | `link` | `string` | URL for `get_section` (pagination) |
+| `next_url` | `string` | Optional URL for the next page, used after inline items have loaded |
 | `subsections` | `object[]` | Optional selectable rails below the parent section |
 
 For a lazy section, emit `link` even if `entries` is initially absent or empty.
@@ -333,7 +334,7 @@ Provider ids can change when a rail is replaced; missing references require
 repair, not matching to a similar title.
 
 A subsection contains a stable `key`, a `label`, `entries`, and may carry the
-same pagination fields as a section (`link`, `current_page`, `have_more`).
+same pagination fields as a section (`link`, `next_url`, `current_page`, `have_more`).
 Entries from distinct subsections are never flattened or combined: multi-source
 aggregation merges them by `key` beneath their parent section. The frontend
 renders one active rail at a time and composes its title from the section and
@@ -573,6 +574,7 @@ the requested one-based `page` value.
 |---|---|---|
 | `current_page` | `number` | Current page number |
 | `have_more` | `boolean` | Whether more pages exist |
+| `next_url` | `string` | Optional URL passed to `get_section` for the next page; initial `link` remains stable |
 | `total_pages` | `number` | Total number of pages (consumed by `derive_pagination`) |
 | `page_size` | `number` | Page size |
 | `infer_have_more_from_full_page` | `boolean` | Infer `have_more` from a full page |
@@ -1396,6 +1398,19 @@ Pagination helpers are documented in the common specification. A runtime
 continuation parameters should be returned under `source_params`; do not compute
 the next request from an unrelated source's cursor. Existing continuation
 parameters take precedence over category descriptor parameters.
+
+Home/category section rails accept an optional `next_url` string alongside
+`entries`, `current_page` and `have_more`. YAML builds this URL, including any
+provider cursor and fixed filters. After a successful page, the frontend stores
+it per source and sends it as both `link` and `query_url` to `get_section` on the
+next load. The request still passes through the backend and YAML. The original
+section link and request parameters remain its stable identity; a failed request
+retains its continuation URL for retry. A missing, null or blank `next_url`
+clears the stored continuation URL. Sources without this field retain numeric
+pagination; `have_more` still determines whether another page is offered. Deferred
+sections load their initial `link` first. The same rules apply to subsections,
+with independent state for each source in a merged rail. No generic cursor
+traversal or provider-specific frontend logic is required.
 
 ### Build and check a source
 

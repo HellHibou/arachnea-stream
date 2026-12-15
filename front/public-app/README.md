@@ -334,6 +334,12 @@ Missing references are reported through the shared notification stack without
 same-title substitution; remove and re-add the content to repair it. Partial failures
 leave successful blocks usable, with targeted hydration retry. Category-level
 pagination uses `get_category`; linked rails use `get_section`.
+Linked sections and subsections can return an optional `next_url` built by YAML.
+The loader stores it per source and passes it to the next `get_section` call as
+`link` and `query_url`, while retaining the initial link and parameters as the
+section identity. Failures retain the URL for retry; each successful response
+replaces or clears it. Deferred rails fetch their initial link first. Sources
+without `next_url` keep numeric pagination, and `have_more` controls availability.
 The declared block order takes precedence over global pinning. Bookmarks are shown
 only when enabled. The view and toolbar reuse the home definition resolved by the
 router. Concurrent home reads share one request for the selected profile, and

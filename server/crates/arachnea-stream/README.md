@@ -873,6 +873,34 @@ navigation in its rails, includes live and collection rails, and preserves card
 order. Its static `get_live` emits the existing live resolver without a catalogue
 request. Saved custom-home formats remain compatible. Actual authorized playback still depends on the provider.
 
+Kick search uses the public `search.kick.com/api/v1/search/enriched` endpoint with
+URL-encoded terms. It returns channel collections, live streams and category
+collections, including available artwork and navigation targets. The provider
+returns a finite result window without continuation metadata, so `have_more` is
+false; clips and recordings are not part of this search response.
+Kick entry details map the provider's `is_mature: true` flag to
+`content-advisor: "18+"` for clips, recordings and live streams; false or absent
+flags do not produce an advisory.
+Kick category artwork is exposed through `img/poster` for catalogue cards.
+Category cards are extracted only when `data` is an array of objects with category
+names and slugs. Their routing constants also require the category slug, so
+live/clip response containers cannot create collection cards with repeated scalars.
+Thematic categories expose Livestreams and Clips navigation; Clips uses the
+selected category's numeric ID.
+Entry channel attribution includes a `get_category` request to the channel's
+home, with Home/Videos/Clips navigation and recently streamed categories. Channel
+homes defer their banner, stream-video list, clips and recent-category rails.
+The banner plays the current live stream or a recent public recording when
+offline. The video endpoint returns a finite list without a continuation cursor;
+clips and live lists expose a YAML-built `next_url` containing the upstream
+cursor and fixed filters. The generic section loader uses it for the next
+`get_section` call, including the Popular clips rail on channel pages. Each
+load fetches only the requested upstream page, without cursor traversal in Rust.
+Sources without `next_url` keep numeric pagination. Recording cards have their own detail
+and HLS playback targets. Its YAML resolver returns absolute upstream HLS URLs; the
+`scraper-query` bridge applies media proxying afterwards. Banner and entry
+player descriptors also enable child-manifest URL rewriting.
+
 ## Server accounts and profile persistence
 
 `profiles::ProfileStores::open(application_path)` opens `data/profiles.sqlite3`.

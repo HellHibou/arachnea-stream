@@ -771,6 +771,10 @@ entries:
 
 **Missing pointer**: If `pointer` is not defined, extraction operates on the row itself.
 
+Entry pointers resolve runtime parameters and request-scoped `{@name}` variables
+at extraction time. A variable set by an earlier field's actions can select the
+path used by a later group.
+
 ---
 
 ## 8. Static scraper (`scraper_type: static`)

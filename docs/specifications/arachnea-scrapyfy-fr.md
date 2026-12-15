@@ -789,6 +789,10 @@ entries:
 
 **Pointeur absent** : Si `pointer` n'est pas défini, l'extraction opère sur la ligne elle-même.
 
+Les pointeurs des entrées résolvent les paramètres d'exécution et les variables
+`{@name}` propres à la requête au moment de l'extraction. Une variable définie par
+les actions d'un champ précédent peut sélectionner le chemin d'un groupe suivant.
+
 ---
 
 ## 8. Scraper Static (`scraper_type: static`)

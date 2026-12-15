@@ -25,7 +25,7 @@ import {
 import type { JsonRecord } from '../types'
 
 /**
- * Loads one additional page for a lazily loaded home section.
+ * Loads one additional page using a provider continuation URL or numeric pagination.
  *
  * @param section Section descriptor previously returned by `loadHomeCatalog`.
  * @param sources Source descriptors to load for the section.
@@ -44,14 +44,18 @@ export async function loadHomeSectionPage(
   const isInitialLoad = sources.some((source) => !source.hasInitialItems)
   const settledSources = await Promise.allSettled(sources.map(async (source) => {
     const page = source.hasInitialItems ? source.currentPage + 1 : 1
+    const continuation = source.hasInitialItems && source.nextUrl
+      ? { link: source.nextUrl, query_url: source.nextUrl }
+      : {}
     const response = await call_api<unknown>('get_section', {
       source: source.name,
-      link: source.link,
+      link: continuation.link ?? source.link,
       page,
       sourceParams: [{
         source: source.name,
         link: source.link,
         ...source.params,
+        ...continuation,
         page: String(page),
       }],
     }, { rejectExecutionErrors: strict })
@@ -60,6 +64,7 @@ export async function loadHomeSectionPage(
     const normalizedSection = normalizeHomeSection(
       {
         ...responseSection,
+        link: source.link,
         label: section.label,
         entries: readRecordList(responseSection.entries),
         current_page: responseSection.current_page ?? page,
@@ -115,6 +120,7 @@ export async function loadHomeSectionPage(
       return {
         ...source,
         currentPage: normalizedSection.currentPage,
+        nextUrl: normalizedSection.sources[0]?.nextUrl ?? null,
         haveMore: normalizedSection.haveMore,
         hasInitialItems: true,
       }
@@ -259,6 +265,7 @@ function normalizeHomeSectionSources(
     {
       name: inheritedSource,
       link,
+      nextUrl: firstNonEmptyString([record.next_url]),
       currentPage,
       haveMore,
       hasInitialItems,
