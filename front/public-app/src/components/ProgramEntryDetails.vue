@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref, toRef, useTemplateRef, watch } from 'vue'
+import { computed, ref, toRef, useTemplateRef, watch } from 'vue'
 import { useLocalPlayerPreferences } from '@/composables/useLocalPlayerPreferences'
 import type { ThumbnailImageFit } from '@/types/media'
 import { useI18n } from '@/i18n'
 import { useStorage } from '@/services/storage'
 import EntryDetails from './EntryDetails.vue'
 import EntryDetailsCatalogSection from './entry-details/EntryDetailsCatalogSection.vue'
-import MediaCardCollection from './MediaCardCollection.vue'
+import EntryRecommendationRail from './entry-details/EntryRecommendationRail.vue'
 import { entryDetailsData } from '@/composables/entry-details/entryDetailsData'
 import { entryEpisodeSelection } from '@/composables/entry-details/entryEpisodeSelection'
 import { entryVideoPlayer } from '@/composables/entry-details/entryVideoPlayer'
@@ -14,7 +14,6 @@ import { entryDetailsPresentation } from '@/composables/entry-details/entryDetai
 import { useEntryBookmark } from '@/composables/entry-details/useEntryBookmark'
 import { useEntryEpisodeNavigation } from '@/composables/entry-details/useEntryEpisodeNavigation'
 import { useEntryMediaSurface } from '@/composables/entry-details/useEntryMediaSurface'
-import { useEntryRecommendationsRail } from '@/composables/entry-details/useEntryRecommendationsRail'
 
 /**
  * Props accepted by the featured entry details component.
@@ -98,13 +97,16 @@ const {
   handleLoadMoreSeasonEpisodes,
 } = data
 
-const recommendationsRailRef = useTemplateRef<{ $el: HTMLElement }>('recommendationsRailRef')
-const recommendations = useEntryRecommendationsRail({ source, details, rail: recommendationsRailRef })
-const {
-  recommendationItems, isRecommendationsLoading, isRecommendationsLoadingMore,
-  recommendationsErrorMessage, hasMoreRecommendations, showRecommendations,
-  handleLoadMoreRecommendations, handleRecommendationSelect,
-} = recommendations
+const recommendationSections = computed(() => {
+  const entryDetails = details.value
+  const section = entryDetails?.recommendations
+  if (!entryDetails || !section) return []
+  const sections = section.subsections?.length ? section.subsections : [section]
+  return sections.map((recommendations) => ({
+    key: recommendations.key ?? recommendations.link ?? recommendations.label ?? 'recommendations',
+    details: { ...entryDetails, recommendations },
+  }))
+})
 
 /** Page layout shared with episode selection so cinema mode preserves the scroll position. */
 const { cinemaModeByDefault } = useLocalPlayerPreferences()
@@ -357,21 +359,11 @@ const {
     />
 
     <template #below>
-      <MediaCardCollection
-        v-if="showRecommendations"
-        ref="recommendationsRailRef"
-        :items="recommendationItems"
-        :label="t('entry.recommendations')"
-        mode="single-row"
-        thumbnail-orientation="landscape"
-        :thumbnail-image-fit="'cover'"
-        :is-loading-more="isRecommendationsLoading || isRecommendationsLoadingMore"
-        :have-more="hasMoreRecommendations"
-        :load-more-error-message="recommendationsErrorMessage"
-        :initial-loading-message="t('entry.loadingRecommendationsMessage')"
-        :on-load-more="handleLoadMoreRecommendations"
-        :show-service-logo="true"
-        @select="handleRecommendationSelect"
+      <EntryRecommendationRail
+        v-for="section in recommendationSections"
+        :key="section.key"
+        :source="source"
+        :details="section.details"
       />
     </template>
   </EntryDetails>

@@ -1,0 +1,827 @@
+id: bitchute
+title: BitChute
+logo: "https://plugins.grayjay.app/Bitchute/BitchuteIcon.png"
+description:
+  en: "Browse public feeds and channels, search, and watch videos on BitChute."
+  fr: "Parcourez les sections publiques et les chaînes de BitChute, recherchez et regardez des vidéos."
+
+http:
+  mode: direct
+  user_agent_profile: chrome
+  error_on_statuses: [400, 401, 403, 404, 429]
+
+constants:
+  - name: base_url
+    value: "https://www.bitchute.com"
+  - name: api_url
+    value: "https://api.bitchute.com/api/beta"
+  - name: cached_api_url
+    value: "https://api.bitchute.com/api/beta9"
+  - name: page_size
+    value: "20"
+
+shared:
+  media_types: &media_types [video, video/live]
+
+  json_headers: &json_headers
+    - name: Accept
+      actions:
+        - type: format_text
+          argument: application/json
+    - name: Content-Type
+      actions:
+        - type: format_text
+          argument: application/json
+
+  source: &source
+    name: source
+    type: string
+    actions:
+      - type: format_text
+        argument: "{source}"
+
+  url_input: &url_input
+    type: format_text
+    argument: "{query_url}"
+
+  video_body: &video_body
+    - *url_input
+    - type: regex_find_all
+      pattern: '^https?://(?:www\.)?bitchute\.com/(?:video|embed)/([A-Za-z0-9_-]+)/?(?:[?#].*)?$'
+      format: '{"video_id":"{1}"}'
+
+  video_fields: &video_fields
+    - *source
+    - &title
+      name: title
+      type: string
+      pointer: /video_name
+    - &link
+      name: link
+      type: string
+      pointer: /video_id
+      actions: &video_link
+        - type: format_text
+          argument: "{base_url}/video/{}/"
+    - &web_link
+      name: web-link
+      type: string
+      pointer: /video_id
+      actions: *video_link
+    - &description
+      name: description
+      type: string
+      pointer: /description
+      actions:
+        - type: html_to_text
+    - &duration
+      name: duration
+      type: number
+      pointer: /duration
+      actions:
+        - type: normalize_duration
+    - &release_date
+      name: release-date
+      type: string
+      pointer: /date_published
+      actions:
+        - type: get_date
+          format: yyyy_mm_dd
+    - &landscape
+      name: img/landscape > link
+      type: string
+      pointer: /thumbnail_url
+    - &poster
+      name: img/poster > link
+      type: string
+      pointer: /thumbnail_url
+    - &media_type
+      name: media-type
+      type: string
+      pointer: /
+      actions:
+        - type: json_extract_text
+          path: /state_id
+        - type: map
+          argument:
+            live: video/live
+            null: video
+          default: video
+    - &channel_name
+      name: channel > name
+      type: string
+      pointer: /channel/channel_name
+    - &channel_logo
+      name: channel > logo
+      type: string
+      pointer: /channel/thumbnail_url
+    - &channel_request
+      name: channel > request > query_url
+      type: string
+      pointer: /channel/channel_id
+      actions:
+        - type: format_text
+          argument: "{base_url}/channel/{}/"
+
+  videos: &videos
+    name: entries
+    type: object[]
+    pointer: /videos/*
+    entries: *video_fields
+
+  page_size: &page_size
+    name: page_size
+    type: number
+    actions:
+      - type: format_text
+        argument: "{page_size}"
+
+  current_page: &current_page
+    name: current_page
+    type: number
+    actions:
+      - type: format_text
+        argument: "{page}"
+
+  infer_more: &infer_more
+    name: infer_have_more_from_full_page
+    type: boolean
+    actions:
+      - type: format_text
+        argument: "true"
+
+  pagination: &pagination
+    type: derive_pagination
+    page_size_field: page_size
+    infer_from_full_page_field: infer_have_more_from_full_page
+    remove_fields: [current_page, page_size, infer_have_more_from_full_page]
+
+  execute_body: &execute_body
+    type: exec_js
+
+  unwrap_body: &unwrap_body
+    type: replace_text
+    search: "document_write="
+    replace: ""
+
+  route: &route
+    type: regex_find_all
+    pattern: '^https?://(?:www\.)?bitchute\.com(/(?:(?:channel|category)/[A-Za-z0-9_-]+/?|(?:suggested|livenow|memberpicked|fresh|popular|all)/?|trending\?period=(?:day|week|month))?)(?:#.*)?$'
+    format: "{1}"
+
+  section_body: &section_body
+    - *url_input
+    - *route
+    - type: format_text
+      argument: >-
+        const [path, query] = "{}".split("?");
+        const [group, id] = path.split("/").filter(Boolean);
+        const limit = {page_size};
+        const offset = ({page} - 1) * limit;
+        let body;
+        if (group === "channel") {
+          body = {channel_id: id, order_by: "latest", offset, limit};
+        } else if (group === "livenow") {
+          body = Object.create(null);
+        } else if (group === "memberpicked") {
+          body = {limit};
+        } else {
+          const selection = group === "trending" ? "trending-" + query.split("=")[1] :
+            group === "all" || group === "suggested" ? group : "popular";
+          body = {selection, offset, limit, advertisable: true, sensitivity_id: "normal"};
+          if (group === "category") body.category_id = id;
+        }
+        document.write(JSON.stringify(body));
+    - *execute_body
+    - *unwrap_body
+
+  section_url: &section_url
+    - *route
+    - type: format_text
+      argument: >-
+        const group = "{}".split(/[/?]/)[1];
+        const urls = {
+          channel: "{api_url}/channel/videos",
+          all: "{cached_api_url}/videos",
+          suggested: "{cached_api_url}/videos",
+          trending: "{cached_api_url}/videos",
+          livenow: "{cached_api_url}/cache/livestreams",
+          memberpicked: "{api_url}/member_liked_videos"
+        };
+        document.write(urls[group] || "{api_url}/videos");
+    - *execute_body
+    - *unwrap_body
+
+  section_link: &section_link
+    name: link
+    type: string
+    actions: [*url_input]
+
+  video_player: &video_player
+    name: players
+    type: object[]
+    pointer: /
+    entries:
+      - name: name
+        type: string
+        actions:
+          - type: format_text
+            argument: BitChute
+      - name: resolver > kind
+        type: string
+        actions:
+          - type: format_text
+            argument: scraper-query
+      - name: resolver > source
+        type: string
+        actions:
+          - type: format_text
+            argument: "{source}"
+      - name: resolver > target_id
+        type: string
+        pointer: /video_id
+        actions: *video_link
+
+  featured_fields: &featured_fields
+    - *link
+    - *web_link
+    - *media_type
+    - name: subtitle
+      type: string
+      pointer: /video_name
+    - name: image
+      type: string
+      pointer: /thumbnail_url
+    - name: video-kind > image
+      type: string
+      pointer: /thumbnail_url
+    - name: video-kind > kind
+      type: string
+      actions:
+        - type: format_text
+          argument: video
+    - *video_player
+
+  channel_banner: &channel_banner
+    name: banners > entries
+    type: object[]
+    pointer: /
+    entries:
+      - *source
+      - name: key
+        type: string
+        pointer: /channel_id
+      - name: title
+        type: string
+        pointer: /channel_name
+      - name: logo
+        type: string
+        pointer: /thumbnail_url
+      - name: description
+        type: string
+        pointer: /description
+        actions:
+          - type: html_to_text
+      - name: _pinned
+        type: string
+        pointer: /feature_video
+        actions:
+          # Keep the ID in the fragment for the POST body without sending it in the request URL.
+          - type: regex_find_all
+            pattern: '^([A-Za-z0-9_-]+)$'
+            format: "{api_url}/video#{1}"
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            optional: true
+            request_method: post
+            request_headers: *json_headers
+            request_body_actions:
+              - type: format_text
+                argument: "{_pinned}"
+              - type: regex_find_all
+                pattern: '#([A-Za-z0-9_-]+)$'
+                format: '{"video_id":"{1}"}'
+            row_pointer: /
+            entries: *featured_fields
+      - name: _latest
+        type: string
+        pointer: /
+        actions:
+          - type: format_text
+            argument: >-
+              const channel = {};
+              if (!channel.feature_video) document.write(channel.channel_id);
+          - *execute_body
+          - type: regex_find_all
+            pattern: '^document_write=([A-Za-z0-9_-]+)$'
+            format: "{api_url}/channel/videos#{1}"
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            optional: true
+            request_method: post
+            request_headers: *json_headers
+            request_body_actions:
+              - type: format_text
+                argument: "{_latest}"
+              - type: regex_find_all
+                pattern: '#([A-Za-z0-9_-]+)$'
+                format: '{"channel_id":"{1}","order_by":"latest","offset":0,"limit":1}'
+            row_pointer: /videos/0
+            entries: *featured_fields
+
+queries:
+  - name: service_stream_metadata
+    scraper_type: static
+    media_types: *media_types
+    entries:
+      - name: metadata
+        type: object
+        value: "{service_metadata}"
+      - name: id
+        type: string
+        value: "{service_id}"
+      - name: title
+        type: string
+        value: "{service_title}"
+      - name: logo
+        type: string
+        value: "{service_logo}"
+      - name: description
+        type: object
+        value: "{service_description}"
+
+  - name: load_home
+    scraper_type: html
+    base_url: "{base_url}"
+    query_url: "{base_url}/"
+    media_types: *media_types
+    row_selector: html
+    input_html: >-
+      <html><body>
+      <a href="{base_url}/suggested">Suggested</a>
+      <a href="{base_url}/memberpicked">Member Picked</a>
+      <a href="{base_url}/fresh">Fresh Videos</a>
+      <a href="{base_url}/livenow">Live Now</a>
+      <a href="{base_url}/trending?period=day">Trending Today</a>
+      <a href="{base_url}/trending?period=week">Trending This Week</a>
+      <a href="{base_url}/trending?period=month">Trending This Month</a>
+      <a href="{base_url}/all">Latest Videos</a>
+      <a data-category href="{base_url}/category/animation">Anime &amp; Animation</a>
+      <a data-category href="{base_url}/category/arts">Arts &amp; Literature</a>
+      <a data-category href="{base_url}/category/vehicles">Auto &amp; Vehicles</a>
+      <a data-category href="{base_url}/category/beauty">Beauty &amp; Fashion</a>
+      <a data-category href="{base_url}/category/finance">Business &amp; Finance</a>
+      <a data-category href="{base_url}/category/cuisine">Cuisine</a>
+      <a data-category href="{base_url}/category/diy">DIY &amp; Gardening</a>
+      <a data-category href="{base_url}/category/education">Education</a>
+      <a data-category href="{base_url}/category/entertainment">Entertainment</a>
+      <a data-category href="{base_url}/category/gaming">Gaming</a>
+      <a data-category href="{base_url}/category/health">Health &amp; Medical</a>
+      <a data-category href="{base_url}/category/music">Music</a>
+      <a data-category href="{base_url}/category/news">News &amp; Politics</a>
+      <a data-category href="{base_url}/category/family">People &amp; Family</a>
+      <a data-category href="{base_url}/category/animals">Pets &amp; Wildlife</a>
+      <a data-category href="{base_url}/category/science">Science &amp; Technology</a>
+      <a data-category href="{base_url}/category/spirituality">Spirituality &amp; Faith</a>
+      <a data-category href="{base_url}/category/sport">Sports &amp; Fitness</a>
+      <a data-category href="{base_url}/category/travel">Travel</a>
+      <a data-category href="{base_url}/category/vlogging">Vlogging</a>
+      </body></html>
+    entries:
+      - *source
+      - name: sections
+        type: object[]
+        select: all
+        selector: a[href]
+        entries:
+          - &home_key
+            name: key
+            type: string
+            actions:
+              - &home_href
+                type: get_attribut
+                argument: href
+              - type: regex_find_all
+                pattern: '^https://www\.bitchute\.com/(.+)$'
+                format: "{1}"
+          - &home_label
+            name: label
+            type: string
+            actions:
+              - type: get_text
+          - name: link
+            type: string
+            actions: [*home_href]
+      - name: categories
+        type: object[]
+        select: all
+        selector: a[data-category]
+        entries:
+          - *home_key
+          - *home_label
+          - name: request > query_url
+            type: string
+            actions: [*home_href]
+
+  - name: get_category
+    scraper_type: json
+    base_url: "{base_url}"
+    request_method: post
+    request_headers: *json_headers
+    row_pointer: /
+    media_types: *media_types
+    query_url: "{query_url}"
+    request_url_actions: *section_url
+    request_body_actions: *section_body
+    entries:
+      - *source
+      - name: sections
+        type: object[]
+        pointer: /
+        entries:
+          - name: key
+            type: string
+            actions: [*url_input]
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Videos
+          - *section_link
+          - *page_size
+          - *current_page
+          - *infer_more
+          - *videos
+      - name: _channel
+        type: string
+        actions:
+          - *url_input
+          - type: regex_find_all
+            pattern: '^https?://(?:www\.)?bitchute\.com/channel/([A-Za-z0-9_-]+)/?(?:#.*)?$'
+            format: "{api_url}/channel#{1}"
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            request_method: post
+            request_headers: *json_headers
+            request_body_actions:
+              - type: format_text
+                argument: "{_channel}"
+              - type: regex_find_all
+                pattern: '#([A-Za-z0-9_-]+)$'
+                format: '{"channel_id":"{1}"}'
+            row_pointer: /
+            entries:
+              - name: channel > name
+                type: string
+                pointer: /channel_name
+              - name: channel > logo
+                type: string
+                pointer: /thumbnail_url
+              - *channel_banner
+    post_process:
+      - type: derive_pagination
+        source: sections
+        page_size_field: page_size
+        infer_from_full_page_field: infer_have_more_from_full_page
+        remove_fields: [current_page, page_size, infer_have_more_from_full_page]
+      - type: remove_fields
+        fields: [_channel]
+      - type: filter_fields
+        source: banners > entries
+        field: key
+        pattern: '.+'
+        remove: [_pinned, _latest]
+
+  - name: get_section
+    scraper_type: json
+    base_url: "{base_url}"
+    request_method: post
+    request_headers: *json_headers
+    row_pointer: /
+    media_types: *media_types
+    query_url: "{query_url}"
+    request_url_actions: *section_url
+    request_body_actions: *section_body
+    entries:
+      - *source
+      - *section_link
+      - *page_size
+      - *current_page
+      - name: infer_have_more_from_full_page
+        type: boolean
+        actions:
+          - *url_input
+          - *route
+          - type: map
+            argument:
+              /livenow: "false"
+              /memberpicked: "false"
+            default: "true"
+      - *videos
+      - name: entries
+        type: object[]
+        pointer: /videos/*/video
+        entries: *video_fields
+    post_process:
+      - type: filter_items
+        source: entries
+        field: link
+        pattern: '.+'
+      - *pagination
+
+  - name: search
+    scraper_type: json
+    base_url: "{base_url}"
+    request_method: post
+    request_headers: *json_headers
+    row_pointer: /
+    media_types: *media_types
+    query_url: "{api_url}/search/videos"
+    request_body_actions:
+      - type: build_json
+        fields:
+          query: {string_parameter: search_query}
+          page: {json_parameter: page}
+          limit: {json_parameter: page_size}
+      - type: format_text
+        argument: >-
+          const {query, page, limit} = {};
+          document.write(JSON.stringify({query, offset: (page - 1) * limit, limit,
+            sensitivity_id: "normal", sort: "new"}));
+      - *execute_body
+      - *unwrap_body
+    entries:
+      - *source
+      - *page_size
+      - *current_page
+      - *infer_more
+      - *videos
+    post_process:
+      - *pagination
+
+  - name: get_entry
+    scraper_type: json
+    base_url: "{base_url}"
+    request_method: post
+    request_headers: *json_headers
+    row_pointer: /
+    media_types: *media_types
+    query_url: "{api_url}/video"
+    request_body_actions: *video_body
+    entries:
+      - *source
+      - *title
+      - *link
+      - *web_link
+      - *description
+      - *duration
+      - *release_date
+      - *landscape
+      - *poster
+      - *media_type
+      - *channel_name
+      - *channel_logo
+      - *channel_request
+      - *video_player
+
+      - name: recommendations > subsections
+        type: object[]
+        pointer: /
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: channel
+          - name: label
+            type: string
+            pointer: /channel/channel_name
+            actions:
+              - type: format_text
+                argument: "More from {}"
+          - name: link
+            type: string
+            pointer: /channel/channel_id
+            actions:
+              - type: extract_field
+                path: ""
+              - type: format_text
+                argument: >-
+                  const video = {};
+                  document.write("{base_url}/video/" + video.video_id +
+                    "#channel/" + video.channel.channel_id);
+              - *execute_body
+              - *unwrap_body
+      - name: recommendations > subsections
+        type: object[]
+        pointer: /
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: related
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "Related"
+          - name: link
+            type: string
+            pointer: /category_id
+            actions:
+              - type: extract_field
+                path: ""
+              - type: format_text
+                argument: >-
+                  const video = {};
+                  document.write("{base_url}/video/" + video.video_id +
+                    "#related/" + video.category_id);
+              - *execute_body
+              - *unwrap_body
+      - name: recommendations > subsections
+        type: object[]
+        pointer: /
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: for-you
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "For You"
+          - name: link
+            type: string
+            pointer: /video_id
+            actions:
+              - type: extract_field
+                path: ""
+              - type: format_text
+                argument: >-
+                  const video = {};
+                  document.write("{base_url}/video/" + video.video_id +
+                    "#for-you/" + "news");
+              - *execute_body
+              - *unwrap_body
+      - name: recommendations > subsections
+        type: object[]
+        pointer: /
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: recent
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: "Recent Uploads"
+          - name: link
+            type: string
+            pointer: /category_id
+            actions:
+              - type: extract_field
+                path: ""
+              - type: format_text
+                argument: >-
+                  const video = {};
+                  document.write("{base_url}/video/" + video.video_id +
+                    "#recent/" + video.category_id);
+              - *execute_body
+              - *unwrap_body
+
+  - name: get_recommendations
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_method: post
+    request_headers: *json_headers
+    media_types: *media_types
+    row_pointer: /
+    request_url_actions:
+      - type: regex_find_all
+        pattern: '#(channel|related|for-you|recent)/[A-Za-z0-9_-]+$'
+        format: "{1}"
+      - type: format_text
+        argument: >-
+          document.write("{}" === "channel" ? "{api_url}/channel/videos" : "{api_url}/videos");
+      - *execute_body
+      - *unwrap_body
+    request_body_actions:
+      - *url_input
+      - type: regex_find_all
+        pattern: '#(channel|related|for-you|recent)/([A-Za-z0-9_-]+)$'
+        format: "{1}/{2}"
+      - type: format_text
+        argument: >-
+          const [kind, id] = "{}".split("/");
+          const body = {offset: ({page} - 1) * {page_size}, limit: {page_size}};
+          if (kind === "channel") {
+            Object.assign(body, {channel_id: id, order_by: "latest"});
+          } else {
+            Object.assign(body, {selection: "popular", category_id: id});
+          }
+          document.write(JSON.stringify(body));
+      - *execute_body
+      - *unwrap_body
+    entries:
+      - *source
+      - *current_page
+      - *page_size
+      - *infer_more
+      - name: entries
+        type: object[]
+        pointer: /videos/*
+        entries:
+          - *source
+          - *title
+          - *link
+          - *web_link
+          - *description
+          - *duration
+          - *release_date
+          - *landscape
+          - *poster
+          - *media_type
+          - *channel_name
+          - *channel_logo
+          - *channel_request
+          - name: _keep
+            type: boolean
+            pointer: /video_id
+            actions:
+              - type: format_text
+                argument: >-
+                  document.write("{}".length > 0 &&
+                    !"{query_url}".includes("/video/{}#"));
+              - *execute_body
+              - *unwrap_body
+          - name: _sort
+            type: string
+            pointer: /date_published
+            actions:
+              - type: format_text
+                argument: >-
+                  document.write("{query_url}".includes("#recent/") ? "{}" : "stable");
+              - *execute_body
+              - *unwrap_body
+    post_process:
+      - *pagination
+      - type: filter_items
+        source: entries
+        field: _keep
+        pattern: '^true$'
+      - type: sort_items
+        source: entries
+        field: _sort
+        method: desc
+      - type: filter_fields
+        source: entries
+        field: link
+        pattern: '.+'
+        remove: [_keep, _sort]
+
+
+  - name: resolve_stream
+    scraper_type: json
+    base_url: "{base_url}"
+    request_method: post
+    request_headers: *json_headers
+    row_pointer: /
+    query_url: "{api_url}/video/media"
+    request_body_actions: *video_body
+    entries:
+      - name: streams
+        type: object[]
+        pointer: /
+        entries:
+          - name: url
+            type: string
+            pointer: /media_url
+            actions:
+              - type: regex_find_all
+                pattern: '^https://[^\s]+\.(?:mp4|m3u8)(?:[?#][^\s]*)?$'
+                format: "{0}"
+          - name: type
+            type: string
+            pointer: /media_url
+            actions:
+              - type: regex_find_all
+                pattern: '\.(mp4|m3u8)(?:[?#].*)?$'
+                format: "{1}"
+              - type: map
+                argument:
+                  mp4: mp4
+                  m3u8: hls
+    post_process:
+      - type: filter_items
+        source: streams
+        field: url
+        pattern: '.+'

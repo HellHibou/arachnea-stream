@@ -762,7 +762,7 @@ and the requested one-based page (default `1`). The response reuses the
 `get_section` shape (`entries`, `current_page`, `have_more`), with no extra
 section envelope. Do not reuse `get_section`: its contract covers generic
 catalogue rails. Do not load external recommendations through a `get_entry`
-`sub_query` and do not derive recommendations from a search or a category: the
+`sub_query` and do not invent recommendations from a search or a category: the
 relation must be explicitly provided by the source.
 
 Execution parameters available to `get_recommendations`:
@@ -772,6 +772,21 @@ Execution parameters available to `get_recommendations`:
 | `{query_url}` / `{link}` | Recommendations URL emitted by `get_entry` |
 | `{page}` | Requested one-based page number (default `1`) |
 | `{page_index}` | `page - 1` |
+
+
+A provider can additionally return `recommendations.subsections`, an ordered
+array of recommendation sections. Each subsection has a stable `key`, an optional
+`label`, and the same `entries`, `link`, `current_page` and `have_more`
+fields. When subsections are present, the frontend renders one titled rail per
+subsection. Each rail resolves its own link through `get_recommendations` when
+visible and maintains independent loading, errors and pagination. The endpoint
+returns the existing flat page format for the requested subsection. Providers
+with a single recommendation list retain the existing format.
+
+Provider-declared recommendation tabs may use category feeds when the provider's
+video page explicitly uses those feeds for that relationship. BitChute uses this
+for Related, For You and Recent Uploads. BitChute's Recent Uploads sorts each
+upstream batch by publication date and keeps the original category on later pages.
 
 ---
 

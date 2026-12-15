@@ -1060,3 +1060,22 @@ provider video, DRM or geographic rights. Those qualifications, mewatch live and
 Windows/Linux native UI remain explicit follow-ups. See the [live guide
 specification](../../../docs/specifications/arachnea-stream-en.md#510-live-channels--list_lives-and-get_live)
 and the [delivery evidence](../../../docs/dev-tracking/live-tv-guide-analysis.md#lot-7--valider-et-documenter-la-livraison-terminé-avec-réserves-fournisseurs).
+
+### BitChute recommendations
+
+BitChute entry details advertise four deferred recommendation subsections with
+provider titles. Each link resolves through `get_recommendations`, independently
+of entry loading. More from the channel uses its latest videos. Related and
+Recent Uploads use the current video's category, and For You uses the news feed,
+following BitChute's video-page requests. The current video is excluded.
+Recent Uploads sorts each upstream batch by date and retains the original
+category when paging. A full upstream page advertises continuation before the
+current-video exclusion is applied.
+
+### Odysee recommendations
+
+Odysee video details expose independently loaded Related and More from the
+channel subsections. Related keeps the public recsys request and fixed result
+batch. More from the channel uses paged claim searches ordered by release time,
+with 20 videos per page and the current claim excluded. Anonymous claims expose
+Related only. Existing recsys links remain accepted by `get_recommendations`.

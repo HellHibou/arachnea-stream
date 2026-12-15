@@ -244,6 +244,12 @@ export interface EntrySeason {
  * usable recommendations section.
  */
 export interface EntryRecommendations {
+  /** Stable provider identifier for a recommendation subsection. */
+  key?: string
+  /** Provider title displayed above the cards. */
+  label?: string
+  /** Independently loaded recommendation subsections. */
+  subsections?: EntryRecommendations[]
   /** Recommendation cards already available. */
   items: MediaItem[]
   /** Deferred recommendations link resolved through `get_recommendations`. */

@@ -175,13 +175,20 @@ function normalizeEntryRecommendations(value: unknown, source: string): EntryRec
     normalizeMediaItem(entry, index, source),
   )
 
-  if (!link && items.length === 0) {
+  const subsections = readRecordList(value.subsections)
+    .map((section) => normalizeEntryRecommendations(section, source))
+    .filter((section): section is EntryRecommendations => section !== null)
+
+  if (!link && items.length === 0 && subsections.length === 0) {
     return null
   }
 
   return {
     items,
     link,
+    key: firstNonEmptyString([value.key]) ?? undefined,
+    label: firstNonEmptyString([value.label]) ?? undefined,
+    subsections,
     currentPage: Math.max(1, Math.trunc(firstNumber(value.current_page) ?? 1)),
     haveMore: readBoolean(value.have_more),
   }

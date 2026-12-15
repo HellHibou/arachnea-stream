@@ -895,22 +895,65 @@ queries:
       - name: img > link
         type: string
         pointer: /result/items/0/value/thumbnail/url
-      - name: recommendations > link
-        type: string
-        pointer: /result/items/0[value/stream_type=video]/claim_id
-        actions:
-          - type: extract_field
-            path: /result/items/0
-          - type: format_text
-            argument: >-
-              var claim = {};
-              document.write("{recommendations_url}?s=" + encodeURIComponent(claim.value.title || claim.name || "")
-                + "&related_to=" + encodeURIComponent(claim.claim_id)
-                + "&from=0&size={recommendations_size}&free_only=true&nsfw=false");
-          - type: exec_js
-          - type: replace_text
-            search: "document_write="
-            replace: ""
+      - name: recommendations > subsections
+        type: object[]
+        pointer: /result/items/0[value/stream_type=video]
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: related
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Related
+          - name: link
+            type: string
+            pointer: /claim_id
+            actions:
+              - type: extract_field
+                path: ""
+              - type: format_text
+                argument: >-
+                  var claim = {};
+                  document.write("{recommendations_url}?s=" + encodeURIComponent(claim.value.title || claim.name || "")
+                    + "&related_to=" + encodeURIComponent(claim.claim_id)
+                    + "&from=0&size={recommendations_size}&free_only=true&nsfw=false");
+              - type: exec_js
+              - type: replace_text
+                search: "document_write="
+                replace: ""
+      - name: recommendations > subsections
+        type: object[]
+        pointer: /result/items/0[is_channel_signature_valid=true]
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: channel
+          - name: label
+            type: string
+            pointer: /signing_channel/name
+            actions:
+              - type: format_text
+                argument: "More from {}"
+          - name: link
+            type: string
+            pointer: /signing_channel/claim_id
+            actions:
+              - type: extract_field
+                path: ""
+              - type: format_text
+                argument: >-
+                  const claim = {};
+                  document.write("{claim_search_url}#channel/" + claim.signing_channel.claim_id + "/" + claim.claim_id);
+              - type: exec_js
+              - type: replace_text
+                search: "document_write="
+                replace: ""
       - name: _entry_channel_id
         type: string
         select: first
@@ -1049,48 +1092,80 @@ queries:
           - _entry_channel_id
 
   - name: get_recommendations
-    scraper_type: json
+    scraper_type: html
     base_url: "{base_url}"
     query_url: "{query_url}"
-    request_url_actions:
-      - type: regex_find_all
-        pattern: '^https://recsys\.odysee\.tv/search\?([^#]+)$'
-        format: "{recommendations_url}?{1}"
-    row_pointer: /
+    input_html: '<html><body><a href="{query_url}"></a></body></html>'
+    row_selector: html
     entries:
       - name: current_page
         type: number
+        select: first
+        selector: 'a[href^="https://recsys.odysee.tv/search?"]'
         actions:
           - type: format_text
             argument: "1"
       - name: have_more
         type: boolean
+        select: first
+        selector: 'a[href^="https://recsys.odysee.tv/search?"]'
         actions:
           - type: format_text
             argument: "false"
-      - name: _recommendations_body
+      - name: _related
         type: string
-        pointer: /0/claimId
+        selector: 'a[href^="https://recsys.odysee.tv/search?"]'
         actions:
-          - type: extract_field
-            path: ""
-          - type: format_text
-            argument: >-
-              var ids = {}.map(item => item.claimId).filter(id => typeof id === "string"
-                && id.length === 40 && /^[a-f0-9]+$/i.test(id));
-              document.write(JSON.stringify({jsonrpc: "2.0", method: "claim_search", id: 1,
-                params: {claim_ids: ids, page_size: {recommendations_size}, no_totals: true}}));
-          - type: exec_js
-          - type: replace_text
-            search: "document_write="
-            replace: ""
-      - name: _recommendations_request
+          - type: get_attribut
+            argument: href
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            row_pointer: /
+            entries:
+              - name: _recommendations_body
+                type: string
+                pointer: /0/claimId
+                actions:
+                  - type: extract_field
+                    path: ""
+                  - type: format_text
+                    argument: >-
+                      var ids = {}.map(item => item.claimId).filter(id => typeof id === "string"
+                        && id.length === 40 && /^[a-f0-9]+$/i.test(id));
+                      document.write(JSON.stringify({jsonrpc: "2.0", method: "claim_search", id: 1,
+                        params: {claim_ids: ids, page_size: {recommendations_size}, no_totals: true}}));
+                  - type: exec_js
+                  - type: replace_text
+                    search: "document_write="
+                    replace: ""
+              - name: _recommendations_request
+                type: string
+                pointer: /0/claimId
+                actions:
+                  - type: regex_find_all
+                    pattern: '^[0-9a-fA-F]{40}$'
+                    format: "{claim_search_url}"
+                sub_queries:
+                  - scraper_type: json
+                    target: parent
+                    request_method: post
+                    request_headers: *headers_json
+                    request_body_actions:
+                      - type: format_text
+                        argument: "{_recommendations_body}"
+                    row_pointer: /
+                    entries:
+                      - name: entries
+                        type: object[]
+                        pointer: /result/items/*[value/stream_type=video]
+                        entries: *entries_media_cards
+      - name: _channel
         type: string
-        pointer: /0/claimId
+        selector: 'a[href*="#channel/"]'
         actions:
-          - type: regex_find_all
-            pattern: '^[0-9a-fA-F]{40}$'
-            format: "{claim_search_url}"
+          - type: get_attribut
+            argument: href
         sub_queries:
           - scraper_type: json
             target: parent
@@ -1098,13 +1173,35 @@ queries:
             request_headers: *headers_json
             request_body_actions:
               - type: format_text
-                argument: "{_recommendations_body}"
+                argument: "{query_url}"
+              - type: regex_find_all
+                pattern: '#channel/([0-9a-f]{40})/([0-9a-f]{40})$'
+                format: '{"jsonrpc":"2.0","method":"claim_search","id":1,"params":{"channel_ids":["{1}"],"not_claim_ids":["{2}"],"claim_type":["stream"],"stream_types":["video"],"has_source":true,"order_by":["release_time"],"page":{page},"page_size":20,"no_totals":true}}'
             row_pointer: /
             entries:
+              - name: current_page
+                type: number
+                actions:
+                  - type: format_text
+                    argument: "{page}"
+              - name: page_size
+                type: number
+                actions:
+                  - type: format_text
+                    argument: "20"
+              - name: infer_have_more_from_full_page
+                type: boolean
+                actions:
+                  - type: format_text
+                    argument: "true"
               - name: entries
                 type: object[]
                 pointer: /result/items/*[value/stream_type=video]
                 entries: *entries_media_cards
     post_process:
+      - type: derive_pagination
+        page_size_field: page_size
+        infer_from_full_page_field: infer_have_more_from_full_page
+        remove_fields: [page_size, infer_have_more_from_full_page]
       - type: remove_fields
-        fields: [_recommendations_body, _recommendations_request]
+        fields: [_related, _channel, _recommendations_body, _recommendations_request]

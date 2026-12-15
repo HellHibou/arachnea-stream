@@ -145,8 +145,9 @@
 - Embedded profile avatars covering seven theme colors, people, streaming objects and animals, with editable SVG sources and 512 × 512 PNG exports.
 - Windowed `list_lives` responses with nested program metadata and integer Unix-second intervals. Omitted windows default to the current UTC day; playable channels remain available when guide data is absent.
 - Twitch as a social streaming source, with homepage/directory navigation, channel/game tabs, live streams, recordings, clips and search. Native HLS playback includes recording chapters, timeline sprites, language metadata and playback-time ad playlist handling.
+- BitChute as a social streaming source, with public home sections and topic navigation, paged search and channel listings, playable channel banners, and MP4/HLS playback.
 - Bouké, Canal Zoom, Télé MB and Télésambre as Belgian local-channel sources, with editorial/locality navigation, replay episodes, live playback, channel logos and available current/upcoming programs.
-- Odysee search, deferred related-video recommendations and channel pages with pinned videos, artwork and Home/Content/Shorts/Playlists tabs. Playback offers HLS before MP4 and description-derived chapters.
+- Odysee search, independent Related and More from the channel recommendation subsections and channel pages with pinned videos, artwork and Home/Content/Shorts/Playlists tabs. Playback offers HLS before MP4 and description-derived chapters.
 - mewatch header/category navigation, deferred banners, subcategories and trailers, with normalized languages, title-derived geographic constraints and player-level intro/outro markers.
 - Source-filtered `load_home` and `search` commands. Explicit empty home selections make no provider calls; invalid selections report contextual errors while retaining valid partial results.
 - Generic immediate/deferred recommendation rails through `get_recommendations`, with mappings for ARTE, Anime-Sama, Bouké, Canal Zoom, Coflix, France TV, LN24, M6+, Odysee, PapaDuStream, RTBF Auvio, RTL Play, Rumble, Télé MB, TF1+ and TV5MONDE+.
@@ -173,6 +174,7 @@
 #### Fixed
 
 - RMC+ authentication uses the current Connect/Cognito and authenticated BFF flow. Catalogs restore home categories, editorial collections, public thematic URLs, banners, season/replay rails, series metadata and artwork; live listings use the guide EPG with channel programs.
+- BitChute video cards and channel banners convert HTML descriptions to text through the shared scraper action.
 - TF1+ resolves exact watch actions and collection rails, normalizes rental/season metadata and rotates proxies rejected inside mediainfo bodies. Content inspection is limited to mediainfo; remote territories guide negotiation while returned manifest proxy URLs omit geographic/rejection constraints.
 - France TV preserves supplied country lists with an `FR` fallback, restores nested category navigation and mixed catalog rails, and collects available guide programs while discarding incomplete channel cards.
 - M6 Play discovers navigation channels and real seasons, derives playback countries from media areas, corrects premium-access detection and outro intervals, and supports current recommendation block formats. Optional API-key discovery is bounded to 20 seconds before the bundled fallback.
@@ -285,6 +287,8 @@
 ### <u>front-public</u>
 
 #### Added
+
+- Independently loaded, titled recommendation subsections on entry details, with per-section pagination and errors.
 
 - Public login, mandatory password replacement and sign-out, plus account-scoped profile onboarding, selection, name/avatar editing and management. The toolbar profile menu includes Settings; direct routes wait for profile restoration, and profile changes reset personal runtime state and restore the selected default home.
 - Server-backed personal homes, sections, bookmarks and preferences through REST/Tauri, with revision-checked Save/Cancel drafts, conflict handling and reconciliation after uncertain writes.

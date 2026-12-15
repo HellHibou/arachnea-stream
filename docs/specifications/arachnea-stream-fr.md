@@ -789,7 +789,7 @@ format de `get_section` (`entries`, `current_page`, `have_more`), sans
 enveloppe de section additionnelle. `get_section` ne doit pas être réutilisé :
 son contrat représente les rails génériques du catalogue. Ne pas charger des
 recommandations externes au moyen d'une `sub_query` de `get_entry` et ne pas
-dériver les recommandations depuis une recherche ou une catégorie : la relation
+inventer des recommandations depuis une recherche ou une catégorie : la relation
 doit être explicitement fournie par la source.
 
 Paramètres d'exécution disponibles pour `get_recommendations` :
@@ -799,6 +799,21 @@ Paramètres d'exécution disponibles pour `get_recommendations` :
 | `{query_url}` / `{link}` | URL de recommandations émise par `get_entry` |
 | `{page}` | Numéro de page un basée demandée (défaut `1`) |
 | `{page_index}` | `page - 1` |
+
+
+Une source peut également fournir `recommendations.subsections`, un tableau
+ordonné de sections de recommandations. Chaque sous-section porte une `key`
+stable, un `label` facultatif et les mêmes champs `entries`, `link`,
+`current_page` et `have_more`. Le frontend affiche un rail titré par
+sous-section, charge son lien à l'affichage via `get_recommendations` et conserve
+un chargement, une erreur et une pagination indépendants. Cet endpoint renvoie
+le format de page existant pour la sous-section demandée. Les sources à liste
+unique conservent leur format actuel.
+
+Un onglet de recommandations déclaré par le fournisseur peut utiliser un flux de
+catégorie lorsque sa page vidéo utilise explicitement ce flux pour cette relation.
+BitChute le fait pour Related, For You et Recent Uploads. Recent Uploads trie chaque
+lot par date de publication et conserve la catégorie initiale sur les pages suivantes.
 
 ---
 
