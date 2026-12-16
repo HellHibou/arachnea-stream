@@ -22,6 +22,7 @@ import type {
   VideoJsAudioTrackListHandle,
   VideoJsCurrentSource,
   VideoJsPlayer,
+  VideoJsTechHandle,
   VideoJsTextTrackHandle,
   VideoJsTextTrackListHandle,
   VideoJsTextTrackSettingsHandle,
@@ -671,6 +672,7 @@ export function applyPersistedPlayerState(
 /**
  * Reapplies only the persisted audio and subtitle choices after a streaming
  * engine has replaced its track lists.
+ * HLS restoration waits for initial audio loading to finish so VHS can initialize its renditions.
  *
  * @param player Video.js player whose track lists were renewed.
  * @param state Persisted player state containing the track preferences.
@@ -686,6 +688,9 @@ export function restorePersistedTrackPreferences(
   if (!state) {
     return
   }
+
+  const vhs = (player.tech(true) as VideoJsTechHandle | null)?.vhs
+  if (vhs && typeof vhs.representations !== 'function') return
 
   if (!trackSelectionConfig) {
     if (state.audioTrack?.origin !== 'profile') restoreAudioTrack(player, state.audioTrack)

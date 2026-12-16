@@ -404,6 +404,11 @@ scraper YAML `timeout`, `timeout_ms` or `proxy_country` HTTP field. The
 | `cloudflare_smart` | Attempts to bypass Cloudflare intelligently |
 | `cloudflare_browser` | Uses a browser to bypass Cloudflare |
 
+`direct` selects the HTTP engine without Cloudflare handling; it does not bypass
+the configured Arachnea routing transport. A `proxy attempt failed` error can
+therefore also describe a failed direct route through the internal proxy core,
+without proving that a remote proxy was selected.
+
 ### User-Agent profiles (`user_agent_profile`)
 
 | Value | Description |

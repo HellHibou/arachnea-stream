@@ -28,6 +28,42 @@ validates sources, filters invalid auxiliary tracks and inserts Referer only
 when the individual source has not declared one. Proxy rewriting preserves each
 source's transport headers and routing context without exposing those headers.
 
+## Experimental YouTube source
+
+The disabled-by-default YouTube YAML source provides public topic rails, video
+search and details, and deferred recommendations from YouTube's `next` endpoint.
+Channel links open Home by default. Channel pages accept canonical IDs or public
+handles, expose the provider's Home/Videos/Playlists tabs, channel logo, largest
+banner image and featured video through the existing banner player resolver.
+Home shelves preserve provider order; shelves with browse/playlist destinations
+load through `get_section`, while shelves without a destination keep their inline
+video previews. Anonymous HTML requests send the `SOCS=CAI` cookie to avoid the
+European consent-page redirect; no signed-in YouTube session is used.
+
+Playlist cards open `get_entry` as `video/show/serie`, with one season per
+playlist. `get_season` returns ordered video episodes with native player
+resolvers, images, durations and provider episode indices. Private/deleted or
+otherwise unavailable videos can be omitted by YouTube; advertised playlist
+counts can exceed the accessible episode count, and a final continuation can be
+empty. The frontend follows optional `next_url` values for both manual loading
+and cross-season episode navigation, retaining page-number fallback for sources
+that do not expose continuation URLs.
+
+Channel, shelf, playlist and recommendation pages use `browse`/`next` with
+context-bound cursors scoped to the destination, browse parameters, page, WEB
+client version and locale. Current lockup cards and legacy video/playlist
+renderers map to existing public cards. Recommendations load on demand and do
+not trigger another request in `get_entry`.
+
+Video details retain normalized publication dates, largest advertised thumbnails
+and description-derived chapters. Native playback uses VISIONOS HLS, WebVTT
+captions and the largest available watch-page/native storyboard candidate.
+Live/restricted videos remain unsupported. Browser/Tauri playback, authenticated
+application proxying and URL expiry still require deployment qualification. The
+reported `JDG` search timeout remains to be reproduced in the application session.
+Reload the source and rebuild/reload the public frontend to apply playlist season
+pagination support.
+
 ## Resolver HTML fallback
 
 Stream delegates fallback document retrieval to Scrapyfy's

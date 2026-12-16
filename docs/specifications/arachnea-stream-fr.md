@@ -825,7 +825,14 @@ lot par date de publication et conserve la catégorie initiale sur les pages sui
 |---|---|---|
 | `current_page` | `number` | Page courante |
 | `have_more` | `boolean` | Suite |
+| `next_url` | `string` | URL de saison facultative pour demander la page suivante |
 | `episodes` | `object[]` | Liste d'épisodes |
+
+Lorsque `next_url` est présent, le client le transmet comme URL `season`
+au prochain appel `get_season`, avec le numéro de page incrémenté. Le lien
+initial reste l’identité de la saison. Sans `next_url`, le client réutilise
+ce lien initial avec la page suivante. La pagination manuelle, la recherche
+d’un favori et la navigation entre saisons suivent cette même règle.
 
 #### Épisode
 
@@ -1087,6 +1094,11 @@ faits ensuite restent prioritaires entre les épisodes, saisons et sources de ce
 Ouvrir une autre fiche, rouvrir la même fiche ou recharger ses détails réapplique les profils
 configurés. Les autres réglages persistants, dont le volume et la qualité, restent disponibles.
 
+Pour HLS, les choix audio/sous-titres sauvegardés attendent que VHS ait initialisé
+son API de renditions après le chargement de la première playlist audio. Un
+changement audio plus précoce peut interrompre cette initialisation et laisser
+le menu des qualités vide pendant la lecture.
+
 Dans une fiche, la correspondance d'un choix manuel repose sur un même identifiant non généré
 par DASH ou sur une même langue normalisée, un même type et un même libellé. Un choix indisponible
 laisse le profil s'appliquer sans remplacer la préférence manuelle conservée. La désactivation
@@ -1140,6 +1152,10 @@ Lorsque les dimensions sont absentes, le frontend précharge cette première ima
 d'une cellule à partir de sa largeur naturelle divisée par `columns` et de sa hauteur naturelle
 divisée par `rows`. Pour un sprite à image unique, les lignes de séparation homogènes entre les
 cellules sont retirées avant le rendu des vignettes.
+
+Les aperçus sprite conservent le seuil de débit du plugin de vignettes : lorsque
+Network Information indique moins de 1,5 Mbit/s, ils peuvent rester masqués même
+si les métadonnées du storyboard sont présentes.
 
 ### 5.9.2 Proxy de licence DRM — `get_drm_license`
 
@@ -1287,9 +1303,12 @@ Un lecteur peut en outre demander la réécriture des URLs absolues rencontrées
 dans les manifestes HLS proxifiés en déclarant
 `resolver > proxy > rewrite_manifest_urls: "true"`. Le frontend la transmet
 comme `proxy_rewrite_manifest_urls` à `get_stream`, et le backend ajoute alors
-une action proxy `ReplaceAll` (`{proxy_inherited}/$1`) restreinte aux
-content-types de manifeste HLS. Les playlists enfants et les segments
-réutilisent ainsi les options de proxy de la requête courante (pays, en-têtes).
+une action proxy `ReplaceAll` restreinte aux content-types de manifeste HLS.
+Elle réécrit les lignes d’URL HTTP(S) et les URL absolues des attributs `URI`
+entre guillemets, notamment les playlists audio/sous-titres séparées, les clés
+et les ressources d’initialisation. Les ressources enfants réutilisent les options
+de la requête courante (pays, en-têtes) via `{proxy_inherited}` ; les URL relatives
+sont conservées.
 
 #### `get_live`
 

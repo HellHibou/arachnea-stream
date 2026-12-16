@@ -29,7 +29,7 @@ import { normalizePlayers } from './players'
  * Executes the backend season endpoint and normalizes the response for the entry detail UI.
  *
  * @param source Backend source name that owns the season.
- * @param season Absolute season URL sent to the Rust backend.
+ * @param season Absolute season URL or provider continuation URL sent to the backend.
  * @param page 1-based page number requested from the backend.
  * @param seasonName Season label used when the backend payload does not expose one per episode.
  * @returns Normalized paged season payload for the requested season.
@@ -167,6 +167,7 @@ function normalizeSeasonEpisodePage(
   return {
     currentPage: Math.max(1, Math.trunc(firstNumber(payload.current_page) ?? fallbackPage)),
     haveMore: readBoolean(payload.have_more),
+    nextUrl: resolveEntryUrl(firstNonEmptyString([payload.next_url]), source),
     episodes: episodes
       .map((entry, index) =>
         normalizeEntryEpisode(isJsonRecord(entry) ? entry : {}, index, source, seasonName),

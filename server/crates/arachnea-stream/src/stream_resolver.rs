@@ -506,9 +506,9 @@ fn normalize_scraper_query_proxy_countries(proxy_countries: &[String]) -> Result
 /// * `proxy_countries` - Ordered ISO country hints forwarded to the proxy,
 ///   enabling geo-routed manifest fetches through the dynamic country pool.
 /// * `rewrite_manifest_urls` - When set, a `ReplaceAll` post-response action
-///   rewrites every absolute HTTP(S) URL inside proxied HLS manifests to the
-///   proxy path with the current `opts` (`{proxy_inherited}`), so child
-///   playlists and segments reuse the same parameters (country, Referer, …).
+///   rewrites absolute HTTP(S) URL lines and quoted `URI` attributes in proxied
+///   HLS manifests to the proxy path with the current `opts`
+///   (`{proxy_inherited}`), so child resources reuse the same parameters.
 fn proxy_resolved_stream(
     stream: &mut ResolvedPlayerStream,
     scraper_agregator: &ScraperAgregator,
@@ -526,8 +526,8 @@ fn proxy_resolved_stream(
         .unwrap_or_default();
     let actions: Vec<ProxyHttpActionConfig> = if rewrite_manifest_urls {
         vec![ReplaceAll::config(
-            r"(?m)^(https?://[^\r\n]+)",
-            "{proxy_inherited}/$1",
+            r#"(?m)(^|URI=")(https?://[^"\r\n]+)"#,
+            "${1}{proxy_inherited}/${2}",
             Some(hls_manifest_content_types()),
         )]
     } else {

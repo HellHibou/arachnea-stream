@@ -66,6 +66,8 @@ export function entryDetailsData(options: UseEntryDetailsDataOptions) {
   const currentSeasonPage = shallowRef(1)
   /** Whether there are more season episodes available to load. */
   const hasMoreSeasonEpisodes = shallowRef(false)
+  /** Provider continuation URL for the next season page, when supplied. */
+  const nextSeasonUrl = shallowRef<string | null>(null)
 
   /** Request identifier counter for entry details requests to ignore stale responses. */
   let latestRequestId = 0
@@ -96,6 +98,7 @@ export function entryDetailsData(options: UseEntryDetailsDataOptions) {
     isSeasonLoadingMore.value = false
     currentSeasonPage.value = 1
     hasMoreSeasonEpisodes.value = false
+    nextSeasonUrl.value = null
   }
 
   /**
@@ -121,6 +124,7 @@ export function entryDetailsData(options: UseEntryDetailsDataOptions) {
       isSeasonLoadingMore.value = false
       currentSeasonPage.value = 1
       hasMoreSeasonEpisodes.value = false
+      nextSeasonUrl.value = null
     }
 
     // Embedded episodes take precedence: no network call needed.
@@ -132,6 +136,7 @@ export function entryDetailsData(options: UseEntryDetailsDataOptions) {
       seasonEpisodes.value = season.episodes
       currentSeasonPage.value = 1
       hasMoreSeasonEpisodes.value = false
+      nextSeasonUrl.value = null
       isSeasonLoading.value = false
       isSeasonLoadingMore.value = false
       return
@@ -149,7 +154,8 @@ export function entryDetailsData(options: UseEntryDetailsDataOptions) {
     }
 
     try {
-      const nextPage = await getSeasonEpisodes(options.source.value, season.link, page, season.label)
+      const pageUrl = append ? nextSeasonUrl.value ?? season.link : season.link
+      const nextPage = await getSeasonEpisodes(options.source.value, pageUrl, page, season.label)
 
       if (requestId !== latestSeasonRequestId) {
         return
@@ -160,6 +166,7 @@ export function entryDetailsData(options: UseEntryDetailsDataOptions) {
         : nextPage.episodes
       currentSeasonPage.value = nextPage.currentPage
       hasMoreSeasonEpisodes.value = nextPage.haveMore
+      nextSeasonUrl.value = nextPage.nextUrl ?? null
     } catch (error) {
       if (requestId !== latestSeasonRequestId) {
         return
@@ -241,6 +248,7 @@ export function entryDetailsData(options: UseEntryDetailsDataOptions) {
     seasonEpisodes.value = pages.flatMap((page) => page.episodes)
     currentSeasonPage.value = lastPage.currentPage
     hasMoreSeasonEpisodes.value = lastPage.haveMore
+    nextSeasonUrl.value = lastPage.nextUrl ?? null
     seasonErrorMessage.value = null
     isSeasonLoading.value = false
     isSeasonLoadingMore.value = false

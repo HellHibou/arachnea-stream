@@ -172,9 +172,10 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
 
     const pages: EntryEpisodePage[] = []
     let nextPage = 1
+    let pageUrl = season.link
 
     while (true) {
-      const seasonPage = await getSeasonEpisodes(source.value, season.link, nextPage, season.label)
+      const seasonPage = await getSeasonEpisodes(source.value, pageUrl, nextPage, season.label)
       pages.push(seasonPage)
       const firstPlayableEpisode = findFirstPlayableEpisode(seasonPage.episodes)
 
@@ -187,6 +188,7 @@ export function useEntryEpisodeNavigation(options: EntryEpisodeNavigationOptions
       }
 
       nextPage = seasonPage.currentPage + 1
+      pageUrl = seasonPage.nextUrl ?? season.link
     }
   }
 

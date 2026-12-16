@@ -798,7 +798,14 @@ upstream batch by publication date and keeps the original category on later page
 |---|---|---|
 | `current_page` | `number` | Current page |
 | `have_more` | `boolean` | Continuation |
+| `next_url` | `string` | Optional season URL used to request the next page |
 | `episodes` | `object[]` | List of episodes |
+
+When `next_url` is present, the client sends it as the `season` URL for the
+next `get_season` call, alongside the incremented page number. The original
+season link remains its identity. Without `next_url`, the client reuses that
+original link and increments the page. Manual pagination, bookmark lookup and
+cross-season episode navigation follow the same rule.
 
 #### Episode
 
@@ -1052,6 +1059,10 @@ remain preferred across episode, season and source changes within that entry. Op
 entry, reopening the same entry or reloading its details reapplies the configured profiles.
 Other persisted player settings, including volume and quality, remain available.
 
+For HLS, restored audio/subtitle selections wait until VHS has initialized its
+rendition API after loading the initial audio playlist. Switching audio earlier
+can interrupt that initialization and leave the quality menu empty during playback.
+
 Within an entry, a manual choice matches the same non-DASH-generated identifier or the same
 normalized language, kind and label; an unavailable choice falls back to the configured profile
 without replacing the retained manual preference. Explicitly disabling subtitles applies across
@@ -1099,6 +1110,10 @@ With `index_padding: 3` and `first_page_index: 1`, the first three URLs end in `
 When dimensions are omitted, the frontend preloads this first image and calculates the cell size as
 its natural width divided by `columns` and its natural height divided by `rows`. For a single-image
 sprite, uniform separator lines between cells are removed before passing it to the thumbnail renderer.
+
+Sprite previews retain the thumbnail plugin's existing bandwidth gate: when
+Network Information exposes a downlink estimate below 1.5 Mbps, previews may be
+hidden even though storyboard metadata is present.
 
 ### 5.9.2 DRM license proxy — `get_drm_license`
 
@@ -1242,9 +1257,12 @@ integrations.
 A player can also request the rewrite of absolute URLs found in proxied HLS
 manifests by declaring `resolver > proxy > rewrite_manifest_urls: "true"`. The
 frontend forwards it as `proxy_rewrite_manifest_urls` to `get_stream`, and the
-backend then adds a proxy `ReplaceAll` post-response action (`{proxy_inherited}/$1`)
-restricted to HLS manifest content types. Child playlists and segments therefore
-reuse the proxy options of the current request (countries, headers).
+backend then adds a proxy `ReplaceAll` post-response action restricted to HLS
+manifest content types. It rewrites HTTP(S) URL lines and absolute URLs inside
+quoted `URI` attributes, including separate audio/subtitle playlists, keys and
+initialization resources. Child resources reuse the current request's proxy
+options (countries, headers) through `{proxy_inherited}`; relative URLs are
+preserved.
 
 #### `get_live`
 

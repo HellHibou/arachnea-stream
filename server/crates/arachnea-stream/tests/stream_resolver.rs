@@ -80,7 +80,7 @@ queries:
         .expect("resolver should return a stream");
 
     match result {
-        ResolvedStream::Stream(stream) => {
+        ResolvedStream::Stream(mut stream) => {
             assert_eq!(
                 stream
                     .stream
@@ -100,6 +100,49 @@ queries:
             );
             assert_eq!(public_value["storyboard_video"]["width"], 640);
             assert_eq!(public_value["storyboard_video"]["height"], 360);
+
+            let proxy_endpoints = crate::services::player_resolver::PlayerResolverEndpoints {
+                http_proxy_public_path: Some("/api/http-proxy".into()),
+                ..Default::default()
+            };
+            super::proxy_resolved_stream(
+                &mut stream,
+                &agregator,
+                super::STREAM_RESOLVER_GROUP_NAME,
+                "first-valid",
+                &proxy_endpoints,
+                &[],
+                true,
+            );
+            let opts = decode_proxy_opts(&stream.stream.streams[0].url);
+            let rule = opts["headers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|header| header[0] == arachnea_proxy::REPLACE_ALL_ACTION_HEADER)
+                .expect("HLS rewriting should be attached to the proxy URL");
+            let rule: serde_json::Value = serde_json::from_str(rule[1].as_str().unwrap()).unwrap();
+            let pattern = regex::Regex::new(rule["pattern"].as_str().unwrap()).unwrap();
+            let replacement = rule["replacement"]
+                .as_str()
+                .unwrap()
+                .replace("{proxy_inherited}", "/api/http-proxy/opts_inherited");
+            let manifest = concat!(
+                "#EXTM3U\n",
+                "#EXT-X-MEDIA:TYPE=AUDIO,URI=\"https://cdn.test/audio.m3u8\",DEFAULT=YES\n",
+                "#EXT-X-KEY:METHOD=AES-128,URI=\"https://cdn.test/key\"\n",
+                "#EXT-X-MAP:URI=\"https://cdn.test/init.mp4\"\n",
+                "https://cdn.test/video.m3u8\n",
+                "relative.ts\n",
+            );
+            assert_eq!(pattern.replace_all(manifest, replacement.as_str()), concat!(
+                "#EXTM3U\n",
+                "#EXT-X-MEDIA:TYPE=AUDIO,URI=\"/api/http-proxy/opts_inherited/https://cdn.test/audio.m3u8\",DEFAULT=YES\n",
+                "#EXT-X-KEY:METHOD=AES-128,URI=\"/api/http-proxy/opts_inherited/https://cdn.test/key\"\n",
+                "#EXT-X-MAP:URI=\"/api/http-proxy/opts_inherited/https://cdn.test/init.mp4\"\n",
+                "/api/http-proxy/opts_inherited/https://cdn.test/video.m3u8\n",
+                "relative.ts\n",
+            ));
         }
         ResolvedStream::EmbedLink { .. } => panic!("expected first valid stream"),
     }

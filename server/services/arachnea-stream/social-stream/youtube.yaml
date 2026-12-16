@@ -1,0 +1,2001 @@
+id: youtube
+title: YouTube
+logo: "https://www.youtube.com/s/desktop/70df5e9a/img/favicon_144x144.png"
+description:
+  en: "Experimental public video sections, search and details. Native playback is not yet qualified."
+  fr: "Rubriques, recherche et fiches vidéo publiques expérimentales. Lecture native non encore validée."
+
+http:
+  mode: direct
+  user_agent_profile: chrome
+  error_on_statuses: [400, 401, 403, 404, 429, 500, 502, 503]
+
+constants:
+  - name: base_url
+    value: "https://www.youtube.com"
+  - name: web_client_version
+    value: "2.20261214.11.00"
+  - name: player_api_url
+    value: "https://youtubei.googleapis.com/youtubei/v1"
+  - name: visionos_client_json
+    value: >-
+      {"clientName":"VISIONOS","clientVersion":"1.04","clientScreen":"WATCH","platform":"MOBILE",
+       "deviceMake":"Apple","deviceModel":"RealityDevice17,1","osName":"visionOS",
+       "osVersion":"26.6.0.23O770","hl":"{locale_language}","gl":"{locale_country}","utcOffsetMinutes":0}
+  - name: visionos_user_agent
+    value: "com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; {locale_country})"
+  - name: youtube_cursor
+    value: ""
+  - name: locale_language
+    value: en
+  - name: locale_country
+    value: US
+
+shared:
+  media_types: &media_types [video]
+  exec_js: &exec_js
+    type: exec_js
+    timeout_ms: 500
+    inject_html_scripts: false
+  unwrap_js: &unwrap_js
+    type: regex_find_all
+    pattern: '(?s)^document_write=(.+)$'
+    format: "{1}"
+  source: &source
+    name: source
+    type: string
+    actions:
+      - type: format_text
+        argument: "{source}"
+  video_link: &video_link
+    - type: regex_find_all
+      pattern: '^[A-Za-z0-9_-]{11}$'
+      format: "{base_url}/watch?v={0}"
+  normalize_video: &normalize_video |-
+    function videoId(url) {
+      if (typeof url !== "string" || url.length > 2048) throw new Error("Invalid YouTube URL");
+      const short = /^https?:\/\/youtu\.be\/([A-Za-z0-9_-]{11})\/?(?:[?#].*)?$/i.exec(url);
+      if (short) return short[1];
+      const match = /^https?:\/\/(?:(?:www|m)\.)?youtube\.com\/(watch\?[^#]*(?:#.*)?|(?:shorts|live|embed)\/[A-Za-z0-9_-]{11}\/?(?:[?#].*)?)$/i.exec(url);
+      if (!match) throw new Error("Unsupported YouTube URL");
+      if (!match[1].startsWith("watch?")) return match[1].split(/[/?#]/)[1];
+      const values = match[1].slice(6).split("#")[0].split("&").filter(part => part.split("=")[0] === "v");
+      const id = values.length === 1 ? values[0].slice(2) : "";
+      if (!/^[A-Za-z0-9_-]{11}$/.test(id)) throw new Error("Invalid YouTube video ID");
+      return id;
+    }
+  video_input:
+    - &video_input_json
+      type: build_json
+      fields:
+        url: {string_parameter: query_url}
+    - &video_input_script
+      type: format_text
+      argument: 'document.write(videoId({}.url));'
+    - &video_input_exec
+      type: exec_js
+      timeout_ms: 500
+      inject_html_scripts: false
+      scripts: [*normalize_video]
+    - *unwrap_js
+  random_nonce: &random_nonce |-
+    function nonce(length) {
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+      return Array.from({length}, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+    }
+  section_input: &section_input |-
+    function sectionInput(input) {
+      if (typeof input.url !== "string" || input.url.length > 65536)
+        throw new Error("Invalid YouTube section URL");
+      const parts = input.url.split("#");
+      const match = /^https:\/\/www\.youtube\.com\/results\?search_query=(music|science|gaming|documentary)$/.exec(parts[0]);
+      const page = Number(input.page);
+      if (!match || match[0] !== parts[0] || parts.length > 2 || !Number.isInteger(page) || page < 1)
+        throw new Error("Unsupported YouTube section");
+      let cursor = "";
+      if (parts.length === 2) {
+        if (page === 1 || !parts[1].startsWith("youtube_cursor="))
+          throw new Error("Invalid YouTube section continuation");
+        cursor = decodeURIComponent(parts[1].slice(15));
+        if (!cursor || cursor.length > 16384) throw new Error("Invalid YouTube section cursor");
+      } else if (page > 1) {
+        throw new Error("Missing YouTube section continuation URL");
+      }
+      return {query: match[1], cursor, page};
+    }
+  continuation_token: &continuation_token |-
+    function continuationToken(data) {
+      const items = data.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents
+        || (data.onResponseReceivedCommands || []).flatMap(command =>
+          command.appendContinuationItemsAction?.continuationItems || []);
+      const token = items.map(item => item.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token)
+        .find(token => typeof token === "string" && token.length > 0) || "";
+      if (token.length > 8192 || !/^[A-Za-z0-9_%=+/-]*$/.test(token))
+        throw new Error("Invalid YouTube continuation token");
+      return token;
+    }
+  storyboard_spec: &storyboard_spec |-
+    function storyboard(spec) {
+      if (typeof spec !== "string" || spec.length > 16384) return null;
+      const parts = spec.split("|");
+      const base = parts.shift();
+      if (!/^https:\/\/i\.ytimg\.com\/sb\//.test(base || "")) return null;
+      const levels = parts.flatMap((part, level) => {
+        const fields = part.split("#");
+        if (fields.length !== 8) return [];
+        const [width, height, count, columns, rows, milliseconds] = fields.slice(0, 6).map(Number);
+        if (![width, height, count, columns, rows, milliseconds].every(value => Number.isInteger(value) && value > 0))
+          return [];
+        const url = base.replace("$L", String(level)).replace("$N", fields[6]).replace(/\$M/g, "__arachnea_storyboard_index__")
+          + (base.includes("?") ? "&" : "?") + "sigh=" + encodeURIComponent(fields[7]);
+        return [{url, width, height, columns, rows, interval: milliseconds / 1000}];
+      });
+      return levels.sort((a, b) => b.width * b.height - a.width * a.height)[0] || null;
+    }
+  storyboard_value:
+    - &storyboard_json
+      type: format_text
+      argument: >-
+        const sprite = storyboard({}.spec);
+        if (sprite) document.write(JSON.stringify(sprite));
+    - &storyboard_exec_js
+      type: exec_js
+      timeout_ms: 500
+      inject_html_scripts: false
+      scripts: [*storyboard_spec]
+    - *unwrap_js
+  storyboard: &storyboard
+    name: storyboard
+    type: object
+    pointer: /storyboards/playerStoryboardSpecRenderer
+    entries:
+      - name: _selection_key
+        type: string
+        actions:
+          - type: format_text
+            argument: storyboard
+      - name: url
+        type: string
+        pointer: /
+        actions:
+          - *storyboard_json
+          - *storyboard_exec_js
+          - *unwrap_js
+          - type: json_extract_text
+            path: /url
+          - type: resolve_url
+            proxy: true
+            proxy_headers:
+              Referer: "https://www.youtube.com/"
+          - type: replace_text
+            search: "__arachnea_storyboard_index__"
+            # Restore the literal page placeholder after proxy URL encoding.
+            replace: "{index}"
+      - name: width
+        type: number
+        pointer: /
+        actions:
+          - *storyboard_json
+          - *storyboard_exec_js
+          - *unwrap_js
+          - type: json_extract_text
+            path: /width
+      - name: height
+        type: number
+        pointer: /
+        actions:
+          - *storyboard_json
+          - *storyboard_exec_js
+          - *unwrap_js
+          - type: json_extract_text
+            path: /height
+      - name: columns
+        type: number
+        pointer: /
+        actions:
+          - *storyboard_json
+          - *storyboard_exec_js
+          - *unwrap_js
+          - type: json_extract_text
+            path: /columns
+      - name: rows
+        type: number
+        pointer: /
+        actions:
+          - *storyboard_json
+          - *storyboard_exec_js
+          - *unwrap_js
+          - type: json_extract_text
+            path: /rows
+      - name: interval
+        type: number
+        pointer: /
+        actions:
+          - *storyboard_json
+          - *storyboard_exec_js
+          - *unwrap_js
+          - type: json_extract_text
+            path: /interval
+  player: &player
+    name: players
+    type: object[]
+    pointer: /videoDetails
+    entries: &player_fields
+      - name: name
+        type: string
+        actions:
+          - type: format_text
+            argument: YouTube
+      - name: resolver > kind
+        type: string
+        actions:
+          - type: format_text
+            argument: scraper-query
+      - name: resolver > source
+        type: string
+        actions:
+          - type: format_text
+            argument: "{source}"
+      - name: resolver > proxy > rewrite_manifest_urls
+        type: boolean
+        actions:
+          - type: format_text
+            argument: "true"
+      - name: resolver > target_id
+        type: string
+        pointer: /videoId
+        actions: *video_link
+  feed_navigation: &feed_navigation |-
+    function categoryUrl(url) {
+      if (typeof url !== "string" || url.length > 2048) throw new Error("Invalid YouTube channel URL");
+      const match = /^https:\/\/www\.youtube\.com\/(?:channel\/UC[A-Za-z0-9_-]{22}|@[A-Za-z0-9_.%-]{1,100})(?:\/(?:featured|videos|playlists))?\/?$/.exec(url);
+      if (!match) throw new Error("Unsupported YouTube channel URL");
+      return url.replace(/\/$/, "");
+    }
+    function entryInput(url) {
+      if (typeof url !== "string" || url.length > 2048) throw new Error("Invalid YouTube entry URL");
+      const playlist = /^https:\/\/www\.youtube\.com\/playlist\?list=([A-Za-z0-9_-]{10,128})$/.exec(url);
+      return playlist ? {kind: "playlist", id: playlist[1]} : {kind: "video", id: videoId(url)};
+    }
+    function feedInput(input, client) {
+      if (typeof input.url !== "string" || input.url.length > 65536) throw new Error("Invalid YouTube feed URL");
+      const parts = input.url.split("#");
+      const channel = /^https:\/\/www\.youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})(?:\/(featured|videos|playlists))?$/.exec(parts[0]);
+      const playlist = /^https:\/\/www\.youtube\.com\/playlist\?list=([A-Za-z0-9_-]{10,128})$/.exec(parts[0]);
+      const related = /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(parts[0]);
+      const page = Number(input.page);
+      if ((!channel && !playlist && !related) || parts.length > 2 || !Number.isInteger(page) || page < 1)
+        throw new Error("Unsupported YouTube feed");
+      const kind = channel ? "channel" : playlist ? "playlist" : "related";
+      const id = (channel || playlist || related)[1];
+      const tab = channel ? channel[2] || "featured" : "";
+      let token = "", params = "";
+      if (parts.length === 2) {
+        if (parts[1].startsWith("youtube_feed=") && page === 1 && kind === "channel") {
+          params = JSON.parse(decodeURIComponent(parts[1].slice(13))).params;
+        } else {
+          if (page === 1 || !parts[1].startsWith("youtube_cursor=")) throw new Error("Invalid YouTube feed continuation");
+          const cursor = JSON.parse(decodeURIComponent(parts[1].slice(15)));
+          if (cursor.kind !== kind || cursor.id !== id || cursor.page !== page || (cursor.tab || "") !== tab
+            || cursor.clientVersion !== client.clientVersion || cursor.hl !== client.hl || cursor.gl !== client.gl
+            || typeof cursor.token !== "string" || !cursor.token || cursor.token.length > 8192)
+            throw new Error("Invalid YouTube feed continuation context");
+          token = cursor.token;
+          params = cursor.params || "";
+        }
+      } else if (page > 1) throw new Error("Missing YouTube feed continuation");
+      if (typeof params !== "string" || params.length > 4096 || !/^[A-Za-z0-9_%=+/-]*$/.test(params))
+        throw new Error("Invalid YouTube browse parameters");
+      return {url: parts[0], kind, id, tab, params, page, token};
+    }
+    function feedBody(input, kind, client) {
+      if (input.kind !== kind) throw new Error("Unexpected YouTube feed kind");
+      const body = {context: {client}};
+      if (input.token) body.continuation = input.token;
+      else if (kind === "channel") {
+        body.browseId = input.id;
+        const tabs = {featured: "EghmZWF0dXJlZA%3D%3D", videos: "EgZ2aWRlb3PyBgQKAjoA", playlists: "EglwbGF5bGlzdHPyBgoKCEIGCgIQaCIA"};
+        body.params = input.params || tabs[input.tab];
+      } else if (kind === "playlist") body.browseId = "VL" + input.id;
+      else {
+        body.videoId = input.id;
+        body.contentCheckOk = true;
+        body.racyCheckOk = true;
+      }
+      return body;
+    }
+    function feedItems(data, kind) {
+      if (data.error) throw new Error("YouTube feed request failed");
+      if (kind !== "related" && data.contents?.twoColumnBrowseResultsRenderer)
+        return data.contents.twoColumnBrowseResultsRenderer.tabs.flatMap(tab => {
+          const content = tab.tabRenderer?.content;
+          if (content?.richGridRenderer) return content.richGridRenderer.contents || [];
+          return (content?.sectionListRenderer?.contents || []).flatMap(item =>
+            (item.itemSectionRenderer?.contents || [item]).flatMap(inner =>
+              inner.playlistVideoListRenderer?.contents || inner.gridRenderer?.items || [inner]));
+        });
+      const related = data.contents?.twoColumnWatchNextResults?.secondaryResults?.secondaryResults?.results;
+      if (kind === "related" && Array.isArray(related))
+        return related.flatMap(item => item.itemSectionRenderer?.contents || [item]);
+      const commands = kind === "related" ? data.onResponseReceivedEndpoints : data.onResponseReceivedActions;
+      if (Array.isArray(commands)) return commands.flatMap(command => {
+        const action = command.appendContinuationItemsAction || command.reloadContinuationItemsCommand;
+        return action && (kind !== "related" || action.targetId === "watch-next-feed") ? action.continuationItems || [] : [];
+      });
+      throw new Error("Unsupported YouTube feed response");
+    }
+    function feedToken(data, kind) {
+      const token = feedItems(data, kind).map(item => item.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token
+        || item.continuationItemViewModel?.continuationCommand?.innertubeCommand?.continuationCommand?.token)
+        .find(token => typeof token === "string" && token) || "";
+      if (token.length > 8192 || !/^[A-Za-z0-9_%=+/-]*$/.test(token)) throw new Error("Invalid YouTube feed token");
+      return token;
+    }
+    function feedNext(input, client, token) {
+      if (!token) return "";
+      const cursor = JSON.stringify({token, kind: input.kind, id: input.id, tab: input.tab, params: input.params, page: input.page + 1,
+        clientVersion: client.clientVersion, hl: client.hl, gl: client.gl});
+      if (cursor.length > 16384) throw new Error("Oversized YouTube feed continuation");
+      return input.url + "#youtube_cursor=" + encodeURIComponent(cursor);
+    }
+    function shelfLink(shelf) {
+      const endpoint = shelf.endpoint?.browseEndpoint || shelf.title?.runs?.[0]?.navigationEndpoint?.browseEndpoint;
+      if (/^VL[A-Za-z0-9_-]{10,128}$/.test(endpoint?.browseId || ""))
+        return "https://www.youtube.com/playlist?list=" + endpoint.browseId.slice(2);
+      if (/^UC[A-Za-z0-9_-]{22}$/.test(endpoint?.browseId || "") && typeof endpoint.params === "string"
+        && endpoint.params.length <= 4096 && /^[A-Za-z0-9_%=+/-]+$/.test(endpoint.params))
+        return "https://www.youtube.com/channel/" + endpoint.browseId + "/videos#youtube_feed="
+          + encodeURIComponent(JSON.stringify({params: endpoint.params}));
+      return "";
+    }
+    function topicBody(input, client) {
+      const body = {context: {client}};
+      if (input.page === 1) {
+        body.query = input.query;
+        body.params = "EgIQAQ%3D%3D";
+      } else {
+        const cursor = JSON.parse(input.cursor);
+        if (cursor.query !== input.query || cursor.page !== input.page || cursor.clientVersion !== client.clientVersion
+          || cursor.hl !== client.hl || cursor.gl !== client.gl || typeof cursor.token !== "string"
+          || !cursor.token || cursor.token.length > 8192) throw new Error("Invalid YouTube section continuation context");
+        body.continuation = cursor.token;
+      }
+      return body;
+    }
+  feed_exec_js: &feed_exec_js
+    type: exec_js
+    timeout_ms: 500
+    inject_html_scripts: false
+    scripts: [*feed_navigation, *normalize_video, *section_input, *continuation_token]
+  feed_input_json: &feed_input_json
+    type: build_json
+    fields:
+      url: {string_parameter: query_url}
+      page: {string_parameter: page}
+  largest_thumbnail: &largest_thumbnail
+    - type: format_text
+      argument: >-
+        const image = {};
+        const thumbnails = image.thumbnails || image.sources || [];
+        const largest = thumbnails.filter(image => typeof image.url === "string" && image.url
+          && image.width > 0 && image.height > 0)
+          .sort((a, b) => b.width * b.height - a.width * a.height)[0];
+        if (largest) document.write(largest.url);
+    - *exec_js
+    - *unwrap_js
+  video_fields: &video_fields
+    - *source
+    - name: title
+      type: string
+      pointer: /title/runs/*/text
+      select: first
+    - name: link
+      type: string
+      pointer: /videoId
+      actions: *video_link
+    - name: web-link
+      type: string
+      pointer: /videoId
+      actions: *video_link
+    - name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: video
+    - name: img/landscape > link
+      type: string
+      pointer: /thumbnail/thumbnails/*/url
+      select: first
+    - name: duration
+      type: number
+      pointer: /lengthText/simpleText
+      actions:
+        - type: normalize_duration
+    - name: channel > name
+      type: string
+      pointer: /ownerText/runs/*/text
+      select: first
+    - name: _keep
+      type: boolean
+      pointer: /
+      actions:
+        - type: format_text
+          argument: >-
+            const video = {};
+            document.write(Boolean(/^[A-Za-z0-9_-]{11}$/.test(video.videoId || "")
+              && video.lengthText && !(video.badges || []).some(badge =>
+                badge.metadataBadgeRenderer?.style === "BADGE_STYLE_TYPE_LIVE_NOW")));
+        - *exec_js
+        - *unwrap_js
+  legacy_feed_fields: &legacy_feed_fields
+    - *source
+    - name: title
+      type: string
+      pointer: /title
+      actions:
+        - type: format_text
+          argument: 'document.write({}.simpleText || ({}.runs || []).map(run => run.text || "").join(""));'
+        - *exec_js
+        - *unwrap_js
+    - &feed_card_link
+      name: link
+      type: string
+      pointer: /videoId
+      actions: *video_link
+    - &feed_card_web_link
+      name: web-link
+      type: string
+      pointer: /videoId
+      actions: *video_link
+    - &feed_card_type
+      name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: video
+    - name: img/landscape > link
+      type: string
+      pointer: /thumbnail
+      actions: *largest_thumbnail
+    - name: duration
+      type: number
+      pointer: /lengthText/simpleText
+      actions:
+        - type: regex_find_all
+          pattern: '^[0-9]{1,3}(?::[0-5][0-9]){1,2}$'
+          format: "{0}"
+        - type: normalize_duration
+  lockup_feed_fields: &lockup_feed_fields
+    - *source
+    - name: title
+      type: string
+      pointer: /metadata/lockupMetadataViewModel/title/content
+    - name: link
+      type: string
+      pointer: /contentId
+      actions: *video_link
+    - name: web-link
+      type: string
+      pointer: /contentId
+      actions: *video_link
+    - *feed_card_type
+    - name: img/landscape > link
+      type: string
+      pointer: /contentImage/thumbnailViewModel/image
+      actions: *largest_thumbnail
+    - name: duration
+      type: number
+      select: first
+      pointer: /contentImage/thumbnailViewModel/overlays/*/thumbnailBottomOverlayViewModel/badges/*/thumbnailBadgeViewModel/text
+      actions:
+        - type: regex_find_all
+          pattern: '^[0-9]{1,3}(?::[0-5][0-9]){1,2}$'
+          format: "{0}"
+        - type: normalize_duration
+  playlist_link: &playlist_link
+    - type: regex_find_all
+      pattern: '^[A-Za-z0-9_-]{10,128}$'
+      format: "{base_url}/playlist?list={0}"
+  playlist_card_fields: &playlist_card_fields
+    - *source
+    - name: title
+      type: string
+      pointer: /metadata/lockupMetadataViewModel/title/content
+    - name: link
+      type: string
+      pointer: /contentId
+      actions: *playlist_link
+    - name: web-link
+      type: string
+      pointer: /contentId
+      actions: *playlist_link
+    - name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: video/show/serie
+    - name: img/landscape > link
+      type: string
+      pointer: /contentImage/collectionThumbnailViewModel/primaryThumbnail/thumbnailViewModel/image
+      actions: *largest_thumbnail
+  legacy_playlist_fields: &legacy_playlist_fields
+    - *source
+    - name: title
+      type: string
+      pointer: /title
+      actions:
+        - type: format_text
+          argument: 'const title = {}; document.write(title.simpleText || (title.runs || []).map(run => run.text || "").join(""));'
+        - *exec_js
+        - *unwrap_js
+    - name: link
+      type: string
+      pointer: /playlistId
+      actions: *playlist_link
+    - name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: video/show/serie
+    - name: img/landscape > link
+      type: string
+      pointer: /thumbnail
+      actions: *largest_thumbnail
+  playlist_episode_fields: &playlist_episode_fields
+    - *source
+    - name: title
+      type: string
+      pointer: /metadata/lockupMetadataViewModel/title/content
+    - name: link
+      type: string
+      pointer: /contentId
+      actions: *video_link
+    - name: web-link
+      type: string
+      pointer: /contentId
+      actions: *video_link
+    - *feed_card_type
+    - name: img/preview > link
+      type: string
+      pointer: /contentImage/thumbnailViewModel/image
+      actions: *largest_thumbnail
+    - name: duration
+      type: number
+      select: first
+      pointer: /contentImage/thumbnailViewModel/overlays/*/thumbnailBottomOverlayViewModel/badges/*/thumbnailBadgeViewModel/text
+      actions:
+        - type: regex_find_all
+          pattern: '^[0-9]{1,3}(?::[0-5][0-9]){1,2}$'
+          format: "{0}"
+        - type: normalize_duration
+    - name: episode-number
+      type: string
+      pointer: /rendererContext/commandContext/onTap/innertubeCommand/watchEndpoint/index
+      actions:
+        - type: format_text
+          argument: 'document.write(Number({}) + 1);'
+        - *exec_js
+        - *unwrap_js
+    - name: players
+      type: object[]
+      pointer: /
+      entries:
+        - name: name
+          type: string
+          actions:
+            - type: format_text
+              argument: YouTube
+        - name: resolver > kind
+          type: string
+          actions:
+            - type: format_text
+              argument: scraper-query
+        - name: resolver > source
+          type: string
+          actions:
+            - type: format_text
+              argument: "{source}"
+        - name: resolver > proxy > rewrite_manifest_urls
+          type: boolean
+          actions:
+            - type: format_text
+              argument: "true"
+        - name: resolver > target_id
+          type: string
+          pointer: /contentId
+          actions: *video_link
+  legacy_episode_fields: &legacy_episode_fields
+    - *source
+    - name: title
+      type: string
+      pointer: /title
+      actions:
+        - type: format_text
+          argument: 'document.write({}.simpleText || ({}.runs || []).map(run => run.text || "").join(""));'
+        - *exec_js
+        - *unwrap_js
+    - name: link
+      type: string
+      pointer: /videoId
+      actions: *video_link
+    - name: web-link
+      type: string
+      pointer: /videoId
+      actions: *video_link
+    - name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: video
+    - name: img/preview > link
+      type: string
+      pointer: /thumbnail
+      actions: *largest_thumbnail
+    - name: duration
+      type: number
+      pointer: /lengthText/simpleText
+      actions:
+        - type: regex_find_all
+          pattern: '^[0-9]{1,3}(?::[0-5][0-9]){1,2}$'
+          format: "{0}"
+        - type: normalize_duration
+    - name: episode-number
+      type: string
+      pointer: /index/simpleText
+    - name: players
+      type: object[]
+      pointer: /
+      entries: *player_fields
+  channel_card_fields: &channel_card_fields
+    - *source
+    - name: title
+      type: string
+      pointer: /title/simpleText
+    - name: media-type
+      type: string
+      actions:
+        - type: format_text
+          argument: collection
+    - name: request > query_url
+      type: string
+      pointer: /channelId
+      actions:
+        - type: regex_find_all
+          pattern: '^UC[A-Za-z0-9_-]{22}$'
+          format: "{base_url}/channel/{0}/featured"
+    - name: img/landscape > link
+      type: string
+      pointer: /thumbnail
+      actions: *largest_thumbnail
+  feed_page_entries: &feed_page_entries
+    - name: key
+      type: string
+      actions:
+        - type: format_text
+          argument: videos
+    - name: label
+      type: string
+      actions:
+        - type: format_text
+          argument: Videos
+    - name: link
+      type: string
+      actions:
+        - *feed_input_json
+        - type: format_text
+          argument: >-
+            const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
+            document.write(feedInput({}, client).url);
+        - *feed_exec_js
+        - *unwrap_js
+    - name: current_page
+      type: number
+      actions:
+        - type: format_text
+          argument: "{page}"
+    - name: have_more
+      type: boolean
+      actions:
+        - type: format_text
+          argument: "false"
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/richGridRenderer/contents/*[richItemRenderer/content/lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/richItemRenderer/content/lockupViewModel
+      entries: *lockup_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/richGridRenderer/contents/*/richItemRenderer/content/videoRenderer
+      entries: *legacy_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[richItemRenderer/content/lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/richItemRenderer/content/lockupViewModel
+      entries: *lockup_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*/richItemRenderer/content/videoRenderer
+      entries: *legacy_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnWatchNextResults/secondaryResults/secondaryResults/results/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+      entries: *lockup_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnWatchNextResults/secondaryResults/secondaryResults/results/*/compactVideoRenderer
+      entries: *legacy_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnWatchNextResults/secondaryResults/secondaryResults/results/*/itemSectionRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+      entries: *lockup_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnWatchNextResults/secondaryResults/secondaryResults/results/*/itemSectionRenderer/contents/*/compactVideoRenderer
+      entries: *legacy_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /onResponseReceivedEndpoints/*[appendContinuationItemsAction/targetId=watch-next-feed]/appendContinuationItemsAction/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+      entries: *lockup_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /onResponseReceivedEndpoints/*[appendContinuationItemsAction/targetId=watch-next-feed]/appendContinuationItemsAction/continuationItems/*/compactVideoRenderer
+      entries: *legacy_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+      entries: *lockup_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+      entries: *legacy_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/playlistVideoListRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+      entries: *lockup_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/playlistVideoListRenderer/contents/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+      entries: *legacy_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+      entries: *lockup_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+      entries: *legacy_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /onResponseReceivedActions/*/reloadContinuationItemsCommand/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+      entries: *lockup_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /onResponseReceivedActions/*/reloadContinuationItemsCommand/continuationItems/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+      entries: *legacy_feed_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/gridRenderer/items/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_PLAYLIST]/lockupViewModel
+      entries: *playlist_card_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/gridRenderer/items/*/gridPlaylistRenderer
+      entries: *legacy_playlist_fields
+    - name: entries
+      type: object[]
+      pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/richGridRenderer/contents/*[richItemRenderer/content/lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_PLAYLIST]/richItemRenderer/content/lockupViewModel
+      entries: *playlist_card_fields
+    - name: entries
+      type: object[]
+      pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_PLAYLIST]/lockupViewModel
+      entries: *playlist_card_fields
+    - name: entries
+      type: object[]
+      pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*/gridPlaylistRenderer
+      entries: *legacy_playlist_fields
+    - name: next_url
+      type: string
+      pointer: /
+      actions:
+        - type: format_text
+          argument: >-
+            const data = {};
+            const kind = data.metadata?.playlistMetadataRenderer ? "playlist"
+              : data.contents?.twoColumnBrowseResultsRenderer || data.onResponseReceivedActions ? "channel" : "related";
+            document.write(JSON.stringify(feedToken(data, kind)));
+        - *feed_exec_js
+        - *unwrap_js
+        - type: extract_variables
+          pattern: '^("[A-Za-z0-9_%=+/-]{0,8192}")$'
+          name: "@youtube_feed_token_json"
+          value: "{1}"
+        - *feed_input_json
+        - type: format_text
+          argument: >-
+            const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
+            document.write(feedNext(feedInput({}, client), client, {@youtube_feed_token_json}));
+        - type: replace_variables
+        - *feed_exec_js
+        - *unwrap_js
+  consent_headers: &consent_headers
+    - name: Cookie
+      actions:
+        - type: format_text
+          argument: "SOCS=CAI"
+  json_headers: &json_headers
+    - &json_content_type
+      name: Content-Type
+      actions:
+        - type: format_text
+          argument: application/json
+
+  visionos_headers: &visionos_headers
+    - *json_content_type
+    - name: User-Agent
+      actions:
+        - type: format_text
+          argument: "{visionos_user_agent}"
+    - name: X-Goog-Api-Format-Version
+      actions:
+        - type: format_text
+          argument: "2"
+
+queries:
+  - name: service_stream_metadata
+    scraper_type: static
+    media_types: *media_types
+    entries:
+      - name: metadata
+        type: object
+        value: "{service_metadata}"
+      - name: id
+        type: string
+        value: "{service_id}"
+      - name: title
+        type: string
+        value: "{service_title}"
+      - name: logo
+        type: string
+        value: "{service_logo}"
+      - name: description
+        type: object
+        value: "{service_description}"
+
+  - name: load_home
+    scraper_type: static
+    media_types: *media_types
+    entries:
+      - name: source
+        type: string
+        value: "{source}"
+      - name: sections
+        type: object[]
+        value:
+          - key: rail:music
+            label: Music
+            link: "{base_url}/results?search_query=music"
+          - key: rail:science
+            label: Science
+            link: "{base_url}/results?search_query=science"
+          - key: rail:gaming
+            label: Gaming
+            link: "{base_url}/results?search_query=gaming"
+          - key: rail:documentaries
+            label: Documentaries
+            link: "{base_url}/results?search_query=documentary"
+
+  - name: search
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{base_url}/youtubei/v1/search"
+    request_method: post
+    request_headers: *json_headers
+    media_types: *media_types
+    row_pointer: /
+    request_body_actions:
+      - type: build_json
+        fields:
+          query: {string_parameter: search_query}
+          cursor: {string_parameter: youtube_cursor}
+          page: {string_parameter: page}
+      - &build_search_body
+        type: format_text
+        argument: >-
+          const input = {};
+          if (typeof input.query !== "string" || !input.query.trim() || input.query.length > 2048)
+            throw new Error("Missing or invalid YouTube search query");
+          const client = {clientName: "WEB", clientVersion: "{web_client_version}",
+            hl: "{locale_language}", gl: "{locale_country}"};
+          const body = {context: {client}};
+          if (Number(input.page) === 1) {
+            body.query = input.query;
+            body.params = "EgIQAQ%3D%3D";
+          } else {
+            if (!input.cursor || input.cursor.length > 16384) throw new Error("Missing YouTube continuation");
+            const cursor = JSON.parse(input.cursor);
+            if (cursor.query !== input.query || cursor.page !== Number(input.page)
+              || cursor.clientVersion !== client.clientVersion || cursor.hl !== client.hl || cursor.gl !== client.gl
+              || typeof cursor.token !== "string" || !cursor.token || cursor.token.length > 8192)
+              throw new Error("Invalid YouTube continuation context");
+            body.continuation = cursor.token;
+          }
+          document.write(JSON.stringify(body));
+      - *exec_js
+      - *unwrap_js
+    entries:
+      - *source
+      - &search_current_page
+        name: current_page
+        type: number
+        actions:
+          - type: format_text
+            argument: "{page}"
+      - &search_have_more
+        name: have_more
+        type: boolean
+        actions:
+          - type: format_text
+            argument: "false"
+      - &search_validation
+        name: _response_validation
+        type: boolean
+        pointer: /
+        actions:
+          - type: format_text
+            argument: >-
+              const data = {};
+              if (data.error || (!data.contents?.twoColumnSearchResultsRenderer
+                && !Array.isArray(data.onResponseReceivedCommands)))
+                throw new Error("Unsupported YouTube search response");
+              document.write(true);
+          - *exec_js
+          - *unwrap_js
+      - &initial_videos
+        name: entries
+        type: object[]
+        pointer: /contents/twoColumnSearchResultsRenderer/primaryContents/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/videoRenderer
+        entries: *video_fields
+      - &continued_videos
+        name: entries
+        type: object[]
+        pointer: /onResponseReceivedCommands/*/appendContinuationItemsAction/continuationItems/*/itemSectionRenderer/contents/*/videoRenderer
+        entries: *video_fields
+      - name: _next_cursor
+        type: string
+        pointer: /
+        actions:
+          - type: format_text
+            argument: >-
+              const data = {};
+              const items = data.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents
+                || (data.onResponseReceivedCommands || []).flatMap(command =>
+                  command.appendContinuationItemsAction?.continuationItems || []);
+              const token = items.map(item => item.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token)
+                .find(token => typeof token === "string" && token.length > 0);
+              if (token) {
+                if (token.length > 8192) throw new Error("Oversized YouTube continuation");
+                const cursor = JSON.stringify({token, query: decodeURIComponent("{search_terms}"), page: Number("{page}") + 1,
+                  clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"});
+                if (cursor.length > 16384) throw new Error("Oversized YouTube continuation context");
+                document.write(cursor);
+              }
+          - *exec_js
+          - *unwrap_js
+    post_process:
+      - &keep_videos
+        type: filter_items
+        source: entries
+        field: _keep
+        pattern: '^true$'
+      - &clean_video_fields
+        type: filter_fields
+        source: entries
+        field: link
+        pattern: '.+'
+        remove: [_keep]
+      - &unique_videos
+        type: merge_items_by_field
+        source: entries
+        field: link
+      - type: derive_pagination
+        next_value_field: _next_cursor
+        next_param: youtube_cursor
+        remove_fields: [_next_cursor, _response_validation]
+
+  - name: get_section
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{base_url}/youtubei/v1/search"
+    request_url_actions:
+      - *feed_input_json
+      - type: format_text
+        argument: >-
+          const input = {};
+          const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
+          const channel = !input.url.startsWith("https://www.youtube.com/results?");
+          if (channel) feedInput(input, client);
+          else sectionInput(input);
+          document.write("{base_url}/youtubei/v1/" + (channel ? "browse" : "search"));
+      - *feed_exec_js
+      - *unwrap_js
+    request_method: post
+    request_headers: *json_headers
+    media_types: *media_types
+    row_pointer: /
+    request_body_actions:
+      - *feed_input_json
+      - type: format_text
+        argument: >-
+          const input = {};
+          const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
+          const body = !input.url.startsWith("https://www.youtube.com/results?")
+            ? feedBody(feedInput(input, client), feedInput(input, client).kind, client) : topicBody(sectionInput(input), client);
+          document.write(JSON.stringify(body));
+      - *feed_exec_js
+      - *unwrap_js
+    entries:
+      - *source
+      - *search_current_page
+      - *search_have_more
+      - name: _response_validation
+        type: boolean
+        pointer: /
+        actions:
+          - type: format_text
+            argument: >-
+              const data = {};
+              if (data.error || (!data.contents?.twoColumnSearchResultsRenderer && !data.contents?.twoColumnBrowseResultsRenderer
+                && !Array.isArray(data.onResponseReceivedCommands) && !Array.isArray(data.onResponseReceivedActions)))
+                throw new Error("Unsupported YouTube section response");
+              document.write(true);
+          - *exec_js
+          - *unwrap_js
+      - *initial_videos
+      - *continued_videos
+      - name: entries
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/richGridRenderer/contents/*[richItemRenderer/content/lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/richItemRenderer/content/lockupViewModel
+        entries: *lockup_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/richGridRenderer/contents/*/richItemRenderer/content/videoRenderer
+        entries: *legacy_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[richItemRenderer/content/lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/richItemRenderer/content/lockupViewModel
+        entries: *lockup_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*/richItemRenderer/content/videoRenderer
+        entries: *legacy_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+        entries: *lockup_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+        entries: *legacy_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/playlistVideoListRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+        entries: *lockup_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/playlistVideoListRenderer/contents/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+        entries: *legacy_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+        entries: *lockup_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+        entries: *legacy_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /onResponseReceivedActions/*/reloadContinuationItemsCommand/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+        entries: *lockup_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /onResponseReceivedActions/*/reloadContinuationItemsCommand/continuationItems/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+        entries: *legacy_feed_fields
+      - name: entries
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/gridRenderer/items/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_PLAYLIST]/lockupViewModel
+        entries: *playlist_card_fields
+      - name: entries
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/gridRenderer/items/*/gridPlaylistRenderer
+        entries: *legacy_playlist_fields
+      - name: entries
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/richGridRenderer/contents/*[richItemRenderer/content/lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_PLAYLIST]/richItemRenderer/content/lockupViewModel
+        entries: *playlist_card_fields
+      - name: entries
+        type: object[]
+        pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_PLAYLIST]/lockupViewModel
+        entries: *playlist_card_fields
+      - name: entries
+        type: object[]
+        pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*/gridPlaylistRenderer
+        entries: *legacy_playlist_fields
+      - name: next_url
+        type: string
+        pointer: /
+        actions:
+          - type: format_text
+            argument: >-
+              const data = {};
+              const channel = data.contents?.twoColumnBrowseResultsRenderer || data.onResponseReceivedActions;
+              document.write(JSON.stringify(channel ? feedToken(data, "channel") : continuationToken(data)));
+          - *feed_exec_js
+          - *unwrap_js
+          - type: extract_variables
+            pattern: '^("[A-Za-z0-9_%=+/-]{0,8192}")$'
+            name: "@youtube_section_token_json"
+            value: "{1}"
+          - *feed_input_json
+          - type: format_text
+            argument: >-
+              const input = {};
+              const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
+              const token = {@youtube_section_token_json};
+              if (!input.url.startsWith("https://www.youtube.com/results?")) {
+                document.write(feedNext(feedInput(input, client), client, token));
+              } else if (token) {
+                const topic = sectionInput(input);
+                const cursor = JSON.stringify({token, query: topic.query, page: topic.page + 1,
+                  clientVersion: client.clientVersion, hl: client.hl, gl: client.gl});
+                if (cursor.length > 16384) throw new Error("Oversized YouTube section continuation");
+                document.write("{base_url}/results?search_query=" + encodeURIComponent(topic.query)
+                  + "#youtube_cursor=" + encodeURIComponent(cursor));
+              }
+          - type: replace_variables
+          - *feed_exec_js
+          - *unwrap_js
+    post_process:
+      - type: filter_items
+        source: entries
+        field: _keep
+        pattern: '^false$'
+        keep_matching: false
+      - *clean_video_fields
+      - *unique_videos
+      - type: derive_pagination
+        next_value_field: next_url
+        next_param: query_url
+        remove_fields: [_response_validation]
+
+  - name: get_entry
+    scraper_type: html
+    base_url: "{base_url}"
+    query_url: "{base_url}/"
+    input_html: '<html><body></body></html>'
+    row_selector: html
+    media_types: *media_types
+    entries:
+      - name: _entry_validation
+        type: boolean
+        actions:
+          - *video_input_json
+          - type: format_text
+            argument: 'entryInput({}.url); document.write(true);'
+          - *feed_exec_js
+          - *unwrap_js
+      - &video_entry_request
+        name: _video_entry
+        type: string
+        actions:
+          - *video_input_json
+          - type: format_text
+            argument: >-
+              const entry = entryInput({}.url);
+              if (entry.kind === "video") document.write("{base_url}/watch?v=" + entry.id + "&hl={locale_language}&gl={locale_country}");
+          - *feed_exec_js
+          - *unwrap_js
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            request_headers: *consent_headers
+            pre_process:
+              - type: extract_json
+                start: 'var ytInitialPlayerResponse ='
+            row_pointer: /
+            entries:
+              - name: _playability_validation
+                type: boolean
+                actions:
+                  - *video_input_json
+                  - *video_input_script
+                  - *video_input_exec
+                  - *unwrap_js
+                  - &remember_video_id
+                    type: extract_variables
+                    pattern: '^([A-Za-z0-9_-]{11})$'
+                    name: "@youtube_video_id"
+                    value: "{1}"
+                  - type: extract_field
+                    path: ""
+                  - type: format_text
+                    argument: >-
+                      const data = {};
+                      if (data.videoDetails?.videoId !== "{@youtube_video_id}" || data.playabilityStatus?.status !== "OK" || !data.videoDetails
+                        || data.videoDetails.isLiveContent)
+                        throw new Error("YouTube video unavailable, restricted or live");
+                      document.write(true);
+                  - type: replace_variables
+                  - *exec_js
+                  - *unwrap_js
+              - *source
+              - name: title
+                type: string
+                pointer: /videoDetails/title
+              - name: description
+                type: string
+                pointer: /videoDetails/shortDescription
+              - name: release-date
+                type: string
+                pointer: /microformat/playerMicroformatRenderer/publishDate
+                actions:
+                  - type: get_date
+                    format: yyyy_mm_dd
+              - name: duration
+                type: number
+                pointer: /videoDetails/lengthSeconds
+              - name: link
+                type: string
+                pointer: /videoDetails/videoId
+                actions: *video_link
+              - name: web-link
+                type: string
+                pointer: /videoDetails/videoId
+                actions: *video_link
+              - name: media-type
+                type: string
+                actions:
+                  - type: format_text
+                    argument: video
+              - name: img/landscape > link
+                type: string
+                pointer: /videoDetails/thumbnail
+                actions: *largest_thumbnail
+              - name: channel > name
+                type: string
+                pointer: /videoDetails/author
+              - name: channel > request > query_url
+                type: string
+                pointer: /videoDetails/channelId
+                actions:
+                  - type: regex_find_all
+                    pattern: '^UC[A-Za-z0-9_-]{22}$'
+                    format: "{base_url}/channel/{0}/featured"
+              - name: recommendations > link
+                type: string
+                pointer: /videoDetails/videoId
+                actions: *video_link
+              - *player
+      - name: _playlist_entry
+        type: string
+        actions:
+          - *video_input_json
+          - type: format_text
+            argument: >-
+              const entry = entryInput({}.url);
+              if (entry.kind === "playlist") document.write("{base_url}/playlist?list=" + entry.id + "&hl={locale_language}&gl={locale_country}");
+          - *feed_exec_js
+          - *unwrap_js
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            request_headers: *consent_headers
+            pre_process:
+              - type: extract_json
+                start: 'var ytInitialData ='
+            row_pointer: /
+            entries:
+              - *source
+              - name: title
+                type: string
+                pointer: /metadata/playlistMetadataRenderer/title
+              - name: description
+                type: string
+                pointer: /microformat/microformatDataRenderer/description
+              - name: img/landscape > link
+                type: string
+                pointer: /microformat/microformatDataRenderer/thumbnail
+                actions: *largest_thumbnail
+              - name: media-type
+                type: string
+                actions:
+                  - type: format_text
+                    argument: video/show/serie
+              - name: link
+                type: string
+                actions:
+                  - *video_input_json
+                  - type: format_text
+                    argument: 'document.write("{base_url}/playlist?list=" + entryInput({}.url).id);'
+                  - *feed_exec_js
+                  - *unwrap_js
+              - name: count-season
+                type: number
+                actions:
+                  - type: format_text
+                    argument: "1"
+              - name: seasons
+                type: object[]
+                pointer: /metadata/playlistMetadataRenderer
+                entries:
+                  - name: label
+                    type: string
+                    pointer: /title
+                  - name: link
+                    type: string
+                    actions:
+                      - *video_input_json
+                      - type: format_text
+                        argument: 'document.write("{base_url}/playlist?list=" + entryInput({}.url).id);'
+                      - *feed_exec_js
+                      - *unwrap_js
+    post_process:
+      - type: extract_regex_items
+        source: description
+        target: players
+        target_field: chapters
+        # The dash some descriptions put between the timestamp and the title ("0:00 - Intro") is not part of the title.
+        pattern: '(?mR)^[ \t]*([0-9]{1,3}(?::[0-5][0-9]){1,2})[ \t]+(?:[-–—][ \t]*)?(\S[^\r\n]*?)[ \t]*$'
+        entries:
+          - name: start
+            type: number
+            capture_group: 1
+            actions:
+              - type: normalize_duration
+          - name: title
+            type: string
+            capture_group: 2
+          - name: type
+            type: string
+            actions:
+              - type: format_text
+                argument: chapter
+      - type: offset_items_field
+        source: players
+        nested_source: chapters
+        field: start
+        target: end
+        offset: 1
+        default_field: duration
+      - type: remove_fields
+        fields: [_playability_validation, _entry_validation, _video_entry, _playlist_entry]
+
+  - name: get_category
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{query_url}"
+    request_headers: *consent_headers
+    request_url_actions:
+      - *video_input_json
+      - type: format_text
+        argument: 'document.write(categoryUrl({}.url) + "?hl={locale_language}&gl={locale_country}");'
+      - *feed_exec_js
+      - *unwrap_js
+    pre_process:
+      - type: extract_json
+        start: 'var ytInitialData ='
+    row_pointer: /
+    media_types: *media_types
+    entries:
+      - *source
+      - name: channel > name
+        type: string
+        pointer: /metadata/channelMetadataRenderer/title
+      - name: channel > logo
+        type: string
+        pointer: /metadata/channelMetadataRenderer/avatar
+        actions: *largest_thumbnail
+      - name: _channel_id
+        type: string
+        pointer: /metadata/channelMetadataRenderer/externalId
+        actions:
+          - type: extract_variables
+            pattern: '^(UC[A-Za-z0-9_-]{22})$'
+            name: "@youtube_channel_id"
+            value: "{1}"
+      - name: categories
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer
+        entries:
+          - name: key
+            type: string
+            pointer: /endpoint/commandMetadata/webCommandMetadata/url
+            actions:
+              - type: regex_find_all
+                pattern: '/(featured|videos|playlists)(?:[?].*)?$'
+                format: "{1}"
+          - name: label
+            type: string
+            pointer: /title
+          - name: request > query_url
+            type: string
+            pointer: /
+            actions:
+              - type: format_text
+                argument: >-
+                  const tab = {};
+                  const url = tab.endpoint?.commandMetadata?.webCommandMetadata?.url || "";
+                  const channel = tab.endpoint?.browseEndpoint?.browseId || "";
+                  const match = /\/(featured|videos|playlists)(?:[?].*)?$/.exec(url);
+                  if (match && /^UC[A-Za-z0-9_-]{22}$/.test(channel))
+                    document.write("{base_url}/channel/" + channel + "/" + match[1]);
+              - *exec_js
+              - *unwrap_js
+      - name: banners > entries
+        type: object[]
+        pointer: /
+        entries:
+          - name: key
+            type: string
+            pointer: /metadata/channelMetadataRenderer/externalId
+          - name: title
+            type: string
+            pointer: /metadata/channelMetadataRenderer/title
+          - name: description
+            type: string
+            pointer: /metadata/channelMetadataRenderer/description
+          - name: image
+            type: string
+            pointer: /header/pageHeaderRenderer/content/pageHeaderViewModel/banner/imageBannerViewModel/image
+            actions: *largest_thumbnail
+          - name: image
+            type: string
+            select: first
+            pointer: /header/c4TabbedHeaderRenderer/banner
+            actions: *largest_thumbnail
+          - name: subtitle
+            type: string
+            pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/channelVideoPlayerRenderer/title/runs/*/text
+            select: first
+          - name: link
+            type: string
+            pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/channelVideoPlayerRenderer/videoId
+            select: first
+            actions: *video_link
+          - name: media-type
+            type: string
+            actions:
+              - type: format_text
+                argument: video
+          - name: video-kind > kind
+            type: string
+            actions:
+              - type: format_text
+                argument: video
+          - name: video-kind > image
+            type: string
+            pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/channelVideoPlayerRenderer/videoId
+            select: first
+            actions:
+              - type: regex_find_all
+                pattern: '^[A-Za-z0-9_-]{11}$'
+                format: "https://i.ytimg.com/vi/{0}/hqdefault.jpg"
+          - name: players
+            type: object[]
+            pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/channelVideoPlayerRenderer
+            entries: *player_fields
+      - name: sections
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/shelfRenderer
+        entries:
+          - name: _visible
+            type: boolean
+            pointer: /
+            actions:
+              - type: format_text
+                argument: >-
+                  const shelf = {};
+                  const items = shelf.content?.horizontalListRenderer?.items || [];
+                  document.write(items.some(item => item.gridChannelRenderer || item.videoRenderer
+                    || ["LOCKUP_CONTENT_TYPE_VIDEO", "LOCKUP_CONTENT_TYPE_PLAYLIST"].includes(item.lockupViewModel?.contentType)));
+              - *exec_js
+              - *unwrap_js
+          - name: key
+            type: string
+            pointer: /
+            actions:
+              - type: format_text
+                argument: 'const link = shelfLink({}); if (link) document.write(link);'
+              - *feed_exec_js
+              - *unwrap_js
+          - name: label
+            type: string
+            pointer: /title
+            actions:
+              - type: format_text
+                argument: 'const title = {}; document.write(title.simpleText || (title.runs || []).map(run => run.text || "").join(""));'
+              - *exec_js
+              - *unwrap_js
+          - name: link
+            type: string
+            pointer: /
+            actions:
+              - type: format_text
+                argument: 'document.write(shelfLink({}));'
+              - *feed_exec_js
+              - *unwrap_js
+          - name: entries
+            type: object[]
+            pointer: /content/horizontalListRenderer/items/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+            entries: *lockup_feed_fields
+          - name: entries
+            type: object[]
+            pointer: /content/horizontalListRenderer/items/*/gridChannelRenderer
+            entries: *channel_card_fields
+          - name: entries
+            type: object[]
+            pointer: /content/horizontalListRenderer/items/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_PLAYLIST]/lockupViewModel
+            entries: *playlist_card_fields
+          - name: entries
+            type: object[]
+            pointer: /content/horizontalListRenderer/items/*/videoRenderer
+            entries: *legacy_feed_fields
+      - name: sections
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*[tabRenderer/selected=true]/tabRenderer/content/richGridRenderer
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: videos
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Videos
+          - name: link
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/channel/{@youtube_channel_id}/videos"
+              - type: replace_variables
+          - name: entries
+            type: object[]
+            pointer: /contents/*[richItemRenderer/content/lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/richItemRenderer/content/lockupViewModel
+            entries: *lockup_feed_fields
+          - name: entries
+            type: object[]
+            pointer: /contents/*/richItemRenderer/content/videoRenderer
+            entries: *legacy_feed_fields
+          - name: next_url
+            type: string
+            pointer: /
+            actions:
+              - type: format_text
+                argument: >-
+                  const grid = {};
+                  const items = grid.contents || grid.items || [];
+                  const token = items.map(item => item.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token
+                    || item.continuationItemViewModel?.continuationCommand?.innertubeCommand?.continuationCommand?.token)
+                    .find(token => typeof token === "string" && token) || "";
+                  const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
+                  const input = feedInput({url: "{base_url}/channel/{@youtube_channel_id}/videos", page: "{page}"}, client);
+                  document.write(feedNext(input, client, token));
+              - type: replace_variables
+              - *feed_exec_js
+              - *unwrap_js
+      - name: sections
+        type: object[]
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*[tabRenderer/selected=true]/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/gridRenderer
+        entries:
+          - name: key
+            type: string
+            actions:
+              - type: format_text
+                argument: playlists
+          - name: label
+            type: string
+            actions:
+              - type: format_text
+                argument: Playlists
+          - name: link
+            type: string
+            actions:
+              - type: format_text
+                argument: "{base_url}/channel/{@youtube_channel_id}/playlists"
+              - type: replace_variables
+          - name: entries
+            type: object[]
+            pointer: /items/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_PLAYLIST]/lockupViewModel
+            entries: *playlist_card_fields
+          - name: entries
+            type: object[]
+            pointer: /items/*/gridPlaylistRenderer
+            entries: *legacy_playlist_fields
+          - name: next_url
+            type: string
+            pointer: /
+            actions:
+              - type: format_text
+                argument: >-
+                  const grid = {};
+                  const items = grid.contents || grid.items || [];
+                  const token = items.map(item => item.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token
+                    || item.continuationItemViewModel?.continuationCommand?.innertubeCommand?.continuationCommand?.token)
+                    .find(token => typeof token === "string" && token) || "";
+                  const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
+                  const input = feedInput({url: "{base_url}/channel/{@youtube_channel_id}/playlists", page: "{page}"}, client);
+                  document.write(feedNext(input, client, token));
+              - type: replace_variables
+              - *feed_exec_js
+              - *unwrap_js
+    post_process:
+      - type: filter_items
+        source: sections
+        field: _visible
+        pattern: '^false$'
+        keep_matching: false
+      - type: filter_fields
+        source: sections
+        field: _visible
+        pattern: '.+'
+        remove: [_visible]
+      - type: filter_fields
+        source: sections
+        field: key
+        pattern: '^https://'
+        remove: [entries]
+      - type: filter_items
+        source: categories
+        field: request > query_url
+        pattern: '^https://'
+      - type: derive_pagination
+        source: sections
+        next_value_field: next_url
+        next_param: query_url
+      - type: remove_fields
+        fields: [_channel_id]
+
+  - name: get_recommendations
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{base_url}/youtubei/v1/next"
+    request_method: post
+    request_headers: *json_headers
+    row_pointer: /
+    media_types: *media_types
+    request_body_actions:
+      - *feed_input_json
+      - type: format_text
+        argument: >-
+          const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
+          document.write(JSON.stringify(feedBody(feedInput({}, client), "related", client)));
+      - *feed_exec_js
+      - *unwrap_js
+    entries: *feed_page_entries
+    post_process:
+      - type: merge_items_by_field
+        source: entries
+        field: link
+      - type: derive_pagination
+        next_value_field: next_url
+        next_param: query_url
+      - type: remove_fields
+        fields: [key, label, link]
+
+  - name: get_season
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{base_url}/youtubei/v1/browse"
+    request_method: post
+    request_headers: *json_headers
+    row_pointer: /
+    request_body_actions:
+      - *feed_input_json
+      - type: format_text
+        argument: >-
+          const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
+          document.write(JSON.stringify(feedBody(feedInput({}, client), "playlist", client)));
+      - *feed_exec_js
+      - *unwrap_js
+    entries:
+      - name: have_more
+        type: boolean
+        actions:
+          - type: format_text
+            argument: "false"
+      - name: current_page
+        type: number
+        actions:
+          - type: format_text
+            argument: "{page}"
+      - name: episodes
+        type: object[]
+        nullable: false
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+        entries: *playlist_episode_fields
+      - name: episodes
+        type: object[]
+        nullable: false
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+        entries: *legacy_episode_fields
+      - name: episodes
+        type: object[]
+        nullable: false
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/playlistVideoListRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+        entries: *playlist_episode_fields
+      - name: episodes
+        type: object[]
+        nullable: false
+        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/playlistVideoListRenderer/contents/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+        entries: *legacy_episode_fields
+      - name: episodes
+        type: object[]
+        nullable: false
+        pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+        entries: *playlist_episode_fields
+      - name: episodes
+        type: object[]
+        nullable: false
+        pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+        entries: *legacy_episode_fields
+      - name: episodes
+        type: object[]
+        nullable: false
+        pointer: /onResponseReceivedActions/*/reloadContinuationItemsCommand/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+        entries: *playlist_episode_fields
+      - name: episodes
+        type: object[]
+        nullable: false
+        pointer: /onResponseReceivedActions/*/reloadContinuationItemsCommand/continuationItems/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+        entries: *legacy_episode_fields
+      - name: next_url
+        type: string
+        pointer: /
+        actions:
+          - type: format_text
+            argument: >-
+              const data = {};
+              const kind = "playlist";
+              document.write(JSON.stringify(feedToken(data, kind)));
+          - *feed_exec_js
+          - *unwrap_js
+          - type: extract_variables
+            pattern: '^("[A-Za-z0-9_%=+/-]{0,8192}")$'
+            name: "@youtube_feed_token_json"
+            value: "{1}"
+          - *feed_input_json
+          - type: format_text
+            argument: >-
+              const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
+              document.write(feedNext(feedInput({}, client), client, {@youtube_feed_token_json}));
+          - type: replace_variables
+          - *feed_exec_js
+          - *unwrap_js
+    post_process:
+      - type: filter_items
+        source: episodes
+        field: duration
+        pattern: '^[1-9][0-9]*$'
+      - type: derive_pagination
+        entries_field: episodes
+        next_value_field: next_url
+        next_param: query_url
+
+  - name: resolve_stream
+    scraper_type: json
+    base_url: "{base_url}"
+    query_url: "{base_url}/youtubei/v1/visitor_id?prettyPrint=false"
+    request_method: post
+    request_headers: *visionos_headers
+    request_body_actions:
+      - &visionos_input
+        type: build_json
+        fields:
+          client: {json_parameter: visionos_client_json}
+          url: {string_parameter: query_url}
+      - type: format_text
+        argument: >-
+          const input = {};
+          videoId(input.url);
+          document.write(JSON.stringify({context: {client: input.client,
+            request: {internalExperimentFlags: [], useSsl: true}, user: {lockedSafetyMode: false}}}));
+      - *video_input_exec
+      - *unwrap_js
+    row_pointer: /
+    entries:
+      # Prefer the watch page's larger storyboard; native player metadata remains a fallback.
+      - name: _storyboard_request
+        type: string
+        actions:
+          - *video_input_json
+          - type: format_text
+            argument: 'document.write("{base_url}/watch?v=" + videoId({}.url) + "&hl={locale_language}&gl={locale_country}");'
+          - *video_input_exec
+          - *unwrap_js
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            optional: true
+            pre_process:
+              - type: extract_json
+                start: 'var ytInitialPlayerResponse ='
+            row_pointer: /
+            entries:
+              - *storyboard
+      - name: _player_body
+        type: string
+        pointer: /
+        actions:
+          - type: extract_field
+            path: /responseContext/visitorData
+          - type: extract_variables
+            pattern: '^([A-Za-z0-9_%=-]{1,8192})$'
+            name: "@youtube_visitor_data"
+            value: "{1}"
+          - *visionos_input
+          - type: format_text
+            argument: >-
+              const input = {};
+              const visitorData = "{@youtube_visitor_data}";
+              if (!/^[A-Za-z0-9_%=-]{1,8192}$/.test(visitorData))
+                throw new Error("Missing or invalid YouTube visitor data");
+              input.client.visitorData = visitorData;
+              document.write(JSON.stringify({videoId: videoId(input.url), cpn: nonce(16),
+                contentCheckOk: true, racyCheckOk: true, context: {client: input.client,
+                  request: {internalExperimentFlags: [], useSsl: true}, user: {lockedSafetyMode: false}}}));
+          - type: replace_variables
+          - type: exec_js
+            timeout_ms: 500
+            inject_html_scripts: false
+            scripts: [*normalize_video, *random_nonce]
+          - *unwrap_js
+      - name: _player_request
+        type: string
+        pointer: /responseContext/visitorData
+        actions:
+          - *video_input_json
+          - *video_input_script
+          - *video_input_exec
+          - *unwrap_js
+          - type: format_text
+            argument: 'document.write("{player_api_url}/player?prettyPrint=false&id={}&t=" + nonce(12));'
+          - type: exec_js
+            timeout_ms: 500
+            inject_html_scripts: false
+            scripts: [*random_nonce]
+          - *unwrap_js
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            request_method: post
+            request_headers: *visionos_headers
+            request_body_actions:
+              - type: format_text
+                argument: "{_player_body}"
+            row_pointer: /
+            entries:
+              - name: _playability_validation
+                type: boolean
+                pointer: /
+                actions:
+                  - *video_input_json
+                  - *video_input_script
+                  - *video_input_exec
+                  - *unwrap_js
+                  - *remember_video_id
+                  - type: extract_field
+                    path: ""
+                  - type: format_text
+                    argument: >-
+                      const data = {};
+                      if (data.videoDetails?.videoId !== "{@youtube_video_id}" || data.playabilityStatus?.status !== "OK" || !data.streamingData || data.videoDetails?.isLiveContent)
+                        throw new Error("YouTube native playback unavailable: client rejected, restricted or live video");
+                      if (!data.streamingData.hlsManifestUrl && !data.streamingData.dashManifestUrl)
+                        throw new Error("YouTube native playback requires a usable HLS or DASH manifest");
+                      document.write(true);
+                  - type: replace_variables
+                  - *exec_js
+                  - *unwrap_js
+              - name: subtitles
+                type: object[]
+                pointer: /captions/playerCaptionsTracklistRenderer/captionTracks/*
+                entries:
+                  - name: lang
+                    type: string
+                    pointer: /languageCode
+                  - name: label
+                    type: string
+                    pointer: /name
+                    actions:
+                      - type: format_text
+                        argument: >-
+                          const name = {};
+                          document.write(name.simpleText || (name.runs || []).map(run => run.text || "").join(""));
+                      - *exec_js
+                      - *unwrap_js
+                  - name: auto_translate
+                    type: boolean
+                    pointer: /
+                    actions:
+                      - type: format_text
+                        argument: 'document.write({}.kind === "asr");'
+                      - *exec_js
+                      - *unwrap_js
+                  - name: link
+                    type: string
+                    pointer: /
+                    actions:
+                      - type: format_text
+                        argument: >-
+                          const track = {};
+                          const url = track.baseUrl || "";
+                          if (/^https:\/\/www\.youtube\.com\/api\/timedtext\?/.test(url)) {
+                            const parts = url.split("?");
+                            const query = parts[1].split("&").filter(part => part && !part.startsWith("fmt="));
+                            query.push("fmt=vtt");
+                            document.write(parts[0] + "?" + query.join("&"));
+                          }
+                      - *exec_js
+                      - *unwrap_js
+                      - type: resolve_url
+                        proxy: true
+                        proxy_headers:
+                          Referer: "https://www.youtube.com/"
+                        proxy_replace_all:
+                          - pattern: '(?m)^((?:[0-9]{2,}:)?[0-9]{2}:[0-9]{2}\.[0-9]{3}[ \t]+-->[ \t]+(?:[0-9]{2,}:)?[0-9]{2}:[0-9]{2}\.[0-9]{3})[ \t]+align:start[ \t]+position:0%([ \t\r]|$)'
+                            replacement: '${1}${2}'
+                            content_types: [text/vtt]
+              - *storyboard
+              - name: streams
+                type: object[]
+                pointer: /streamingData
+                entries:
+                  - name: type
+                    type: string
+                    actions:
+                      - type: format_text
+                        argument: hls
+                  - name: url
+                    type: string
+                    pointer: /hlsManifestUrl
+                    actions:
+                      - type: regex_find_all
+                        pattern: '^https://[^\s]+$'
+                        format: "{0}"
+              - name: streams
+                type: object[]
+                pointer: /streamingData
+                entries:
+                  - name: type
+                    type: string
+                    actions:
+                      - type: format_text
+                        argument: dash
+                  - name: url
+                    type: string
+                    pointer: /dashManifestUrl
+                    actions:
+                      - type: regex_find_all
+                        pattern: '^https://[^\s]+$'
+                        format: "{0}"
+    post_process:
+      - type: filter_items
+        source: storyboard
+        field: url
+        pattern: '.+'
+      - type: sort_items
+        source: storyboard
+        field: width
+        method: desc
+      - type: merge_items_by_field
+        source: storyboard
+        field: _selection_key
+      - type: filter_fields
+        source: storyboard
+        field: url
+        pattern: '.+'
+        remove: [_selection_key]
+      - type: filter_items
+        source: streams
+        field: url
+        pattern: '^https://'
+      - type: remove_fields
+        fields: [_storyboard_request, _player_body, _player_request, _playability_validation]

@@ -415,6 +415,11 @@ action, pas aux requêtes HTTP.
 | `cloudflare_smart` | Tente de contourner Cloudflare intelligemment |
 | `cloudflare_browser` | Utilise un navigateur pour contourner Cloudflare |
 
+`direct` sélectionne le moteur HTTP sans traitement Cloudflare ; il ne contourne
+pas le transport de routage Arachnea configuré. Une erreur `proxy attempt failed`
+peut donc aussi désigner un échec de route directe via le core proxy interne,
+sans prouver la sélection d’un proxy distant.
+
 ### Profils User-Agent (`user_agent_profile`)
 
 | Valeur | Description |

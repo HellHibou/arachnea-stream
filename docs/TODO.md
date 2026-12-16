@@ -3,6 +3,9 @@
 Ce fichier suit les tâches DNS, HTTP et proxy prévues qui restent pertinentes pour l'espace de travail serveur. Il doit être mis à jour lorsque des tâches sont ajoutées, terminées, déplacées vers un outil de suivi ou rendues obsolètes par des décisions de conception ultérieures.
 
 ## Streaming
+
+- Qualifier la lecture native YouTube avant d’activer la source YAML par défaut : catalogue, chaînes complètes, playlists en saisons, recommandations paginées, HLS VISIONOS, sous-titres WebVTT et storyboard livrés. Le composant Chrome vérifie le décodage vidéo, les qualités au démarrage en français, les sous-titres et l’aperçu au survol. Restent le son audible, le déplacement dans la vidéo, le proxy applicatif authentifié, l’expiration et Tauri depuis le réseau de déploiement ; ajouter un contrat de vérification uniquement sur demande explicite : [implémentation et limites](../server/crates/arachnea-stream/README.md#experimental-youtube-source).
+- YouTube : accueil public, pages de chaîne, recommandations et pagination des rubriques livrés. Le timeout signalé sur `JDG` reste à reproduire dans la session applicative ; les deux pages de recherche et les quatre rubriques passent avec le core de routage dynamique en diagnostic isolé : [suivi](../server/crates/arachnea-stream/README.md#experimental-youtube-source).
 - Pour les vidéo sans storyboard, ajouter la possibilité de créé automatiquement des vignettes de storyboard tel que le fait odysee.
 - Ajouter gestion du volume: Normalisation  + boost du volume
 - Ajouter gestion HDR

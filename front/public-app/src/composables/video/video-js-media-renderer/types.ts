@@ -587,6 +587,8 @@ export type VhsHandlerHandle = {
       playlists?: VhsPlaylist[]
     }
   }
+  /** Returns the compatible renditions discovered in the active manifest. */
+  representations?: () => QualityLevelRepresentation[]
   /** Current estimated system bandwidth in bits per second. */
   systemBandwidth?: number
   /**

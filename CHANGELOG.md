@@ -140,6 +140,13 @@
 
 #### Added
 
+- YouTube channel Home/Videos/Playlists navigation, channel banner/logo, featured banner video and editorial shelves. Playlist cards open as one-season entries with ordered playable episodes.
+
+- YouTube video details link to an internal channel Videos page and deferred provider recommendations, with channel/recommendation pagination and current video lockup cards.
+
+- YouTube native resolution exposes available caption tracks as proxied WebVTT and signed multi-page sprite storyboards with provider timing and grid geometry.
+
+- Disabled experimental YouTube YAML source with anonymous video search, context-bound continuations, validated video URLs, details and deferred VISIONOS visitor bootstrap/HLS resolution. Catalogue, resolution and sample media resources are verified; browser/Tauri playback qualification remains required before activation.
 - Administered public accounts with Argon2id passwords, temporary-password replacement, revocable sessions and native credential storage. Passwords accept 4–128 Unicode scalar values; sessions expire after 30 idle days with throttled renewal writes.
 - Account-owned profiles and profile-local homes, sections, bookmarks and preferences in one `profiles.sqlite3` database, with strict validation, revision checks, atomic reorders, quotas and cascading deletion. Category references support title overrides and category-owned banners/sections.
 - Embedded profile avatars covering seven theme colors, people, streaming objects and animals, with editable SVG sources and 512 × 512 PNG exports.
@@ -174,6 +181,14 @@
 - Ghostwire is no longer compiled or initialized by Stream.
 
 #### Fixed
+
+- YouTube entry publication dates use the normalized date format, detail artwork selects the largest advertised thumbnail, and playback prefers higher-resolution watch-page storyboards with native player metadata as a fallback.
+- YouTube entry details expose the video publication date and description-derived chapters, with chapter ends taken from the next timestamp or the video duration.
+- Activated YouTube sources advertise a static home with deferred Music, Science, Gaming and Documentaries rails. YAML-owned `next_url` continuations reuse the existing frontend pagination path.
+
+- YouTube subtitle proxy URLs carry a YAML-defined WebVTT replacement rule that removes `align:start position:0%` from cue timing lines.
+
+- HLS manifest proxy rewriting also covers absolute `URI` attributes, keeping separate audio, subtitle, key and initialization resources on the inherited proxy path.
 
 - RMC+ authentication uses the current Connect/Cognito and authenticated BFF flow. Catalogs restore home categories, editorial collections, public thematic URLs, banners, season/replay rails, series metadata and artwork; live listings use the guide EPG with channel programs.
 - Kick category cards expose displayable artwork, entry channel attribution links to the channel's live catalogue, and banner/entry playback preserves absolute HLS URLs until resolver proxying, including child-manifest URL rewriting.
@@ -317,6 +332,8 @@
 
 #### Changed
 
+- Season episode pagination follows optional provider `next_url` continuations during manual loading, bookmark lookup and cross-season navigation.
+
 - Players consume the structured `streams[]` / `quality` contract, shared metadata and resolved subtitle fallback across entries, episodes, live streams, trailers and banners. Compatible variant switches retain playback state.
 - Episode autoplay, chapter autoskip, quality and Expanded/Compact defaults are stored on the current device; track choices and subtitle appearance remain profile-backed. Autoplay/skip changes persist immediately.
 - Settings use a scrollable single-column layout with sticky navigation and responsive control rows. Audio and subtitle priorities use the shared language catalog.
@@ -328,6 +345,8 @@
 - Entry/player, Video.js/DASH, storage, API-client and styling internals are split into focused modules while retaining public entry points.
 
 #### Fixed
+
+- Restored audio/subtitle choices wait for initial HLS audio loading, allowing VHS to discover qualities before applying the preferred language. Multi-audio playback no longer needs a manual language switch to populate the quality menu.
 
 - Bookmark restoration loads deferred players and later season pages, waits for in-flight pagination and restores the saved selection before fallback. Cross-season autoplay reuses pages already loaded by its playable-episode probe.
 - Chapters declared on a resolver player are kept and installed when the resolved stream returns none, matching the existing storyboard and subtitle fallback.

@@ -3,5 +3,6 @@
   { "path": "twitch.yaml", "enabled": true },
   { "path": "kick.yaml", "enabled": true },
   { "path": "rumble.yaml", "enabled": true },
-  { "path": "bitchute.yaml", "enabled": true }
+  { "path": "bitchute.yaml", "enabled": true },
+  { "path": "youtube.yaml", "enabled": false }
 ]

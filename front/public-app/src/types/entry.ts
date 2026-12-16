@@ -216,6 +216,8 @@ export interface EntryEpisodePage {
   haveMore: boolean
   /** The episodes on the current page. */
   episodes: EntryEpisode[]
+  /** Optional provider URL to request for the next page. */
+  nextUrl?: string | null
 }
 
 /**
