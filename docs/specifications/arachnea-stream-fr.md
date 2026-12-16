@@ -834,6 +834,13 @@ initial reste l’identité de la saison. Sans `next_url`, le client réutilise
 ce lien initial avec la page suivante. La pagination manuelle, la recherche
 d’un favori et la navigation entre saisons suivent cette même règle.
 
+Pour YouTube, une demande directe de la page 2 peut utiliser l’URL canonique
+de la playlist. Le scraper récupère la page 1 pour obtenir le curseur, puis
+renvoie les épisodes de la page 2. Transmettre le `next_url` dans `season`
+permet de faire une seule requête à YouTube et reste nécessaire à partir de
+la page 3. Si vous construisez la requête HTTP à la main, encodez `season`
+pour que le fragment `#youtube_cursor=…` parvienne à l’API.
+
 #### Épisode
 
 | Champ YAML | Type | Description |

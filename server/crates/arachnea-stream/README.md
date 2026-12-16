@@ -56,7 +56,12 @@ renderers map to existing public cards. Recommendations load on demand and do
 not trigger another request in `get_entry`.
 
 Video details retain normalized publication dates, largest advertised thumbnails
-and description-derived chapters. Native playback uses VISIONOS HLS, WebVTT
+and description-derived chapters. They expose language labels from explicit
+audio and caption tracks and the channel avatar from the same watch-page
+response when available.
+YouTube playlist episodes and catalogue cards can provide relative publication
+ages, which cannot be mapped to an exact publication date. Audio language is
+typically absent from those responses. Native playback uses VISIONOS HLS, WebVTT
 captions and the largest available watch-page/native storyboard candidate.
 Live/restricted videos remain unsupported. Browser/Tauri playback, authenticated
 application proxying and URL expiry still require deployment qualification. The

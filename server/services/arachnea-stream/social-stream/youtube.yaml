@@ -83,6 +83,41 @@ shared:
       const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
       return Array.from({length}, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
     }
+  video_languages: &video_languages |-
+    function languageCodes(codes) {
+      return [...new Set(codes.filter(code => typeof code === "string"
+        && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(code)
+        && !/^(?:und|mul|zxx)$/i.test(code)))].join(",");
+    }
+  language_list: &language_list
+    type: regex_find_all
+    pattern: '(?i)[a-z]{2,3}(?:-[a-z0-9]{2,8})*'
+    format: "{0}"
+  image_selection: &image_selection |-
+    function largestImageUrl(image) {
+      const thumbnails = image?.thumbnails || image?.sources || [];
+      return thumbnails.filter(image => typeof image?.url === "string" && image.url
+        && image.width > 0 && image.height > 0)
+        .sort((a, b) => b.width * b.height - a.width * a.height)[0]?.url;
+    }
+  watch_json: &watch_json |-
+    function firstWatchObject(text) {
+      let depth = 0;
+      let quoted = false;
+      for (let index = 0; index < text.length; index++) {
+        const character = text[index];
+        if (quoted && character === "\\") {
+          index++;
+        } else if (character === '"') {
+          quoted = !quoted;
+        } else if (!quoted && character === "{") {
+          depth++;
+        } else if (!quoted && character === "}" && --depth === 0) {
+          return JSON.parse(text.slice(0, index + 1));
+        }
+      }
+      return null;
+    }
   section_input: &section_input |-
     function sectionInput(input) {
       if (typeof input.url !== "string" || input.url.length > 65536)
@@ -216,35 +251,35 @@ shared:
           - *unwrap_js
           - type: json_extract_text
             path: /interval
-  player: &player
-    name: players
-    type: object[]
-    pointer: /videoDetails
-    entries: &player_fields
-      - name: name
-        type: string
-        actions:
-          - type: format_text
-            argument: YouTube
-      - name: resolver > kind
-        type: string
-        actions:
-          - type: format_text
-            argument: scraper-query
-      - name: resolver > source
-        type: string
-        actions:
-          - type: format_text
-            argument: "{source}"
-      - name: resolver > proxy > rewrite_manifest_urls
-        type: boolean
-        actions:
-          - type: format_text
-            argument: "true"
-      - name: resolver > target_id
-        type: string
-        pointer: /videoId
-        actions: *video_link
+  player_fields: &player_fields
+    - &youtube_player_name
+      name: name
+      type: string
+      actions:
+        - type: format_text
+          argument: YouTube
+    - &youtube_player_kind
+      name: resolver > kind
+      type: string
+      actions:
+        - type: format_text
+          argument: scraper-query
+    - &youtube_player_source
+      name: resolver > source
+      type: string
+      actions:
+        - type: format_text
+          argument: "{source}"
+    - &youtube_player_manifest_rewrite
+      name: resolver > proxy > rewrite_manifest_urls
+      type: boolean
+      actions:
+        - type: format_text
+          argument: "true"
+    - name: resolver > target_id
+      type: string
+      pointer: /videoId
+      actions: *video_link
   feed_navigation: &feed_navigation |-
     function categoryUrl(url) {
       if (typeof url !== "string" || url.length > 2048) throw new Error("Invalid YouTube channel URL");
@@ -287,6 +322,15 @@ shared:
       if (typeof params !== "string" || params.length > 4096 || !/^[A-Za-z0-9_%=+/-]*$/.test(params))
         throw new Error("Invalid YouTube browse parameters");
       return {url: parts[0], kind, id, tab, params, page, token};
+    }
+    function seasonNeedsCursor(input) {
+      return Number(input.page) === 2 && !input.url.includes("#");
+    }
+    function seasonInput(input, client) {
+      if (!seasonNeedsCursor(input)) return feedInput(input, client);
+      const playlist = feedInput({url: input.url, page: 1}, client);
+      playlist.page = 2;
+      return playlist;
     }
     function feedBody(input, kind, client) {
       if (input.kind !== kind) throw new Error("Unexpected YouTube feed kind");
@@ -375,13 +419,13 @@ shared:
   largest_thumbnail: &largest_thumbnail
     - type: format_text
       argument: >-
-        const image = {};
-        const thumbnails = image.thumbnails || image.sources || [];
-        const largest = thumbnails.filter(image => typeof image.url === "string" && image.url
-          && image.width > 0 && image.height > 0)
-          .sort((a, b) => b.width * b.height - a.width * a.height)[0];
-        if (largest) document.write(largest.url);
-    - *exec_js
+        const url = largestImageUrl({});
+        if (url) document.write(url);
+    - &image_selection_exec
+      type: exec_js
+      timeout_ms: 500
+      inject_html_scripts: false
+      scripts: [*image_selection]
     - *unwrap_js
   video_fields: &video_fields
     - *source
@@ -1192,16 +1236,13 @@ queries:
           - *feed_exec_js
           - *unwrap_js
         sub_queries:
-          - scraper_type: json
+          - scraper_type: html
             target: parent
             request_headers: *consent_headers
-            pre_process:
-              - type: extract_json
-                start: 'var ytInitialPlayerResponse ='
-            row_pointer: /
+            row_selector: html
             entries:
-              - name: _playability_validation
-                type: boolean
+              - name: _watch_metadata
+                type: string
                 actions:
                   - *video_input_json
                   - *video_input_script
@@ -1212,42 +1253,117 @@ queries:
                     pattern: '^([A-Za-z0-9_-]{11})$'
                     name: "@youtube_video_id"
                     value: "{1}"
-                  - type: extract_field
-                    path: ""
+                  - type: get_response_body
+                  - type: regex_find_all
+                    pattern: '(?is)\A.*?<script\b[^>]*>\s*(?:(?:var|let|const)\s+)?(?:ytInitialPlayerResponse|window(?:\.ytInitialPlayerResponse|\[\s*["'']ytInitialPlayerResponse["'']\s*\]))\s*=\s*(\{.*?)</script\s*>'
+                    format: "{1}"
+                  - &quote_watch_json
+                    type: regex_replace_all
+                    pattern: '["\\]'
+                    replacement: '\$0'
+                  - &protect_watch_placeholders
+                    type: regex_replace_all
+                    pattern: '\{@'
+                    replacement: '\u007b@'
+                  - &fold_watch_json_whitespace
+                    type: regex_replace_all
+                    pattern: '[\r\n]'
+                    replacement: " "
                   - type: format_text
                     argument: >-
-                      const data = {};
-                      if (data.videoDetails?.videoId !== "{@youtube_video_id}" || data.playabilityStatus?.status !== "OK" || !data.videoDetails
-                        || data.videoDetails.isLiveContent)
+                      const player = firstWatchObject("{}");
+                      const video = player?.videoDetails;
+                      if (!video || video.videoId !== "{@youtube_video_id}" || player.playabilityStatus?.status !== "OK"
+                        || video.isLiveContent)
                         throw new Error("YouTube video unavailable, restricted or live");
-                      document.write(true);
+                      const streams = player.streamingData;
+                      const audioTracks = [...(streams?.adaptiveFormats || []), ...(streams?.formats || [])]
+                        .map(format => format?.audioTrack).filter(track => typeof track?.id === "string");
+                      audioTracks.sort((a, b) => Number(Boolean(b.audioIsDefault)) - Number(Boolean(a.audioIsDefault)));
+                      const captionTracks = player.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+                      document.write(JSON.stringify({
+                        title: video.title,
+                        description: video.shortDescription,
+                        duration: video.lengthSeconds,
+                        publishDate: player.microformat?.playerMicroformatRenderer?.publishDate,
+                        thumbnail: largestImageUrl(video.thumbnail),
+                        author: video.author,
+                        channelId: video.channelId,
+                        audio: languageCodes(audioTracks.map(track => track.id.split(".")[0])),
+                        subtitles: languageCodes(captionTracks.map(track => track?.languageCode))
+                      }));
                   - type: replace_variables
-                  - *exec_js
+                  - type: exec_js
+                    timeout_ms: 500
+                    inject_html_scripts: false
+                    scripts: [*watch_json, *video_languages, *image_selection]
                   - *unwrap_js
+                  - type: extract_variables
+                    pattern: '^(\{.*\})$'
+                    name: "@youtube_watch_metadata"
+                    value: "{1}"
               - *source
               - name: title
                 type: string
-                pointer: /videoDetails/title
+                actions:
+                  - &watch_metadata_input
+                    type: format_text
+                    argument: "{@youtube_watch_metadata}"
+                  - &watch_replace_variables
+                    type: replace_variables
+                  - type: json_extract_text
+                    path: /title
               - name: description
                 type: string
-                pointer: /videoDetails/shortDescription
+                actions:
+                  - *watch_metadata_input
+                  - *watch_replace_variables
+                  - type: json_extract_text
+                    path: /description
               - name: release-date
                 type: string
-                pointer: /microformat/playerMicroformatRenderer/publishDate
                 actions:
+                  - *watch_metadata_input
+                  - *watch_replace_variables
+                  - type: json_extract_text
+                    path: /publishDate
                   - type: get_date
                     format: yyyy_mm_dd
+              - name: lang/audio
+                type: string[]
+                actions:
+                  - *watch_metadata_input
+                  - *watch_replace_variables
+                  - type: json_extract_text
+                    path: /audio
+                  - *language_list
+              - name: lang/subtitles
+                type: string[]
+                actions:
+                  - *watch_metadata_input
+                  - *watch_replace_variables
+                  - type: json_extract_text
+                    path: /subtitles
+                  - *language_list
               - name: duration
                 type: number
-                pointer: /videoDetails/lengthSeconds
+                actions:
+                  - *watch_metadata_input
+                  - *watch_replace_variables
+                  - type: json_extract_text
+                    path: /duration
               - name: link
                 type: string
-                pointer: /videoDetails/videoId
-                actions: *video_link
+                actions: &watch_video_link
+                  - type: format_text
+                    argument: "{@youtube_video_id}"
+                  - *watch_replace_variables
+                  - type: regex_find_all
+                    pattern: '^[A-Za-z0-9_-]{11}$'
+                    format: "{base_url}/watch?v={0}"
               - name: web-link
                 type: string
-                pointer: /videoDetails/videoId
-                actions: *video_link
+                actions: *watch_video_link
               - name: media-type
                 type: string
                 actions:
@@ -1255,23 +1371,71 @@ queries:
                     argument: video
               - name: img/landscape > link
                 type: string
-                pointer: /videoDetails/thumbnail
-                actions: *largest_thumbnail
+                actions:
+                  - *watch_metadata_input
+                  - *watch_replace_variables
+                  - type: json_extract_text
+                    path: /thumbnail
               - name: channel > name
                 type: string
-                pointer: /videoDetails/author
+                actions:
+                  - *watch_metadata_input
+                  - *watch_replace_variables
+                  - type: json_extract_text
+                    path: /author
               - name: channel > request > query_url
                 type: string
-                pointer: /videoDetails/channelId
                 actions:
+                  - *watch_metadata_input
+                  - *watch_replace_variables
+                  - type: json_extract_text
+                    path: /channelId
+                  - type: extract_variables
+                    pattern: '^(UC[A-Za-z0-9_-]{22})$'
+                    name: "@youtube_watch_channel_id"
+                    value: "{1}"
                   - type: regex_find_all
                     pattern: '^UC[A-Za-z0-9_-]{22}$'
-                    format: "{base_url}/channel/{0}/featured"
+                    format: "{base_url}/channel/{0}"
+              - name: channel > logo
+                type: string
+                select: first
+                actions:
+                  - type: get_response_body
+                  - type: regex_find_all
+                    # Bound the optional logo extraction independently of the size of the watch page.
+                    pattern: '(?s)"owner"\s*:\s*\{\s*"videoOwnerRenderer"\s*:\s*(\{.{0,8191})'
+                    format: "{1}"
+                  - *quote_watch_json
+                  - *protect_watch_placeholders
+                  - *fold_watch_json_whitespace
+                  - type: format_text
+                    argument: >-
+                      let owner;
+                      try { owner = firstWatchObject("{}"); } catch (error) { owner = null; }
+                      if (owner?.navigationEndpoint?.browseEndpoint?.browseId === "{@youtube_watch_channel_id}") {
+                        const logo = largestImageUrl(owner.thumbnail);
+                        if (logo) document.write(logo);
+                      }
+                  - *watch_replace_variables
+                  - type: exec_js
+                    timeout_ms: 500
+                    inject_html_scripts: false
+                    scripts: [*watch_json, *image_selection]
+                  - *unwrap_js
               - name: recommendations > link
                 type: string
-                pointer: /videoDetails/videoId
-                actions: *video_link
-              - *player
+                actions: *watch_video_link
+              - name: players
+                type: object[]
+                entries:
+                  - *youtube_player_name
+                  - *youtube_player_kind
+                  - *youtube_player_source
+                  - *youtube_player_manifest_rewrite
+                  - name: resolver > target_id
+                    type: string
+                    actions: *watch_video_link
       - name: _playlist_entry
         type: string
         actions:
@@ -1364,7 +1528,7 @@ queries:
         offset: 1
         default_field: duration
       - type: remove_fields
-        fields: [_playability_validation, _entry_validation, _video_entry, _playlist_entry]
+        fields: [_watch_metadata, _entry_validation, _video_entry, _playlist_entry]
 
   - name: get_category
     scraper_type: json
@@ -1692,7 +1856,7 @@ queries:
       - type: format_text
         argument: >-
           const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
-          document.write(JSON.stringify(feedBody(feedInput({}, client), "playlist", client)));
+          document.write(JSON.stringify(feedBody(seasonInput({}, client), "playlist", client)));
       - *feed_exec_js
       - *unwrap_js
     entries:
@@ -1706,55 +1870,74 @@ queries:
         actions:
           - type: format_text
             argument: "{page}"
+      - name: _season_paths
+        type: string
+        actions:
+          - *feed_input_json
+          - type: format_text
+            argument: 'document.write(seasonNeedsCursor({}) ? "/_unused/|/" : "/|/_unused/");'
+          - *feed_exec_js
+          - *unwrap_js
+          - type: extract_variables
+            pattern: '^(/[^|]*)\|(/[^|]*)$'
+            name: "@youtube_season_result_path"
+            value: "{1}"
+          - type: extract_variables
+            pattern: '^(/[^|]*)\|(/[^|]*)$'
+            name: "@youtube_season_seed_path"
+            value: "{2}"
       - name: episodes
         type: object[]
         nullable: false
-        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+        pointer: "{@youtube_season_result_path}contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel"
         entries: *playlist_episode_fields
       - name: episodes
         type: object[]
         nullable: false
-        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+        pointer: "{@youtube_season_result_path}contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer"
         entries: *legacy_episode_fields
       - name: episodes
         type: object[]
         nullable: false
-        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/playlistVideoListRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
+        pointer: "{@youtube_season_result_path}contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/playlistVideoListRenderer/contents/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel"
         entries: *playlist_episode_fields
       - name: episodes
         type: object[]
         nullable: false
-        pointer: /contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/playlistVideoListRenderer/contents/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
+        pointer: "{@youtube_season_result_path}contents/twoColumnBrowseResultsRenderer/tabs/*/tabRenderer/content/sectionListRenderer/contents/*/itemSectionRenderer/contents/*/playlistVideoListRenderer/contents/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer"
         entries: *legacy_episode_fields
-      - name: episodes
+      - &season_append_lockup_episodes
+        name: episodes
         type: object[]
         nullable: false
         pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
         entries: *playlist_episode_fields
-      - name: episodes
+      - &season_append_legacy_episodes
+        name: episodes
         type: object[]
         nullable: false
         pointer: /onResponseReceivedActions/*/appendContinuationItemsAction/continuationItems/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
         entries: *legacy_episode_fields
-      - name: episodes
+      - &season_reload_lockup_episodes
+        name: episodes
         type: object[]
         nullable: false
         pointer: /onResponseReceivedActions/*/reloadContinuationItemsCommand/continuationItems/*[lockupViewModel/contentType=LOCKUP_CONTENT_TYPE_VIDEO]/lockupViewModel
         entries: *playlist_episode_fields
-      - name: episodes
+      - &season_reload_legacy_episodes
+        name: episodes
         type: object[]
         nullable: false
         pointer: /onResponseReceivedActions/*/reloadContinuationItemsCommand/continuationItems/*[playlistVideoRenderer/isPlayable=true]/playlistVideoRenderer
         entries: *legacy_episode_fields
       - name: next_url
         type: string
-        pointer: /
-        actions:
-          - type: format_text
+        pointer: "{@youtube_season_result_path}"
+        actions: &season_next_url_actions
+          - &season_token_script
+            type: format_text
             argument: >-
-              const data = {};
-              const kind = "playlist";
-              document.write(JSON.stringify(feedToken(data, kind)));
+              document.write(JSON.stringify(feedToken({}, "playlist")));
           - *feed_exec_js
           - *unwrap_js
           - type: extract_variables
@@ -1765,10 +1948,51 @@ queries:
           - type: format_text
             argument: >-
               const client = {clientName: "WEB", clientVersion: "{web_client_version}", hl: "{locale_language}", gl: "{locale_country}"};
-              document.write(feedNext(feedInput({}, client), client, {@youtube_feed_token_json}));
+              document.write(feedNext(seasonInput({}, client), client, {@youtube_feed_token_json}));
           - type: replace_variables
           - *feed_exec_js
           - *unwrap_js
+      - name: _season_seed_token
+        type: string
+        pointer: "{@youtube_season_seed_path}"
+        actions:
+          - *season_token_script
+          - *feed_exec_js
+          - *unwrap_js
+          - type: extract_variables
+            pattern: '^("[A-Za-z0-9_%=+/-]{0,8192}")$'
+            name: "@youtube_season_seed_token"
+            value: "{1}"
+      - name: _season_continuation_request
+        type: string
+        pointer: "{@youtube_season_seed_path}"
+        actions:
+          - type: format_text
+            argument: 'if ({@youtube_season_seed_token}) document.write("{base_url}/youtubei/v1/browse");'
+          - type: replace_variables
+          - *exec_js
+          - *unwrap_js
+        sub_queries:
+          - scraper_type: json
+            target: parent
+            # Validate the combined result, since the seed response describes page 1.
+            optional: true
+            request_method: post
+            request_headers: *json_headers
+            request_body_actions:
+              - type: format_text
+                argument: >-
+                  {"context":{"client":{"clientName":"WEB","clientVersion":"{web_client_version}","hl":"{locale_language}","gl":"{locale_country}"}},"continuation":{_season_seed_token}}
+            row_pointer: /
+            entries:
+              - *season_append_lockup_episodes
+              - *season_append_legacy_episodes
+              - *season_reload_lockup_episodes
+              - *season_reload_legacy_episodes
+              - name: next_url
+                type: string
+                pointer: /
+                actions: *season_next_url_actions
     post_process:
       - type: filter_items
         source: episodes
@@ -1778,6 +2002,8 @@ queries:
         entries_field: episodes
         next_value_field: next_url
         next_param: query_url
+      - type: remove_fields
+        fields: [_season_paths, _season_seed_token, _season_continuation_request]
 
   - name: resolve_stream
     scraper_type: json
@@ -1894,6 +2120,12 @@ queries:
                   - type: replace_variables
                   - *exec_js
                   - *unwrap_js
+              - name: _description
+                type: string
+                pointer: /videoDetails/shortDescription
+              - name: duration
+                type: number
+                pointer: /videoDetails/lengthSeconds
               - name: subtitles
                 type: object[]
                 pointer: /captions/playerCaptionsTracklistRenderer/captionTracks/*
@@ -1997,5 +2229,30 @@ queries:
         source: streams
         field: url
         pattern: '^https://'
+      - type: extract_regex_items
+        source: _description
+        target: chapters
+        # The dash some descriptions put between the timestamp and the title ("0:00 - Intro") is not part of the title.
+        pattern: '(?mR)^[ \t]*([0-9]{1,3}(?::[0-5][0-9]){1,2})[ \t]+(?:[-–—][ \t]*)?(\S[^\r\n]*?)[ \t]*$'
+        entries:
+          - name: start
+            type: number
+            capture_group: 1
+            actions:
+              - type: normalize_duration
+          - name: title
+            type: string
+            capture_group: 2
+          - name: type
+            type: string
+            actions:
+              - type: format_text
+                argument: chapter
+      - type: offset_items_field
+        source: chapters
+        field: start
+        target: end
+        offset: 1
+        default_field: duration
       - type: remove_fields
-        fields: [_storyboard_request, _player_body, _player_request, _playability_validation]
+        fields: [_storyboard_request, _player_body, _player_request, _playability_validation, _description, duration]

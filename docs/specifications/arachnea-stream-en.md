@@ -807,6 +807,13 @@ season link remains its identity. Without `next_url`, the client reuses that
 original link and increments the page. Manual pagination, bookmark lookup and
 cross-season episode navigation follow the same rule.
 
+For YouTube, a direct page 2 request can use the canonical playlist URL.
+The scraper fetches page 1 to obtain the continuation and returns the episodes
+from page 2. Sending the returned `next_url` in `season` allows a single
+upstream request and is required for pages 3 and later. When building the HTTP
+query manually, encode `season` so the URL's `#youtube_cursor=…` fragment
+reaches the API.
+
 #### Episode
 
 | YAML field | Type | Description |

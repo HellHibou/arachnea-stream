@@ -184,6 +184,12 @@
 
 - YouTube entry publication dates use the normalized date format, detail artwork selects the largest advertised thumbnail, and playback prefers higher-resolution watch-page storyboards with native player metadata as a fallback.
 - YouTube entry details expose the video publication date and description-derived chapters, with chapter ends taken from the next timestamp or the video duration.
+- YouTube native stream resolution also extracts description-derived chapters from the player metadata, preserving chaptering for playlist episodes without an extra request.
+- YouTube entry channel links use the canonical channel URL without a trailing tab suffix.
+- YouTube video details include the channel logo from the watch page.
+- YouTube video details accept additional watch-page script formats and bound the optional channel logo extraction.
+- YouTube playlist episode requests for page 2 can recover the continuation from the canonical playlist URL.
+- YouTube video details expose audio and subtitle languages from track metadata already present on the watch page.
 - Activated YouTube sources advertise a static home with deferred Music, Science, Gaming and Documentaries rails. YAML-owned `next_url` continuations reuse the existing frontend pagination path.
 
 - YouTube subtitle proxy URLs carry a YAML-defined WebVTT replacement rule that removes `align:start position:0%` from cue timing lines.
