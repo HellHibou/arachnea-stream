@@ -1,4 +1,5 @@
 id: sibnet
+service_types: [arachnea-stream-hoster]
 title: Sibnet
 description:
   en: "Resolver for video.sibnet.ru"

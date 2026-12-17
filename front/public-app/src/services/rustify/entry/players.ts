@@ -1,3 +1,4 @@
+import { resolveMediaPageResolver } from '@/services/players'
 import type { EntryPlayer, EntryPlayerResolver } from '@/types/entry'
 
 import { call_api } from '../apiClient'
@@ -200,9 +201,11 @@ function normalizeEntryPlayerResolver(entry: JsonRecord): EntryPlayerResolver | 
  * Converts an entry-level trailer resolver descriptor into the shared player resolver model.
  *
  * @param entry Raw backend entry returned by `get_entry`.
- * @returns Trailer resolver, or null when the entry exposes a direct trailer URL.
+ * @returns Explicit trailer resolver, a generic legacy page resolver, or null for direct videos.
  */
 export function normalizeEntryTrailerResolver(entry: JsonRecord): EntryPlayerResolver | null {
   const trailer = readRecordList(entry.trailer)[0] ?? null
-  return trailer ? normalizeEntryPlayerResolver(trailer) : null
+  const explicit = trailer ? normalizeEntryPlayerResolver(trailer) : null
+  if (explicit) return explicit
+  return resolveMediaPageResolver(firstNonEmptyString([entry['video/trailer']]))
 }

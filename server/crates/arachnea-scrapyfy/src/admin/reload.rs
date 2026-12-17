@@ -6,8 +6,8 @@ use std::sync::Arc;
 use arachnea_core::persistence::TypedEntityStore;
 
 use crate::scrapyfy::{
-    load_service_catalog_detailed, PersistenceSourceEnabled, ScraperSourceEnabled,
-    ServiceCatalogFailureReason, SourceServiceRecord,
+    PersistenceSourceEnabled, ScraperSourceEnabled, ServiceCatalogFailureReason, ServiceInventory,
+    SourceServiceRecord,
 };
 
 use super::{AdminRuntimeAdapter, AdminServerSettingsReport, AdminServiceGroupConfig};
@@ -22,12 +22,24 @@ pub struct RuntimeReloadReport {
 }
 
 /// A service group whose manifest and activation state were validated.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ValidatedReloadGroup {
     /// Technical service-store identifier validated against the manifest.
     pub service_store_id: String,
     /// Manifest path that completed validation.
     pub manifest_path: String,
+    /// Immutable discovery generation that must also be used for reconstruction.
+    pub inventory: Arc<ServiceInventory>,
+}
+
+impl std::fmt::Debug for ValidatedReloadGroup {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ValidatedReloadGroup")
+            .field("service_store_id", &self.service_store_id)
+            .field("manifest_path", &self.manifest_path)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Outcome of one group inside a coordinated reload.
@@ -107,6 +119,7 @@ impl TrayReloadSummary {
 
 /// Coordinates generic validation and application-specific runtime rebuilds.
 pub struct ReloadCoordinator {
+    reload: tokio::sync::Mutex<()>,
     groups: Vec<AdminServiceGroupConfig>,
     source_enabled: Arc<dyn TypedEntityStore<SourceServiceRecord>>,
     adapter: Arc<dyn AdminRuntimeAdapter>,
@@ -126,40 +139,95 @@ impl ReloadCoordinator {
         adapter: Arc<dyn AdminRuntimeAdapter>,
     ) -> Self {
         Self {
+            reload: tokio::sync::Mutex::new(()),
             groups,
             source_enabled,
             adapter,
         }
     }
 
-    /// Validates and reloads every declared group in display order.
+    /// Validates one discovery generation before rebuilding each application runtime once.
+    ///
+    /// Shared runtime scopes publish only when all their groups pass validation and reconstruction.
+    /// Reports retain declaration order, and concurrent reload requests are serialized.
     pub async fn reload_all(&self) -> ReloadSummary {
+        let _reload = self.reload.lock().await;
         let policy = PersistenceSourceEnabled::with_typed_store(Arc::clone(&self.source_enabled));
-        let mut groups = Vec::with_capacity(self.groups.len());
-        for group in &self.groups {
-            let runtime = match prepare_group_reload(group, &policy).await {
-                Err(report) => report,
-                Ok(validated_group) => {
-                    match self.adapter.rebuild_validated_group(&validated_group).await {
-                        Ok(Some(report)) => report,
-                        Ok(None) => RuntimeReloadReport {
-                            applied: true,
-                            build_error: None,
-                        },
-                        Err(error) => RuntimeReloadReport {
-                            applied: false,
-                            build_error: Some(format!("{error:#}")),
-                        },
-                    }
-                }
-            };
-            groups.push(ReloadGroupReport {
-                service_store_id: group.service_store_id.clone(),
-                applied: runtime.applied,
-                build_error: runtime.build_error,
-            });
+        let mut catalogs = super::catalog::CatalogGeneration::default();
+        let mut validated = Vec::with_capacity(self.groups.len());
+        let mut batches: Vec<(Option<&'static str>, Vec<usize>)> = Vec::new();
+        for (index, group) in self.groups.iter().enumerate() {
+            validated.push(prepare_group_reload_with_catalogs(group, &policy, &mut catalogs).await);
+            let scope = self.adapter.shared_reload_scope(&group.service_store_id);
+            if let Some(batch) = batches
+                .iter_mut()
+                .find(|(existing, _)| scope.is_some() && *existing == scope)
+            {
+                batch.1.push(index);
+            } else {
+                batches.push((scope, vec![index]));
+            }
         }
-        ReloadSummary { groups }
+        let mut reports = vec![RuntimeReloadReport::default(); self.groups.len()];
+        for (_, indexes) in batches {
+            let failures = indexes
+                .iter()
+                .filter_map(|index| {
+                    validated[*index].as_ref().err().map(|report| {
+                        format!(
+                            "{}: {}",
+                            self.groups[*index].service_store_id,
+                            report.build_error.as_deref().unwrap_or("validation failed")
+                        )
+                    })
+                })
+                .collect::<Vec<_>>();
+            if !failures.is_empty() {
+                for index in indexes {
+                    reports[index] =
+                        validated[index].as_ref().err().cloned().unwrap_or_else(|| {
+                            RuntimeReloadReport {
+                                applied: false,
+                                build_error: Some(format!(
+                                    "Shared runtime reload rejected: {}",
+                                    failures.join("; ")
+                                )),
+                            }
+                        });
+                }
+                continue;
+            }
+            let groups = indexes
+                .iter()
+                .filter_map(|index| validated[*index].as_ref().ok().cloned())
+                .collect::<Vec<_>>();
+            let report = match self.adapter.rebuild_validated_groups(&groups).await {
+                Ok(Some(report)) => report,
+                Ok(None) => RuntimeReloadReport {
+                    applied: true,
+                    build_error: None,
+                },
+                Err(error) => RuntimeReloadReport {
+                    applied: false,
+                    build_error: Some(format!("{error:#}")),
+                },
+            };
+            for index in indexes {
+                reports[index] = report.clone();
+            }
+        }
+        ReloadSummary {
+            groups: self
+                .groups
+                .iter()
+                .zip(reports)
+                .map(|(group, report)| ReloadGroupReport {
+                    service_store_id: group.service_store_id.clone(),
+                    applied: report.applied,
+                    build_error: report.build_error,
+                })
+                .collect(),
+        }
     }
 
     /// Reloads groups and then applies pending REST settings when available.
@@ -210,17 +278,27 @@ pub async fn prepare_group_reload(
     group: &AdminServiceGroupConfig,
     policy: &PersistenceSourceEnabled,
 ) -> Result<ValidatedReloadGroup, RuntimeReloadReport> {
-    let catalog = match load_service_catalog_detailed(&group.manifest_path, &group.service_store_id)
-    {
-        Ok(catalog) => catalog,
-        Err(error) => {
-            return Err(RuntimeReloadReport {
-                applied: false,
-                build_error: Some(format!("{error:#}")),
-            });
-        }
-    };
+    prepare_group_reload_with_catalogs(
+        group,
+        policy,
+        &mut super::catalog::CatalogGeneration::default(),
+    )
+    .await
+}
 
+/// Validates a group against the discovery generation shared by the current reload request.
+async fn prepare_group_reload_with_catalogs(
+    group: &AdminServiceGroupConfig,
+    policy: &PersistenceSourceEnabled,
+    catalogs: &mut super::catalog::CatalogGeneration,
+) -> Result<ValidatedReloadGroup, RuntimeReloadReport> {
+    let inventory = catalogs
+        .inventory(group)
+        .map_err(|error| RuntimeReloadReport {
+            applied: false,
+            build_error: Some(format!("{error:#}")),
+        })?;
+    let catalog = inventory.catalog(&group.service_store_id);
     let defaults = catalog
         .entries
         .iter()
@@ -260,5 +338,6 @@ pub async fn prepare_group_reload(
     Ok(ValidatedReloadGroup {
         service_store_id: group.service_store_id.clone(),
         manifest_path: group.manifest_path.clone(),
+        inventory,
     })
 }

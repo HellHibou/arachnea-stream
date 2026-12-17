@@ -28,6 +28,11 @@ const props = withDefaults(defineProps<Props>(), {
   backgroundImageClasses: () => ({}),
 })
 
+const emit = defineEmits<{
+  /** Emitted after the decorative renderer exhausts its variants. */
+  'source-error': [src: string]
+}>()
+
 /** Delay in milliseconds between automatic background media rotations. */
 const AUTO_ROTATION_DELAY_MS = 20000
 
@@ -313,6 +318,7 @@ onBeforeUnmount(() => {
       :aria-hidden="true"
       :tab-index="-1"
       @playback-ended="handleBackgroundVideoPlaybackEnded"
+      @source-error="emit('source-error', activeBackgroundVideoSource.src)"
     />
   </BackgroundVideoFrame>
 

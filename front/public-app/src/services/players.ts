@@ -1,4 +1,4 @@
-import type { ResolvedPlayerSubtitle, EntryResolvedPlayerStream, EntryPlayerVideoStoryboard } from '@/types/entry'
+import type { EntryPlayerResolver, ResolvedPlayerSubtitle, EntryResolvedPlayerStream, EntryPlayerVideoStoryboard } from '@/types/entry'
 
 /**
  * Resolved media source for iframe-based player rendering.
@@ -6,6 +6,8 @@ import type { ResolvedPlayerSubtitle, EntryResolvedPlayerStream, EntryPlayerVide
 export interface ResolvedIframeMediaSource {
   /** The renderer type for this source. */
   renderer: 'iframe'
+  /** Requires explicit acceptance for this source, including when allowlisted or in unsafe mode. */
+  requiresConfirmation?: boolean
   /** The URL to embed in the iframe. */
   src: string
 }
@@ -301,53 +303,6 @@ function resolveAbsoluteUrl(value: string | null): string | null {
 }
 
 /**
- * Normalizes a YouTube link into an embeddable URL.
- *
- * @param value Raw YouTube URL returned by the backend.
- * @returns Safe embed URL when the value targets YouTube.
- */
-export function resolveYoutubeEmbedUrl(value: string | null): string | null {
-  if (!value) {
-    return null
-  }
-
-  try {
-    const candidateUrl = extractEmbeddedUrl(
-      value,
-      /(https?:\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com\/[^"'\s<>]+|youtu\.be\/[^"'\s<>]+))/i,
-    ) ?? extractAbsoluteUrl(value) ?? resolveProtocolRelativeUrl(value) ?? value
-    const url = new URL(candidateUrl)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      return null
-    }
-    const host = url.hostname.toLocaleLowerCase()
-
-    if (host === 'youtu.be') {
-      const videoId = url.pathname.split('/').filter(Boolean)[0]
-      return videoId ? `https://www.youtube.com/embed/${videoId}` : null
-    }
-
-    if (
-      host === 'youtube.com' || host.endsWith('.youtube.com') ||
-      host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com')
-    ) {
-      if (url.pathname.startsWith('/embed/')) {
-        return url.toString()
-      }
-
-      if (url.pathname === '/watch') {
-        const videoId = url.searchParams.get('v')
-        return videoId ? `https://www.youtube.com/embed/${videoId}` : null
-      }
-    }
-  } catch {
-    return null
-  }
-
-  return null
-}
-
-/**
  * Normalizes a direct video asset URL returned by the backend.
  *
  * @param value Raw video URL returned by the backend.
@@ -355,6 +310,23 @@ export function resolveYoutubeEmbedUrl(value: string | null): string | null {
  */
 export function resolveNativeVideoUrl(value: string | null): string | null {
   return resolveNativeVideoAsset(value)?.src ?? null
+}
+
+/**
+ * Adapts a page URL to the generic backend resolver while preserving direct video assets.
+ * @param value Legacy media URL or protocol-relative page URL.
+ * @returns Generic resolver descriptor, or null for direct videos and invalid targets.
+ */
+export function resolveMediaPageResolver(value: string | null): EntryPlayerResolver | null {
+  if (!value || resolveNativeVideoAsset(value)) return null
+  try {
+    const url = new URL(resolveProtocolRelativeUrl(value) ?? value)
+    return ['http:', 'https:'].includes(url.protocol)
+      ? { kind: 'stream-resolver', targetId: url.toString() }
+      : null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -366,14 +338,6 @@ export function resolveNativeVideoUrl(value: string | null): string | null {
 export function resolveIframeMediaSource(value: string | null): ResolvedIframeMediaSource | null {
   if (!value) {
     return null
-  }
-
-  const embedUrl = resolveYoutubeEmbedUrl(value)
-  if (embedUrl) {
-    return {
-      renderer: 'iframe',
-      src: embedUrl,
-    }
   }
 
   const absoluteUrl = resolveAbsoluteUrl(value)
@@ -396,14 +360,6 @@ export function resolveIframeMediaSource(value: string | null): ResolvedIframeMe
 export function resolvePlayerMediaSource(value: string | null): ResolvedPlayerMediaSource | null {
   if (!value) {
     return null
-  }
-
-  const embedUrl = resolveYoutubeEmbedUrl(value)
-  if (embedUrl) {
-    return {
-      renderer: 'iframe',
-      src: embedUrl,
-    }
   }
 
   const nativeVideoAsset = resolveNativeVideoAsset(value)
@@ -467,64 +423,16 @@ export function resolveBackendStreamMediaSource(stream: EntryResolvedPlayerStrea
 }
 
 /**
- * Normalizes a YouTube link into a background-safe embed URL.
- *
- * The returned URL autoplays muted, loops, hides controls, and disables
- * interactions so it can be used as a decorative full-page background.
- *
- * @param value Raw or embedded YouTube URL.
- * @returns Safe background embed URL when the value targets YouTube.
- */
-export function resolveYoutubeBackgroundEmbedUrl(value: string | null): string | null {
-  const embedUrl = resolveYoutubeEmbedUrl(value)
-
-  if (!embedUrl) {
-    return null
-  }
-
-  try {
-    const url = new URL(embedUrl)
-    const videoId = url.pathname.split('/').filter(Boolean)[1]
-
-    url.searchParams.set('autoplay', '1')
-    url.searchParams.set('controls', '0')
-    url.searchParams.set('disablekb', '1')
-    url.searchParams.set('fs', '0')
-    url.searchParams.set('loop', '1')
-    url.searchParams.set('modestbranding', '1')
-    url.searchParams.set('mute', '1')
-    url.searchParams.set('playsinline', '1')
-    url.searchParams.set('rel', '0')
-
-    if (videoId) {
-      url.searchParams.set('playlist', videoId)
-    }
-
-    return url.toString()
-  } catch {
-    return null
-  }
-}
-
-/**
  * Resolves one raw media value into the renderer used by decorative background videos.
  *
  * @param value Raw media URL returned by the backend.
- * @returns Resolved player source describing whether to render an iframe or a video.
+ * @returns Native video source, or null so unresolved targets retain their background image.
  */
 export function resolveBackgroundMediaSource(
   value: string | null,
 ): ResolvedPlayerMediaSource | null {
   if (!value) {
     return null
-  }
-
-  const embedUrl = resolveYoutubeBackgroundEmbedUrl(value)
-  if (embedUrl) {
-    return {
-      renderer: 'iframe',
-      src: embedUrl,
-    }
   }
 
   const nativeVideoAsset = resolveNativeVideoAsset(value)

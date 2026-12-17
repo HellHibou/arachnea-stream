@@ -1,5 +1,11 @@
 # arachnea-stream-hoster YAML authoring specification
 
+Declare `service_types: [arachnea-stream-hoster]` at the YAML root. The bundled
+`services/services.json` inventory imports the existing group manifests; explicit
+service types determine registration independently of the directory. Legacy YAML
+without this field inherits the configured manifest branch group. Discovery,
+identity and multitype rules are described in the [common specification](arachnea-scrapyfy-en.md#16-service-registration-servicesjson).
+
 ## 1. Responsibility and prerequisites
 
 This group recognizes external video embed pages and extracts playable streams.
@@ -12,7 +18,7 @@ Use [the stream specification](arachnea-stream-en.md) for player descriptors and
 public playback metadata. These documents contain the authoring contract; no
 source lookup is needed.
 
-Place one collection per hoster in `server/services/arachnea-stream-hoster/`.
+By convention, place hoster collections in `server/services/arachnea-stream-hoster/`.
 Register its file in that directory's `services.json`:
 
 ```json
@@ -39,12 +45,14 @@ The equivalent legacy object form uses `resolver > kind: stream-resolver` and
 
 | Query | Recommended scraper type | Inputs | Required useful output |
 |---|---|---|---|
-| `can_resolve_url` | `static` | `url`, `origine` | Nonblank scalar `resolver` when the URL matches |
-| `can_resolve_html` | `static` or `html` | `url`, `origine`, `html` | Nonblank scalar `resolver` when the document matches |
-| `resolve_stream` | `html`, `json` or `text` | `url`, `origine`; `html` only in the HTML fallback phase | One row with `streams`, or a terminal `error_message` |
+| `can_resolve_url` | `static` | `url`, `query_url`, `origine` | Nonblank scalar `resolver` when the URL matches |
+| `can_resolve_html` | `static` or `html` | `url`, `query_url`, `origine`, `html` | Nonblank scalar `resolver` when the document matches |
+| `resolve_stream` | `html`, `json` or `text` | `url`, `query_url`, `origine`; `html` only in the HTML fallback phase | One row with `streams`, or a terminal `error_message` |
 
 `url` is the original target for direct recognition/extraction and the final
-URL after redirects for HTML recognition/extraction. `origine` is deliberately
+URL after redirects for HTML recognition/extraction. `query_url` is an alias of that
+same target, including when a query's declarative `query_url` points at a different
+API endpoint; request URL resolution does not replace the runtime input. `origine` is deliberately
 spelled this way: scheme, hostname and optional port, without a trailing path.
 `html` is the fetched document, not a URL. Common `service_*` metadata parameters
 and `{source}` are also available. Do not assume catalogue search or pagination
@@ -96,7 +104,7 @@ and proxies the result. Use the exact underscore spellings shown.
 | Field | YAML output type | Required / meaning |
 |---|---|---|
 | `streams` | `object[]` | Required nonempty variants; no source IDs |
-| `streams > url` | `string` | Required absolute media URL |
+| `streams > url` | `string` | Required HTTP(S) URL, or an already wrapped URL under the configured application proxy path |
 | `streams > type` | `string` | Required canonical format: hls, dash, mp4, webm or ogg |
 | `streams > quality`, `streams > lang` | `string` | Optional quality label and language |
 | `streams > stream_headers` | `object` | Internal per-variant upstream headers |
@@ -129,6 +137,37 @@ For media-specific redirects or replacement rules, `resolve_url` also supports
 `proxy_follow_redirects` and `proxy_replace_all`; their complete syntax is in the
 common specification. Inspect the generated URLs rather than adding a second
 manual proxy prefix.
+
+Catalogue `scraper-query` and generic `stream-resolver` now share the selected-source
+execution pipeline: runtime inputs, query execution, terminal errors, response validation,
+conversion and proxying. Candidate recognition stays in this hoster facade. Technical
+failures can try another direct candidate; a nonblank YAML `error_message` stays terminal.
+
+For HLS children that need proxy headers and options, wrap the manifest with the
+existing `resolve_url` action using `proxy: true`, `proxy_headers` and
+`proxy_replace_all`. A rule matching absolute URL lines and quoted `URI` attributes
+can use `{proxy_inherited}` in its replacement so children inherit those options.
+Ordinary relative children keep resolving under the proxy path. Media URLs already
+wrapped by YAML retain their options without another prefix; other media URLs must
+use HTTP(S). No additional result field is required.
+
+YouTube declares both Stream and hoster roles in its one social-stream YAML and is
+enabled by default for both. Its static predicate uses the same video-ID validator as
+native extraction: watch URLs, youtu.be, shorts, embed, live URL forms and nocookie
+embeds are recognized. Channels, playlist-only links, spoofed hosts and invalid IDs
+are rejected. Recognition does not make HTTP requests; live content remains rejected
+by the native player response checks. YouTube configures inherited HLS rewriting through `resolve_url`.
+Its catalogue players retain `scraper-query`, independently of hoster activation.
+
+Frontend trailer handling remains provider-independent: consume a returned stream
+or `embed-link` through the generic player. If a producer needs an iframe fallback
+after failure, supply a stable embeddable target in its descriptor; the frontend
+does not convert provider page URLs. Trailer fallback requires confirmation outside
+`safe` mode; decorative backgrounds keep native video or artwork. Deploy the backend,
+complete inventory and rebuilt frontend together, preserving saved activation choices.
+The [qualification report](../dev-tracking/youtube-native-trailers-multi-service-analysis.md#6-qualification-de-livraison--18-décembre-2026)
+distinguishes authenticated Chrome verification from pending Tauri, audible-output,
+signed-URL expiry and deployment-network checks.
 
 ### Sprite metadata
 
@@ -205,6 +244,7 @@ selectors and domain must be adapted to the real provider; it is not a live sour
 
 ```yaml
 id: example-hoster
+service_types: [arachnea-stream-hoster]
 title: Example hoster
 description:
   en: "Extracts HTML5 media from the example host."

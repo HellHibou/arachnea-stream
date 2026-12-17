@@ -74,6 +74,7 @@ export function usePlayerSurface(props: VideoPlayerProps, attrs: ReturnType<type
    * @returns True when a persisted media surface should be kept during transition.
    */
   const shouldKeepMediaSurfaceMountedDuringTransition = computed(() =>
+    !props.showTrailerPlayer &&
     (props.preferPersistedMediaSurface || isPlayerSelectionChangePending.value) &&
     !props.mediaPlayerErrorMessage &&
     Boolean(lastResolvedMediaSource.value) &&
@@ -218,7 +219,7 @@ export function usePlayerSurface(props: VideoPlayerProps, attrs: ReturnType<type
    * @returns True when loading state should be shown.
    */
   const shouldRenderSurfaceLoadingState = computed(() =>
-    entryDetailsSurfaceMode.value === 'media' && props.isMediaPlayerLoading,
+    entryDetailsSurfaceMode.value !== null && props.isMediaPlayerLoading,
   )
 
   /**
@@ -227,7 +228,7 @@ export function usePlayerSurface(props: VideoPlayerProps, attrs: ReturnType<type
    * @returns True when error state should be shown.
    */
   const shouldRenderSurfaceErrorState = computed(() =>
-    entryDetailsSurfaceMode.value === 'media' &&
+    entryDetailsSurfaceMode.value !== null &&
     Boolean(props.mediaPlayerErrorMessage) &&
     !activeSurfaceSource.value,
   )

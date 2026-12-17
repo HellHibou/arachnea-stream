@@ -1,4 +1,5 @@
 id: vidara
+service_types: [arachnea-stream-hoster]
 title: Vidara
 description:
   en: "Resolver for Vidara-compatible embed pages"

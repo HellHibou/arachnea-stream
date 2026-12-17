@@ -1,4 +1,5 @@
 id: uqload
+service_types: [arachnea-stream-hoster]
 title: Uqload
 description:
   en: "Resolver for uqload.<any 2-3 letter TLD> (uqload.is, uqload.com, uqload.to, uqload.ws, uqload.co, uqload.vc, uqload.net, uqload.cx, …)"

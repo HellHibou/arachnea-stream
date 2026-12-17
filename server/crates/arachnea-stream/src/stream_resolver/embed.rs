@@ -123,28 +123,24 @@ impl StreamResolver<'_> {
         url: &str,
         html: &str,
     ) -> Result<bool> {
+        if !self.scraper_agregator.source_has_query(
+            STREAM_RESOLVER_GROUP_NAME,
+            service_name,
+            CAN_RESOLVE_HTML_QUERY_NAME,
+        ) {
+            return Ok(false);
+        }
         let params = self.build_resolver_params(url, Some(html));
         let results = self
             .scraper_agregator
-            .execute_query_async(
-                &RequestControlerContext::default(),
-                QueryParameters {
-                    cache_type: CacheType::NoCache,
-                },
+            .execute_query_on_source(
                 STREAM_RESOLVER_GROUP_NAME,
+                service_name,
                 CAN_RESOLVE_HTML_QUERY_NAME,
                 &params,
-                arachnea_scrapyfy::ScraperAggregationOptions {
-                    source_params: None,
-                    scrapper_list: Some(&vec![service_name.to_string()]),
-                    query_media_type_filter: None,
-                    fields_filters: None,
-                    source_field_name: None,
-                    operation: "can_resolve_html",
-                },
+                None,
             )
-            .await
-            .data;
+            .await?;
 
         Ok(results.into_iter().any(|entry| {
             entry
@@ -166,28 +162,24 @@ impl StreamResolver<'_> {
     /// # Returns
     /// `true` when the service reports that it can resolve the URL.
     pub(super) async fn can_resolve_url(&self, service_name: &str, url: &str) -> Result<bool> {
+        if !self.scraper_agregator.source_has_query(
+            STREAM_RESOLVER_GROUP_NAME,
+            service_name,
+            CAN_RESOLVE_URL_QUERY_NAME,
+        ) {
+            return Ok(false);
+        }
         let params = self.build_resolver_params(url, None);
         let results = self
             .scraper_agregator
-            .execute_query_async(
-                &RequestControlerContext::default(),
-                QueryParameters {
-                    cache_type: CacheType::NoCache,
-                },
+            .execute_query_on_source(
                 STREAM_RESOLVER_GROUP_NAME,
+                service_name,
                 CAN_RESOLVE_URL_QUERY_NAME,
                 &params,
-                arachnea_scrapyfy::ScraperAggregationOptions {
-                    source_params: None,
-                    scrapper_list: Some(&vec![service_name.to_string()]),
-                    query_media_type_filter: None,
-                    fields_filters: None,
-                    source_field_name: None,
-                    operation: "can_resolve_url",
-                },
+                None,
             )
-            .await
-            .data;
+            .await?;
 
         Ok(results.into_iter().any(|entry| {
             entry

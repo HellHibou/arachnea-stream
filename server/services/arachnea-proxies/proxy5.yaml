@@ -1,4 +1,5 @@
 id: proxy5
+service_types: [arachnea-proxies]
 title: Proxy5 free proxy list
 description:
   en: "Free public HTTP, HTTPS, SOCKS4 and SOCKS5 proxies aggregated by Proxy5 from third-party verified feeds."

@@ -21,7 +21,7 @@ use crate::scrapyfy::*;
 ///
 /// Deserializes from YAML to define how to extract a single field or a group of fields
 /// from a JSON row during scraping.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct JsonScraperEntryRaw {
     /// Field or group name.
     ///

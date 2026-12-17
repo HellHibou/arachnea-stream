@@ -32,19 +32,8 @@ impl ScrapyfyIpCountryDataProvider {
     ///
     /// * `scraper_agregator` - Aggregator whose configured sources and runtime handles are captured for provider queries.
     pub fn new(scraper_agregator: &mut ScraperAgregator) -> Self {
-        let preferred_config_path = format!(
-            "{}/{}/{}",
-            crate::DEFAULT_SERVICES_DIRECTORY,
-            IP_COUNTRY_GROUP_NAME,
-            "services.json"
-        );
-        if let Err(preferred_error) = scraper_agregator
-            .add_query_collection_from_config_json(IP_COUNTRY_GROUP_NAME, &preferred_config_path)
-        {
-            warn!(
-                error = %preferred_error,
-                "failed to load IP-country query collection"
-            );
+        if let Err(error) = scraper_agregator.ensure_provider_group(IP_COUNTRY_GROUP_NAME) {
+            warn!(error = %error, "failed to load IP-country query collection");
         }
 
         ScrapyfyIpCountryDataProvider {

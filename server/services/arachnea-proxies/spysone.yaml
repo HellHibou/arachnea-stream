@@ -1,4 +1,5 @@
 id: spysone
+service_types: [arachnea-proxies]
 title: Spys.one free proxy list
 description:
   en: "Free public proxies from Spys.one."

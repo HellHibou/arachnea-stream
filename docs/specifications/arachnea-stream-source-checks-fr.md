@@ -4,6 +4,15 @@ Ceci est le guide de rédaction complet pour la **version de schéma 1**. Il dé
 le chargeur et l'exécuteur implémentés. Il s'adresse aux humains et aux agents IA.
 Renommer ce guide ne change pas `schema_version: 1`.
 
+L’exécuteur sélectionne les fichiers de production indépendamment de leur activation
+runtime. Une source multitype conserve un seul fichier `source_config` ; les contrôles
+d’opérations catalogue ne remplacent pas ceux du rôle hébergeur, du décodage navigateur,
+de l’autorisation compte/proxy ou de Tauri. Dans l’application déployée, activer séparément
+le producteur catalogue et le rôle hébergeur requis. Le [bilan de livraison des trailers](../dev-tracking/youtube-native-trailers-multi-service-analysis.md#6-qualification-de-livraison--18-décembre-2026)
+décrit les commandes de résolution en ligne existantes et distingue les contrôles
+locaux des conditions de qualification restantes. Cette livraison n’ajoute pas de
+contrat de source ; en créer uniquement sur demande explicite.
+
 ## 1. Commandes : exécuter les tests
 
 Exécutez chaque commande de cette section **depuis la racine du dépôt**. Cargo doit

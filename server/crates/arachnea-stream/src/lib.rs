@@ -50,6 +50,34 @@ pub use arachnea_scrapyfy::{PROXY_ENABLED_KEY, PROXY_KEYS_KEY, PROXY_NETWORK_KEY
 /// Default group name used by the stream scraper crate.
 pub const STREAM_SERVICE_GROUP_NAME: &str = "arachnea-stream";
 
+/// Service groups replaced together by one Stream runtime generation.
+pub(crate) const STREAM_RUNTIME_SERVICE_GROUPS: [&str; 5] = [
+    STREAM_SERVICE_GROUP_NAME,
+    STREAM_RESOLVER_GROUP_NAME,
+    "arachnea-proxies",
+    "arachnea-ip-countries",
+    TRANSLATION_SERVICE_GROUP_NAME,
+];
+
+/// Stream operations exposed as capabilities by public service metadata.
+/// Resolver recognition and provider/internal helper queries are excluded.
+pub(crate) const STREAM_PUBLIC_QUERY_NAMES: [&str; 14] = [
+    "service_stream_metadata",
+    "load_home",
+    "get_category",
+    "get_section",
+    "get_banners",
+    "search",
+    "get_entry",
+    "get_recommendations",
+    "get_season",
+    "get_episode",
+    "get_players",
+    "resolve_stream",
+    "list_lives",
+    "get_live",
+];
+
 /// Persistence namespace containing administrator service activation overrides.
 pub use arachnea_scrapyfy::SERVICES_STORE_NAME as STREAM_SERVICES_STORE_NAME;
 

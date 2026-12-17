@@ -1,4 +1,5 @@
 id: twitch
+service_types: [arachnea-stream]
 title: Twitch
 logo: "https://assets.twitch.tv/assets/favicon-32-5c61aa63605bca4f740d.png"
 description:

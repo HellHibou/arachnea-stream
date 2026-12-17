@@ -118,7 +118,17 @@ impl TranslationCatalog {
         credentials_store: &dyn CredentialsStore,
     ) -> Self {
         let mut catalog = Self::default();
-        let entries = match load_service_catalog(manifest_path, group_name) {
+        let entries = match aggregator
+            .service_catalog(group_name)
+            .map(|catalog| {
+                if let Some(failure) = catalog.failures.first() {
+                    Err(anyhow::anyhow!("{}", failure.message))
+                } else {
+                    Ok(catalog.entries)
+                }
+            })
+            .unwrap_or_else(|| load_service_catalog(manifest_path, group_name))
+        {
             Ok(entries) => entries,
             Err(error) => {
                 catalog.push_diagnostic(

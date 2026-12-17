@@ -25,6 +25,13 @@ moins un service est mis en cache, et un échec est retenté à l’appel suivan
 enregistre WebVTT. Sans feature documentaire, le registre est vide et refuse les
 formats non pris en charge.
 
+Déclarer `service_types: [arachnea-translation]` à la racine du YAML.
+L’inventaire `services/services.json` importe les manifestes de groupes existants ;
+les types explicites déterminent l’inscription indépendamment du répertoire.
+Un ancien YAML sans ce champ hérite du groupe de la branche configurée. Les règles
+de découverte, d’identité et de services multitypes figurent dans la
+[spécification commune](arachnea-scrapyfy-fr.md#16-inscription-des-services-servicesjson).
+
 ## 1. Séparation des couches
 
 | Couche | Responsabilités | Interdictions |

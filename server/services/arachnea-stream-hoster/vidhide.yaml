@@ -1,4 +1,5 @@
 id: vidhide
+service_types: [arachnea-stream-hoster]
 title: VidHide
 description:
   en: "Resolver VidHide for minochinos.com"

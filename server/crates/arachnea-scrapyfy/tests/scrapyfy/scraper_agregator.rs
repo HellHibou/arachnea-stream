@@ -89,10 +89,146 @@ use std::collections::HashMap;
 
 #[tokio::test]
 async fn execute_query_async_keeps_successes_in_config_order() {
-    let (aggregator, dir) = setup_aggregator_sources(&[
-        ("first", &static_source("first", "first")),
+    let (mut aggregator, dir) = setup_aggregator_sources(&[
+        (
+            "first",
+            &static_source("first", "{marker}")
+                .replace(
+                    "queries:",
+                    r#"service_types: [test, secondary]
+parameters:
+  - name: marker
+    value: first
+    label: Marker
+    editor: {type: regex, pattern: '.*', message: Invalid marker}
+queries:"#,
+                )
+                .replace("value: {marker}", "value: \"{marker}\""),
+        ),
         ("second", &static_source("second", "second")),
     ]);
+
+    use crate::{ServiceGroupManifest, ServiceInventory, ServiceInventoryConfig};
+    std::fs::write(
+        dir.join("services.json"),
+        r#"[
+        {"path":"first.yaml"}, {"path":"second.yaml"}, {"path":"./first.yaml"}
+    ]"#,
+    )
+    .unwrap();
+    let mut config =
+        ServiceInventoryConfig::legacy(&dir.join("services.json").to_string_lossy(), "test");
+    for name in ["secondary", "unused"] {
+        config.groups.push(ServiceGroupManifest {
+            name: name.into(),
+            manifest_path: format!("{name}.json"),
+            replacement_path: None,
+        });
+    }
+    config.validate_group_names = true;
+    let parsed = std::cell::Cell::new(0);
+    let inventory = Arc::new(
+        ServiceInventory::discover_with(config.clone(), |_, bytes| {
+            parsed.set(parsed.get() + 1);
+            Ok(serde_yaml::from_slice(bytes)?)
+        })
+        .unwrap(),
+    );
+    assert_eq!(parsed.get(), 2);
+    assert_eq!(inventory.registrations("test").len(), 2);
+    assert!(Arc::ptr_eq(
+        &inventory.registrations("test")[0].definition,
+        &inventory.registrations("secondary")[0].definition
+    ));
+    aggregator.set_service_inventory(inventory.clone());
+    aggregator
+        .add_service_inventory_group(inventory.clone(), "test")
+        .unwrap();
+    aggregator
+        .add_service_inventory_group(inventory.clone(), "secondary")
+        .unwrap();
+    assert_eq!(
+        aggregator
+            .query_services()
+            .map(|group| group.name.as_str())
+            .collect::<Vec<_>>(),
+        ["test", "secondary"]
+    );
+    assert!(std::ptr::eq(
+        aggregator.get_query_collection("test", "first").unwrap(),
+        aggregator
+            .get_query_collection("secondary", "first")
+            .unwrap()
+    ));
+
+    let mut configured = ScraperAgregator::new_with_proxy_handle(SharedProxyConfigHandle::new());
+    crate::service_parameters_store::replace_parameter_values(
+        configured.service_parameters.as_ref(),
+        &crate::SourceServiceKey::new("secondary", "first"),
+        HashMap::from([("marker".into(), "changed".into())]),
+    )
+    .await
+    .unwrap();
+    configured
+        .add_service_inventory_group(inventory.clone(), "test")
+        .unwrap();
+    configured
+        .add_service_inventory_group(inventory.clone(), "secondary")
+        .unwrap();
+    assert!(!std::ptr::eq(
+        configured.get_query_collection("test", "first").unwrap(),
+        configured
+            .get_query_collection("secondary", "first")
+            .unwrap()
+    ));
+    for (group, expected) in [("test", "first"), ("secondary", "changed")] {
+        let rows = configured
+            .execute_query_on_source(group, "first", "probe", &HashMap::new(), None)
+            .await
+            .unwrap();
+        assert_eq!(value_from_row(&rows[0]), Some(expected));
+    }
+    let policy = Arc::new(crate::PersistenceSourceEnabled::with_typed_store(
+        crate::source_enabled::memory_source_store().unwrap(),
+    ));
+    policy
+        .set_enabled(&crate::SourceServiceKey::new("secondary", "first"), false)
+        .await
+        .unwrap();
+    let mut activation = ScraperAgregator::new_with_proxy_handle(SharedProxyConfigHandle::new());
+    activation.set_source_enabled(policy);
+    activation
+        .add_service_inventory_group(inventory.clone(), "test")
+        .unwrap();
+    activation
+        .add_service_inventory_group(inventory.clone(), "secondary")
+        .unwrap();
+    assert_eq!(
+        activation.source_names_in_group("test"),
+        ["first", "second"]
+    );
+    assert!(activation.source_names_in_group("secondary").is_empty());
+    assert_eq!(
+        activation
+            .service_catalog("secondary")
+            .unwrap()
+            .entries
+            .len(),
+        1
+    );
+
+    #[cfg(feature = "arachnea-proxy")]
+    {
+        let snapshot = aggregator.provider_snapshot(&["test", "secondary"]);
+        assert!(Arc::ptr_eq(
+            snapshot.service_inventory().unwrap(),
+            &inventory
+        ));
+        assert!(!std::ptr::eq(
+            snapshot.get_query_collection("test", "first").unwrap(),
+            aggregator.get_query_collection("test", "first").unwrap()
+        ));
+    }
 
     let result = aggregator
         .execute_query_async(
@@ -130,6 +266,67 @@ async fn execute_query_async_keeps_successes_in_config_order() {
         values.sort();
         assert_eq!(values, ["first", "second"]);
     }
+
+    std::fs::write(
+        dir.join("services.json"),
+        r#"[{"path":"first.yaml"}, {"path":"./first.yaml", "enabled":false}]"#,
+    )
+    .unwrap();
+    let conflicting = Arc::new(ServiceInventory::discover(config.clone()).unwrap());
+    for group in ["test", "secondary"] {
+        let failures = conflicting.catalog(group).failures;
+        assert_eq!(failures.len(), 1);
+        assert_eq!(
+            failures[0].reason,
+            crate::ServiceCatalogFailureReason::Duplicate
+        );
+        assert!(failures[0].message.contains("first.yaml"));
+        assert!(failures[0].message.contains("services.json"));
+    }
+    let mut rejected = ScraperAgregator::new_with_proxy_handle(SharedProxyConfigHandle::new());
+    assert!(rejected
+        .add_service_inventory_group(conflicting, "test")
+        .is_err());
+    assert!(rejected.source_names_in_group("test").is_empty());
+    std::fs::write(
+        dir.join("other.yaml"),
+        "id: first\nservice_types: [secondary]\nqueries: []\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("first.yaml"),
+        "id: first\nservice_types: [test]\nqueries: []\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("services.json"),
+        r#"[{"path":"first.yaml"}, {"path":"other.yaml"}]"#,
+    )
+    .unwrap();
+    let disjoint = ServiceInventory::discover(config.clone()).unwrap();
+    assert!(disjoint.validate_group("test").is_ok());
+    assert!(disjoint.validate_group("secondary").is_ok());
+    std::fs::write(
+        dir.join("other.yaml"),
+        "id: first\nservice_types: [test]\nqueries: []\n",
+    )
+    .unwrap();
+    let duplicate = ServiceInventory::discover(config.clone()).unwrap();
+    let error = duplicate.validate_group("test").unwrap_err().to_string();
+    assert!(error.contains("first.yaml") && error.contains("other.yaml"));
+    std::fs::write(dir.join("first.yaml"), "id: first\nservice_types: [test, secondary]\nqueries:\n  - {name: probe, scraper_type: static}\n  - {name: probe, scraper_type: static}\n").unwrap();
+    std::fs::write(dir.join("services.json"), r#"[{"path":"first.yaml"}]"#).unwrap();
+    let invalid = ServiceInventory::discover(config).unwrap();
+    for group in ["test", "secondary"] {
+        let error = invalid.validate_group(group).unwrap_err().to_string();
+        assert!(error.contains("Duplicate query probe") && error.contains("first.yaml"));
+    }
+    assert!(rejected
+        .add_query_collection_from_files_yaml(
+            "test",
+            vec![dir.join("missing.yaml").to_string_lossy().into_owned()]
+        )
+        .is_err());
     std::fs::remove_dir_all(dir).expect("test service directory should be removed");
 }
 

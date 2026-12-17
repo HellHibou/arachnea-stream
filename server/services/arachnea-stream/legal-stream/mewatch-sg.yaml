@@ -1,4 +1,5 @@
 id: mewatch-sg
+service_types: [arachnea-stream]
 title: mewatch
 logo: "https://static.mewatch.sg/favicon-192.png?v3"
 description:

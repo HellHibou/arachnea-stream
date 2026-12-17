@@ -191,11 +191,46 @@ npm run lint:css:fix
 
 ## Embedded media security
 
-YouTube embed normalization accepts HTTP(S) URLs on `youtube.com`,
-`youtube-nocookie.com`, their dot-separated subdomains, and the exact `youtu.be`
-short-link host. Lookalike suffix domains are not classified as YouTube and do
-not inherit its trust in `public/video-sources-whitelist.json`. Safe iframe mode
-continues to require an allowlisted source.
+An explicit entry `trailer` resolver takes priority over `video/trailer`. Legacy
+HTTP(S) page URLs, including cached responses, are adapted to `stream-resolver`;
+direct MP4/HLS resources keep native playback. Provider recognition and video URL
+handling belong to the backend resolver and source YAML, with no provider-specific
+conversion in the frontend player, banner or animated-background code.
+
+Resolution starts only when the main trailer surface or its background is needed.
+Both surfaces share a pending request and resolved native metadata. Entry or target
+changes and unmounting invalidate old responses. When both surfaces stop using the
+trailer, its resolved source is released so a later activation resolves it again.
+A native playback error renews the stream once before offering the generic fallback.
+
+An `embed-link` response is passed to the generic embedded player. Resolution or
+native playback failure can use the original trailer target as the embedded fallback;
+producers should supply an embeddable target when they need this path. Anime-Sama's
+YAML supplies a stable `/embed/<video-id>` target that the backend can also resolve
+natively. The frontend does not translate page URLs into provider-specific embed URLs.
+Fallback acceptance is tied to the current source, requires a click even in `unsafe`
+mode or when allowlisted, and remains blocked in `safe` mode. If the embed itself
+fails, the player shows an error until retried. Other primary/live embeds retain
+their ordinary security-mode rules.
+
+Banner page URLs are likewise adapted to generic resolver descriptors. Decorative
+surfaces keep native video or paired artwork; accepting a trailer fallback never
+loads a background iframe. Renderer failures restore the paired artwork.
+`Background.videoUrl` accepts direct video assets without host-specific processing.
+Its local `srcdoc` frame continues to host the internal Video.js renderer.
+
+The iframe allowlist compares exact hosts, case-sensitive path prefixes and any
+query parameters specified by an entry. It does not merge provider aliases, video
+IDs or URL forms. List each required hostname or URL explicitly.
+Local Chrome qualification on 2026-12-18 verified the real programme-entry and
+background components through an authenticated application proxy: decoded frames
+and audio bytes, seek, subtitles, storyboard readiness, five qualities and muted
+background looping. A generic embed fixture verified confirmation and target reset.
+Tauri, acoustically audible sound, natural signed-URL expiry and the complete
+production routing/profile flow remain deployment checks. See the
+[delivery qualification](../../docs/dev-tracking/youtube-native-trailers-multi-service-analysis.md#6-qualification-de-livraison--18-décembre-2026).
+Deploy this frontend with the matching backend and complete service inventory;
+reload the inventory and review persisted activation choices independently by group.
 
 ## Source homes
 

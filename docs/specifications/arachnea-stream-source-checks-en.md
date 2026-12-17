@@ -4,6 +4,15 @@ This is the complete authoring guide for **schema version 1**. It describes the
 implemented loader and runner. It is intended for humans and AI agents.
 Renaming this guide does not change `schema_version: 1`.
 
+The source runner selects production files independently of runtime activation.
+A multitype source still has one `source_config` file; catalogue operation checks do
+not replace hoster-role checks, browser decoding, account/proxy authorization or
+Tauri qualification. In a deployed app, enable the catalogue producer and required
+hoster role separately. See the [native trailer delivery qualification](../dev-tracking/youtube-native-trailers-multi-service-analysis.md#6-qualification-de-livraison--18-décembre-2026)
+for existing live resolver commands and the distinction between local checks and
+remaining deployment gates. No additional source-check contract is required by
+this delivery; add one only when explicitly requested.
+
 ## 1. Commands: run the tests
 
 Run every command in this section **from the repository root**. Cargo must be

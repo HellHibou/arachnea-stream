@@ -1,4 +1,5 @@
 id: anime-sama
+service_types: [arachnea-stream]
 metadata:
   languages: [fr]
   content_types: [movies, series]
@@ -15,7 +16,7 @@ http:
 # ############################################################################
 parameters:
   - name: base_url
-    value: https://anime-sama.to
+    value: https://anime-sama.tv
     description: Base URL used to resolve Anime-Sama requests.
     label: Base URL
     editor:
@@ -1014,20 +1015,26 @@ queries:
             pattern: '(?m)^[ \t]*panneauAnime\("[^"]+"\s*,\s*"([^"]+)"\);\s*$'
             format: "{1}"
           - type: resolve_url
-      # Trailer. The page has no static playable iframe: the modal video
-      # container is empty and `#bandeannonce` is only injected by JS at
-      # click time. The jQuery snippet setting its `src` is itself commented
-      # out in the HTML, so the only reliable source is the `data-youtube`
-      # video id on the "Bande-annonce" button.
-      - name: video/trailer
-        type: string
+      - name: trailer
+        type: object
         select: first
         selector: '[data-youtube]'
-        actions:
-          - type: get_attribut
-            argument: data-youtube
-          - type: format_text
-            argument: "https://www.youtube.com/watch?v={}"
+        entries:
+          - name: resolver
+            type: string
+            actions:
+              - type: format_text
+                argument: stream-resolver
+          - name: target
+            type: string
+            actions:
+              - type: get_attribut
+                argument: data-youtube
+              - type: regex_find_all
+                pattern: '^[A-Za-z0-9_-]{11}$'
+                format: '{0}'
+              - type: format_text
+                argument: "https://www.youtube.com/embed/{}"
       # Editorial "Oeuvres similaires" rail, already in the detail response: no
       # extra call is needed, so only `entries` is emitted (no `link`, no
       # pagination). The rail sits after the seasons and never mixes with them,
@@ -1042,6 +1049,11 @@ queries:
             selector: "div.as-carte"
             select: all
             entries: *entries_catalog_cards
+    post_process:
+      - type: filter_items
+        source: trailer
+        field: target
+        pattern: '^https://www\.youtube\.com/embed/[A-Za-z0-9_-]{11}$'
 
   # ---------------------------------------------------------------
   # Seasons and deferred players

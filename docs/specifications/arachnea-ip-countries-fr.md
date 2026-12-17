@@ -1,5 +1,12 @@
 # Spécification du format YAML arachnea-ip-countries
 
+Déclarer `service_types: [arachnea-ip-countries]` à la racine du YAML.
+L’inventaire `services/services.json` importe les manifestes de groupes existants ;
+les types explicites déterminent l’inscription indépendamment du répertoire.
+Un ancien YAML sans ce champ hérite du groupe de la branche configurée. Les règles
+de découverte, d’identité et de services multitypes figurent dans la
+[spécification commune](arachnea-scrapyfy-fr.md#16-inscription-des-services-servicesjson).
+
 ## 1. Aperçu
 
 Une collection arachnea-ip-countries déclare une ou plusieurs sources de
@@ -70,6 +77,7 @@ de test en direct.
 
 ```yaml
 id: example-geolocation
+service_types: [arachnea-ip-countries]
 title: "Example IP geolocation"
 description:
   en: "Fictional API illustrating country-code extraction for an IP address."

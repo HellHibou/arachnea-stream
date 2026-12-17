@@ -1,4 +1,5 @@
 id: vidzy
+service_types: [arachnea-stream-hoster]
 title: Vidzy
 description:
   en: "Resolver for Vidzy embed pages (vidzy.cc, vidzy.live, vidzy.com, vidzy.org)"

@@ -1,4 +1,5 @@
 id: savefiles
+service_types: [arachnea-stream-hoster]
 title: SaveFiles
 description:
   en: "Resolver for savefiles.com embed pages"

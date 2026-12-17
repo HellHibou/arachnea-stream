@@ -1,4 +1,5 @@
 id: embed4me
+service_types: [arachnea-stream-hoster]
 title: Embed4me
 description:
   en: "Resolver for lpayer.embed4me.com fragment embeds"

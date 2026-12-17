@@ -1,4 +1,5 @@
 id: vidmoly
+service_types: [arachnea-stream-hoster]
 title: VidMoly
 description:
   en: "Resolver for pour vidmoly.biz, vidmoly.net, vidmoly.to"

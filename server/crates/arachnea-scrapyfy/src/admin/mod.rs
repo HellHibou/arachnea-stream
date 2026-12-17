@@ -77,6 +77,8 @@ pub struct AdminServiceGroupConfig {
     /// Services manifest path, relative to application resources when not
     /// absolute.
     pub manifest_path: String,
+    /// Shared inventory discovery settings, including legacy branch replacements.
+    pub inventory_config: Option<Arc<crate::ServiceInventoryConfig>>,
 }
 
 /// Plaintext credential pair exchanged with the adapter.
@@ -93,6 +95,35 @@ pub type PlaintextCredentials = arachnea_core::persistence::credentials_store::S
 /// this contract without depending on a concrete application facade.
 #[async_trait]
 pub trait AdminRuntimeAdapter: Send + Sync {
+    /// Identifies groups rebuilt together by one atomic application runtime replacement.
+    ///
+    /// # Arguments
+    /// * `service_store_id` - Group requesting reconstruction.
+    ///
+    /// # Returns
+    /// A shared application runtime identifier, or `None` to reload this group independently.
+    fn shared_reload_scope(&self, _service_store_id: &str) -> Option<&'static str> {
+        None
+    }
+
+    /// Publishes one replacement for all validated groups in a shared runtime scope.
+    ///
+    /// # Arguments
+    /// * `groups` - Groups validated from the same reload request before any runtime hook runs.
+    ///
+    /// # Errors
+    /// Returns reconstruction failures. Shared scopes must override this method to publish atomically.
+    async fn rebuild_validated_groups(
+        &self,
+        groups: &[ValidatedReloadGroup],
+    ) -> anyhow::Result<Option<RuntimeReloadReport>> {
+        anyhow::ensure!(
+            groups.len() == 1,
+            "Shared runtime reload requires an atomic batch implementation"
+        );
+        self.rebuild_validated_group(&groups[0]).await
+    }
+
     /// Returns proxy configuration when supported by the executable.
     fn proxy_settings(&self) -> anyhow::Result<Option<proxy::ProxySettingsResponse>> {
         Ok(None)
@@ -553,3 +584,5 @@ impl AdminState {
         Ok(result)
     }
 }
+
+mod catalog;

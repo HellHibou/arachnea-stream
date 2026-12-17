@@ -33,7 +33,7 @@ fn default_html_row_concurrency() -> usize {
 ///
 /// Deserialized from YAML and converted into [`HtmlScraperQuery`] via
 /// [`TryFrom`].
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct HtmlScraperQueryRaw {
     /// Common configuration fields shared with JSON scraper.
     #[serde(flatten)]
@@ -286,7 +286,7 @@ impl Serialize for HtmlScraperQuery {
 /// but used at the query level for symmetry with JSON scraper.
 /// Currently HTML queries don't have root-level sub-queries, but this type
 /// is provided for future extensibility and code consistency.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct HtmlScraperSubQueryRaw {
     /// Common configuration fields shared with EntrySubQueryRaw.
     ///

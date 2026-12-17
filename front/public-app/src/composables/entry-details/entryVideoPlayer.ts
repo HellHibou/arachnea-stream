@@ -1,6 +1,5 @@
 import { computed, shallowRef, watch } from 'vue'
 import { t } from '@/i18n'
-import { resolvePlayerMediaSource } from '@/services/players'
 import type { EntryDetails } from '@/types/entry'
 import type { UseEntryVideoPlayerOptions } from './entryPlayerTypes'
 import { createEntryPlayerSelection } from './entryPlayerSelection'
@@ -111,11 +110,13 @@ export function entryVideoPlayer(options: UseEntryVideoPlayerOptions) {
     }
 
     activeVideoMode.value = 'trailer'
+    trailers.retry()
   }
 
-  /** Advances servers only for errors from the primary media surface. */
+  /** Routes renderer errors to the trailer or the selected primary server. */
   function handleMediaSourceError(): void {
-    if (activeVideoMode.value === 'media') handleStreamSourceError()
+    if (showTrailerPlayer.value && !showMediaPlayer.value) trailers.handleSourceError()
+    else handleStreamSourceError()
   }
 
   /**
@@ -142,7 +143,7 @@ export function entryVideoPlayer(options: UseEntryVideoPlayerOptions) {
   function applyLoadedEntryDefaults(nextDetails: EntryDetails): void {
     activeVideoMode.value = options.selectedPlayableItem.value || nextDetails.players.entries.length > 0
       ? 'media'
-      : (resolvePlayerMediaSource(nextDetails.trailerUrl) || nextDetails.trailerResolver ? 'trailer' : 'media')
+      : (hasTrailer.value ? 'trailer' : 'media')
     selection.applyLoadedEntryDefaults()
   }
 
@@ -189,8 +190,8 @@ export function entryVideoPlayer(options: UseEntryVideoPlayerOptions) {
     activePlayerId,
     mediaSource,
     mediaOpenUrl,
-    isMediaPlayerLoading,
-    mediaPlayerErrorMessage,
+    isMediaPlayerLoading: computed(() => showTrailerPlayer.value ? trailers.isLoading.value : isMediaPlayerLoading.value),
+    mediaPlayerErrorMessage: computed(() => showTrailerPlayer.value ? trailers.errorMessage.value : mediaPlayerErrorMessage.value),
     resolvedPlayerPosterUrl,
     trailerUrl,
     trailerMediaSource,

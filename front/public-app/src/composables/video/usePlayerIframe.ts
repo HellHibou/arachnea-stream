@@ -1,4 +1,4 @@
-import { computed, ref, watch, type ComputedRef } from 'vue'
+import { computed, shallowRef, watch, type ComputedRef } from 'vue'
 import type { ResolvedIframeMediaSource } from '@/services/players'
 import { t } from '@/i18n'
 import type { MediaIframeReferrerPolicy, VideoPlayerProps } from './playerTypes'
@@ -37,62 +37,44 @@ export function usePlayerIframe(props: VideoPlayerProps, options: PlayerIframeOp
   /**
    * Whether the user accepted loading the embedded iframe in confirmation mode.
    */
-  const isIframeConfirmationAccepted = ref(false)
+  const isIframeConfirmationAccepted = shallowRef(false)
 
   watch(
-    activeIframeSource,
-    (nextSource) => {
-      if (nextSource) {
-        isIframeConfirmationAccepted.value = false
-      }
-    },
+    () => [activeIframeSource.value?.src, activeIframeSource.value?.requiresConfirmation],
+    () => { isIframeConfirmationAccepted.value = false },
+    { flush: 'sync' },
   )
 
   /**
    * Indicates whether the embedded iframe should be rendered immediately.
    *
-   * Standalone surfaces always render iframes; restrictions apply only to
-   * entry details mode. In `unsafe` mode every embed renders, in `confirmation`
-   * mode an allowlisted or accepted source renders, and in `safe` mode only
-   * allowlisted sources render.
+   * Ordinary standalone embeds render directly; entry surfaces follow the configured
+   * security mode and allowlist. Sources requiring confirmation always need acceptance
+   * on an entry surface and remain blocked in safe mode.
    *
    * @returns True when the active iframe may be rendered.
    */
-  const shouldRenderIframe = computed(() =>
-    !isEntryDetailsMode.value ||
-    props.securityMode === 'unsafe' ||
-    (props.securityMode === 'confirmation' &&
-      (isIframeConfirmationAccepted.value || isActiveSourceAllowlisted.value)) ||
-    (props.securityMode === 'safe' && isActiveSourceAllowlisted.value),
-  )
+  const shouldRenderIframe = computed(() => {
+    if (activeIframeSource.value?.requiresConfirmation) {
+      return isEntryDetailsMode.value && props.securityMode !== 'safe' && isIframeConfirmationAccepted.value
+    }
+    return !isEntryDetailsMode.value || props.securityMode === 'unsafe' ||
+      (props.securityMode === 'confirmation' && (isIframeConfirmationAccepted.value || isActiveSourceAllowlisted.value)) ||
+      (props.securityMode === 'safe' && isActiveSourceAllowlisted.value)
+  })
 
-  /**
-   * Indicates whether the embedded iframe should be shown as a confirmation placeholder.
-   *
-   * @returns True when the entry details mode is 'confirmation', the confirmation
-   * has not been accepted, and the source is not allowed by the allowlist.
-   */
+  /** Offers explicit fallback acceptance even for allowlisted sources or unsafe mode. */
   const shouldShowIframeConfirmation = computed(() =>
-    isEntryDetailsMode.value &&
-    Boolean(activeIframeSource.value) &&
-    props.securityMode === 'confirmation' &&
-    !isIframeConfirmationAccepted.value &&
-    !isActiveSourceAllowlisted.value,
+    isEntryDetailsMode.value && Boolean(activeIframeSource.value) &&
+    props.securityMode !== 'safe' && !isIframeConfirmationAccepted.value &&
+    (activeIframeSource.value?.requiresConfirmation ||
+      (props.securityMode === 'confirmation' && !isActiveSourceAllowlisted.value)),
   )
 
-  /**
-   * Indicates whether the embedded iframe should be blocked entirely.
-   *
-   * In `safe` mode a blocked embed renders a placeholder only when its source is
-   * not allowlisted; allowlisted sources stay playable.
-   *
-   * @returns True when the entry details mode is 'safe' and the iframe source is not allowlisted.
-   */
+  /** Blocks confirmed-only sources in safe mode alongside ordinary untrusted embeds. */
   const shouldBlockIframe = computed(() =>
-    isEntryDetailsMode.value &&
-    Boolean(activeIframeSource.value) &&
-    props.securityMode === 'safe' &&
-    !isActiveSourceAllowlisted.value,
+    isEntryDetailsMode.value && Boolean(activeIframeSource.value) && props.securityMode === 'safe' &&
+    (activeIframeSource.value?.requiresConfirmation || !isActiveSourceAllowlisted.value),
   )
 
   /**

@@ -13,7 +13,9 @@ use arachnea_core::controler::{ControlerService, ControlerServiceExt};
 use arachnea_core::persistence::{CredentialsStore, TypedEntityStore};
 use arachnea_scrapyfy::admin::RuntimeReloadReport;
 use arachnea_scrapyfy::source_params_from_entries;
-use arachnea_scrapyfy::{ScraperAdminSettings, ScraperRuntimeOptions, SourceServiceRecord};
+use arachnea_scrapyfy::{
+    ScraperAdminSettings, ScraperRuntimeOptions, ServiceInventory, SourceServiceRecord,
+};
 
 use crate::stream_scraper::{
     category_sources_from_request, GetBannersRequest, GetCategoryRequest, GetEntryRequest,
@@ -226,7 +228,7 @@ impl ReloadableStreamScraper {
         shared
     }
 
-    /// Builds a replacement from a group already validated by Scrapyfy, then swaps it in.
+    /// Builds a strict replacement from fresh discovery, then swaps all runtime groups together.
     ///
     /// The sequence is replacement construction off the request path, restoration
     /// of registration-time endpoints and runtime options, shared Chrome reset,
@@ -244,7 +246,22 @@ impl ReloadableStreamScraper {
     /// build task, or when shared Chrome cleanup fails.
     pub async fn rebuild_validated(&self) -> Result<RuntimeReloadReport> {
         let _guard = self.rebuild.lock().await;
-        self.rebuild_current().await
+        self.rebuild_current(None).await
+    }
+
+    /// Replaces all Stream groups using the coordinator's immutable discovery generation.
+    ///
+    /// # Arguments
+    /// * `inventory` - Validated snapshot also used by provider snapshots and public metadata.
+    ///
+    /// # Errors
+    /// Returns worker, browser-reset or route publication failures; rejected builds keep the old instance.
+    pub(crate) async fn rebuild_inventory(
+        &self,
+        inventory: Arc<ServiceInventory>,
+    ) -> Result<RuntimeReloadReport> {
+        let _guard = self.rebuild.lock().await;
+        self.rebuild_current(Some(inventory)).await
     }
 
     /// Applies proxy policy and rebuilds transports when their endpoint changes.
@@ -269,17 +286,22 @@ impl ReloadableStreamScraper {
             settings,
             keys,
             previous_keys,
-            || self.rebuild_current(),
+            || self.rebuild_current(None),
         )
         .await
     }
 
     /// Constructs a scraper, resets Chrome, and publishes it under the rebuild mutex.
     ///
-    /// # Errors
+    /// # Arguments
+    /// * `inventory` - Validated snapshot, or `None` to discover a fresh generation for settings changes.
     ///
+    /// # Errors
     /// Returns worker, Chrome reset or default proxy-route publication failures.
-    async fn rebuild_current(&self) -> Result<RuntimeReloadReport> {
+    async fn rebuild_current(
+        &self,
+        inventory: Option<Arc<ServiceInventory>>,
+    ) -> Result<RuntimeReloadReport> {
         let options = self
             .options
             .read()
@@ -289,8 +311,9 @@ impl ReloadableStreamScraper {
         // Build the replacement off the request path; the active instance
         // keeps serving while this runs.
         let build_options = options.clone();
-        let built = tokio::task::spawn_blocking(move || {
-            StreamScraper::from_validated_options(&build_options)
+        let built = tokio::task::spawn_blocking(move || match inventory {
+            Some(inventory) => StreamScraper::from_validated_inventory(&build_options, inventory),
+            None => StreamScraper::from_validated_options(&build_options),
         })
         .await
         .map_err(|error| anyhow::anyhow!("Reload build task failed: {error}"))?;

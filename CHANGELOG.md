@@ -136,9 +136,15 @@
 - Browser-owned translated files with source/YAML ETag revalidation and no server-side translated-file or token-descriptor persistence. Validators use the shared `SOURCE=E:...` / `SOURCE=C:...` format; URL parameters scope language and selection options. Configuration/pipeline changes that leave the URL and YAML unchanged do not invalidate cached files.
 - Offline provider-body measurement, sanitized failure diagnostics and configurable attempt timeouts. `preserves_request_order` lets providers declare ordered multi-text results.
 
+#### Changed
+
+- Translation catalog metadata reuses the aggregator’s registered inventory generation, preserving the legacy manifest fallback and attributed configuration diagnostics.
+
 ### <u>arachnea-stream</u>
 
 #### Added
+
+- YouTube hoster resolution through the existing YAML, with static video URL recognition sharing native extraction validation, including nocookie embeds. Both roles default to enabled; saved activation choices remain independent and unchanged. Catalogue players retain `scraper-query`.
 
 - YouTube channel Home/Videos/Playlists navigation, channel banner/logo, featured banner video and editorial shelves. Playlist cards open as one-season entries with ordered playable episodes.
 
@@ -167,6 +173,16 @@
 
 #### Changed
 
+- Anime-Sama supplies a stable embeddable trailer target so the generic frontend fallback needs no provider-specific URL conversion.
+
+- Anime-Sama emits a generic trailer resolver with a canonical YouTube target only for valid video IDs; native trailer URLs from other providers retain their existing contract.
+
+- YouTube HLS proxy rewriting now uses the existing YAML `resolve_url` action and its proxy options, preserving the target Referer and available country hints without a duplicate proxy prefix. Removed the newly introduced result-level `proxy > rewrite_manifest_urls` interpretation; existing caller rewrite options remain supported.
+
+- Catalogue and hoster YAML resolvers share selected-source execution, URL aliases, terminal business errors, structured stream validation and proxying. Result-level `proxy > rewrite_manifest_urls` enables inherited HLS rewriting while retaining existing application-proxy URLs and group-specific options.
+
+- Runtime construction now uses the root service inventory for catalogue, hosters, optional translation and proxy/IP-country providers. Valid groups synchronize activation defaults independently; custom root settings and the legacy catalogue branch override are retained for administration and rebuilds.
+
 - Player payloads expose `streams[]` with shared storyboard, chapter and subtitle metadata; variants use `quality`. Legacy `stream.sources` payloads and variant `label` aliases are unsupported. Deploy the backend and public frontend together.
 - Catalog navigation uses `media-type` for collections, live content and entries. Repeated category descriptors from the same source execute independently, preserving all selected contributions.
 - Players use shared language catalog codes or `original`, ordered `proxy_countries`, and resolved subtitle lists. Storyboards also support preview-video URLs with optional dimensions.
@@ -181,6 +197,10 @@
 - Ghostwire is no longer compiled or initialized by Stream.
 
 #### Fixed
+
+- Anime-Sama's default base URL now points to `anime-sama.tv`, replacing the transfer page on `.to`; existing parameter overrides remain authoritative.
+
+- Public service capabilities expose only Stream operations, preserving catalogue identity independently of hoster activation. Hoster reloads now rebuild the shared Stream runtime; catalogue, hosters, providers and translation publish together once per reload, retaining the previous generation on any validation or enabled-query conversion failure. Namespaced activation, parameter and credential keys remain independent.
 
 - YouTube entry publication dates use the normalized date format, detail artwork selects the largest advertised thumbnail, and playback prefers higher-resolution watch-page storyboards with native player metadata as a fallback.
 - YouTube entry details expose the video publication date and description-derived chapters, with chapter ends taken from the next timestamp or the video duration.
@@ -238,6 +258,10 @@
 
 #### Added
 
+- Shared service discovery generations with one parse/hash per canonical YAML, ordered registrations by declared group, definition and compatible compiled-collection sharing, and path-attributed conflict diagnostics. Administration projects fresh shared inventories; provider snapshots retain separate runtime handles without rereading manifests.
+
+- Root service inventory importing the five group manifests, with explicit `service_types` on all 53 bundled YAML definitions. Raw and runtime collections preserve optional group declarations and reject explicit empty lists, blank names and duplicates. Legacy definitions, per-group runtime loading, activation defaults and Stream manifest overrides remain compatible; shared discovery follows separately.
+
 - YAML constants, validated editable parameters, cross-section dependency resolution and authenticated parameter read/save/reset operations. Overrides use one row per parameter with atomic scope replacement; incompatible historical schemas are rejected without automatic migration.
 - Reusable application administration for shared configuration, encrypted credentials, proxy policy/key operations and serialized mutations, preserving command-line locks and concurrent settings changes.
 - A configurable shared proxy listener through `--proxy-server-port`, with automatic-port support, application runtime injection and startup address reporting.
@@ -260,6 +284,8 @@
 - HTTP transport, output and typed-rendering internals are split into focused modules, with source-mirrored tests, centralized defaults, updated Rustdoc and optional performance diagnostics.
 
 #### Fixed
+
+- Coordinated reloads validate a single cached discovery generation before invoking application hooks, batch groups sharing a runtime into one reconstruction, and serialize concurrent requests. Validated contexts carry the immutable inventory through construction, preventing mixed file generations and partial publication of a shared runtime.
 
 - Cached transports refresh when the resolved Chrome executable changes; initialized browsers are reset through the application lifecycle.
 - CLI-pinned server fields are ignored in administration writes while other settings remain saveable.
@@ -338,6 +364,10 @@
 
 #### Changed
 
+- Trailer, banner and animated-background playback no longer contain provider-specific URL handling. Page URLs use the generic backend resolver; trailer fallback consumes the returned embed link or original embeddable target with confirmation. The iframe allowlist now compares exact hosts, case-sensitive path prefixes and configured query restrictions without provider aliases.
+
+- Legacy YouTube trailers and banner video URLs use native stream resolution. Entry trailers share lazy resolution with their background, ignore stale responses and renew failed or expired streams. YouTube embed fallback requires explicit source-bound confirmation on the main entry surface, even when allowlisted or in unsafe mode, and remains blocked in safe mode. Decorative playback failures retain paired artwork.
+
 - Season episode pagination follows optional provider `next_url` continuations during manual loading, bookmark lookup and cross-season navigation.
 
 - Players consume the structured `streams[]` / `quality` contract, shared metadata and resolved subtitle fallback across entries, episodes, live streams, trailers and banners. Compatible variant switches retain playback state.
@@ -371,6 +401,8 @@
 - English/French specifications and YAML authoring guides for common scraping, streaming, hosters, proxies, IP-country sources, translation and source-check contracts.
 
 #### Changed
+
+- Documented coordinated delivery of the multitype service inventory, native trailer producers and generic frontend fallback. Local qualification now covers the real programme-entry/background components in Chrome, authenticated controller/proxy access, seeking, captions, storyboard and muted looping; native Tauri playback, physically audible output, signed-URL expiry and production routing remain explicit release qualification gates.
 
 - Shared contributor instructions document resource ownership, responsibility-based module splitting, source-mirrored tests, centralized defaults and optional performance diagnostics.
 

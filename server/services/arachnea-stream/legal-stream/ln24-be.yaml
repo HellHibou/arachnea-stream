@@ -1,4 +1,5 @@
 id: ln24-be
+service_types: [arachnea-stream]
 metadata:
   languages: [fr]
   geo_countries: [be]

@@ -1,0 +1,7 @@
+[
+  { "import": "arachnea-stream/services.json" },
+  { "import": "arachnea-stream-hoster/services.json" },
+  { "import": "arachnea-proxies/services.json" },
+  { "import": "arachnea-ip-countries/services.json" },
+  { "import": "arachnea-translation/services.json" }
+]

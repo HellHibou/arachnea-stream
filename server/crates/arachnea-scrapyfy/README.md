@@ -352,8 +352,8 @@ separate from downstream country filtering, geolocation, inventory merge and
 business acceptance. Other sources and already published batches remain available
 after a source failure; the refresh-attempt cooldown is unchanged.
 
-Proxy and IP-country data providers own independent snapshots of their source
-manifests and effective activation settings. They do not borrow the application
+Proxy and IP-country data providers own independent runtime snapshots sharing the
+immutable service inventory and capturing effective activation settings. They do not borrow the application
 aggregator, so replacing it cannot invalidate an in-flight provider request.
 Provider runtimes share persistence and local-country state, but use a separate
 system-proxy handle to avoid an ownership cycle with the dynamic proxy core.
@@ -496,6 +496,50 @@ The Stream application's feature enables all relevant diagnostics together;
 setting `RUST_LOG` alone does not compile them back in.
 
 ## Service configuration and administration
+
+Bundled YAML files declare `service_types: [<group>]`. Raw and runtime collections
+retain this optional list, including during serialization; a missing field remains
+valid for legacy YAML and programmatic constructors. Explicit empty lists, blank
+names, duplicates and `null` are rejected. Group names remain generic strings.
+`ScraperQueryCollection::service_types()` exposes the declaration when present.
+
+`server/services/services.json` imports the five group manifests and expands to 53
+distinct YAML files and 54 group registrations (YouTube belongs to catalogue and
+hosters, enabled by default in both). `ServiceInventoryConfig::bundled` declares that composition;
+`ServiceInventory::discover` reads, hashes and parses each canonical file once per
+generation. Explicit types select registrations; configured manifest branches supply
+the fallback for legacy YAML. Repeated identical registrations merge, while conflicting
+activation defaults and overlapping IDs from different files retain both paths in diagnostics.
+Unknown composition groups and duplicate query names in multitype definitions are rejected.
+
+`add_service_inventory_group` loads only the requested supported group. Declarations
+are shared through `Arc<ServiceDefinition>`; `ScraperQueryService::services` now holds
+`Vec<Arc<ScraperQueryCollection>>`, reusing compilation when file, effective parameters
+and runtime context match. Group-specific overrides still compile separately. Cache and
+persistence keys retain their group namespace. Activation defaults synchronize from
+valid groups without replacing persisted choices.
+
+Administration listings and source lookups share fresh discovery across their group
+views, keeping disabled services and per-file diagnostics. `reload_all` shares one
+discovery generation per configuration across validation and reconstruction, caching
+root failures too. Adapters declare `shared_reload_scope` and implement
+`rebuild_validated_groups` for atomic publication of a shared runtime; legacy independent
+adapters keep their single-group hook. All validations precede reconstruction, each
+runtime rebuilds once, and any failed batch keeps its previous generation. Reload
+requests are serialized. `ValidatedReloadGroup::inventory` must be reused by the builder
+rather than rereading files. Translation metadata uses the registered
+inventory. Provider snapshots use the same definitions without rereading manifests,
+but compile against separate system-proxy handles. Standalone providers discover the
+same bundled root and register only the groups they need.
+
+Stream's existing manifest override replaces only its catalogue branch. A custom root
+uses `StreamScraperBuildOptions::with_service_inventory_config`; group branch mappings
+also configure legacy fallbacks and replacements. A replacement targeting an unimported
+branch is an error. Tauri's directory resource mapping still includes the root at
+`services/services.json`. Legacy single-group loaders remain available and project explicit
+types onto their requested group. The generic file-reader callback adapters retain their
+reader signatures; standard YAML loaders consume the inventory's already-read bytes.
+
 
 YAML `constants` holds configuration editable only in YAML; `parameters` now requires
 `label` and a `regex` or `select` editor and supplies administrator-editable defaults.

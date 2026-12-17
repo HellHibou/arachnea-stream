@@ -25,9 +25,9 @@ use super::dto::*;
 use super::register_admin_operation;
 use super::{AdminRuntimeAdapter, AdminServiceGroupConfig, AdminState, AdminStateBuild};
 use crate::scrapyfy::{
-    load_service_catalog_detailed, ScraperAdminSettings, ScraperAgregator,
-    ScraperServiceCatalogEntry, ScraperServiceCredentials, SourceServiceRecord,
-    DEFAULT_CACHE_BLOCK_SIZE_KIB, DEFAULT_CACHE_MAX_DISK_KIB, DEFAULT_CACHE_MAX_MEMORY_KIB,
+    ScraperAdminSettings, ScraperAgregator, ScraperServiceCatalogEntry, ScraperServiceCredentials,
+    SourceServiceRecord, DEFAULT_CACHE_BLOCK_SIZE_KIB, DEFAULT_CACHE_MAX_DISK_KIB,
+    DEFAULT_CACHE_MAX_MEMORY_KIB,
 };
 
 use crate::ADMIN_APPLY_SETTINGS_DELAY as APPLY_SETTINGS_DELAY;
@@ -330,14 +330,14 @@ async fn resolve_source(
     service_id: &str,
 ) -> Result<ResolvedSource, AdminError> {
     let mut found: Option<ResolvedSource> = None;
+    let mut catalogs = super::catalog::CatalogGeneration::default();
     for group in state.groups() {
         if let Some(requested) = service_store_id {
             if group.service_store_id != requested {
                 continue;
             }
         }
-        let catalog = load_service_catalog_detailed(&group.manifest_path, &group.service_store_id)
-            .map_err(admin_err)?;
+        let catalog = catalogs.load(group).map_err(admin_err)?;
         if let Some(entry) = catalog
             .entries
             .into_iter()
@@ -543,9 +543,9 @@ pub(crate) async fn op_services(
     let requested_lang = input.lang.as_deref();
     let mut service_stores = Vec::with_capacity(state.groups().len());
 
+    let mut catalogs = super::catalog::CatalogGeneration::default();
     for group in state.groups() {
-        let catalog = load_service_catalog_detailed(&group.manifest_path, &group.service_store_id)
-            .map_err(admin_err)?;
+        let catalog = catalogs.load(group).map_err(admin_err)?;
         let mut services = Vec::with_capacity(catalog.entries.len());
         for entry in catalog.entries {
             let key = state.source_key(&group.service_store_id, &entry.source.id);
@@ -709,14 +709,14 @@ pub(crate) async fn op_credentials(
         Option<StoredCredentials>,
     )> = Vec::new();
 
+    let mut catalogs = super::catalog::CatalogGeneration::default();
     for group in state.groups() {
         if let Some(requested_store) = input.service_store_id.as_deref() {
             if group.service_store_id != requested_store {
                 continue;
             }
         }
-        let catalog = load_service_catalog_detailed(&group.manifest_path, &group.service_store_id)
-            .map_err(admin_err)?;
+        let catalog = catalogs.load(group).map_err(admin_err)?;
         for entry in catalog.entries {
             if let Some(requested) = input.service_id.as_deref() {
                 if entry.source.id != requested {
@@ -900,6 +900,7 @@ pub fn register_admin_service(
         .map(|service| AdminServiceGroupConfig {
             service_store_id: service.name.clone(),
             manifest_path: service.json_path.clone(),
+            inventory_config: scraper_agregator.service_inventory_config(&service.name),
         })
         .collect();
     let state = AdminState::build(

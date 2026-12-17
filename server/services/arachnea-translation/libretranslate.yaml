@@ -1,4 +1,5 @@
 id: libretranslate
+service_types: [arachnea-translation]
 title: LibreTranslate
 description:
   en: "Self-hosted LibreTranslate text translation service."

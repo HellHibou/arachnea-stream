@@ -45,7 +45,8 @@ export function useEntryMediaSurface(options: EntryMediaSurfaceOptions) {
    * Preserves the resolved trailer manifest and DRM data for the full-page background.
    */
   const backgroundVideoSource = computed<ResolvedPlayerMediaSource | null>(() =>
-    options.useTrailerAsBackground.value
+    options.useTrailerAsBackground.value &&
+    !(trailerMediaSource.value?.renderer === 'iframe' && trailerMediaSource.value.requiresConfirmation)
       ? trailerMediaSource.value
       : null,
   )

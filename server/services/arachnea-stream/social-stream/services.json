@@ -4,5 +4,5 @@
   { "path": "kick.yaml", "enabled": true },
   { "path": "rumble.yaml", "enabled": true },
   { "path": "bitchute.yaml", "enabled": true },
-  { "path": "youtube.yaml", "enabled": false }
+  { "path": "youtube.yaml", "enabled": true }
 ]

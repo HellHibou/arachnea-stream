@@ -212,7 +212,7 @@ impl ScraperQuery for TextScraperQuery {
 }
 
 /// Raw configuration definition of one text query endpoint.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct TextScraperQueryRaw {
     /// Common configuration fields shared with other scraper types.
     #[serde(flatten)]

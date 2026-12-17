@@ -1,3 +1,4 @@
+import { resolveMediaPageResolver } from '@/services/players'
 import type { HomeBanner, HomeBannerPlayer } from '@/types/home'
 
 import { call_api } from '../apiClient'
@@ -55,7 +56,8 @@ export function normalizeHomeBanner(
   const videoImageUrl = resolveAssetUrl(firstNonEmptyString([readPath(video, 'image')]), source)
   const title = firstNonEmptyString([record.title])
 
-  const player = extractBannerPlayer(record)
+  const pageResolver = resolveMediaPageResolver(videoUrl)
+  const player = extractBannerPlayer(record) ?? pageResolver
   const kind = isJsonRecord(video) ? video.kind : video
   // Cached Twitch banners predate the explicit video kind.
   const defaultVideoKind = (player?.source ?? source) === 'twitch' ? 'video' : 'trailer'
@@ -70,7 +72,7 @@ export function normalizeHomeBanner(
     description: firstNonEmptyString([record.description]),
     imageUrl,
     logo,
-    videoUrl,
+    videoUrl: pageResolver ? null : videoUrl,
     videoKind,
     videoImageUrl,
     player,

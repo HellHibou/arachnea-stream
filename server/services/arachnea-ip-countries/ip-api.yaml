@@ -1,4 +1,5 @@
 id: ip-api
+service_types: [arachnea-ip-countries]
 title: ip-api.com IP geolocation
 description:
   en: "Free IP geolocation API that returns country code for any public IP address."

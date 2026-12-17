@@ -1,4 +1,5 @@
 id: vk
+service_types: [arachnea-stream-hoster]
 title: VK
 description:
   en: "Resolver for vk.com video pages and embeds (video_ext.php)"

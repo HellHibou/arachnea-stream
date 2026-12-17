@@ -17,6 +17,35 @@ use std::{
 /// Hooks that require the executable's concrete scraper facade.
 #[async_trait]
 pub trait AdminApplicationRuntime: Send + Sync {
+    /// Identifies groups rebuilt together by one atomic application runtime replacement.
+    ///
+    /// # Arguments
+    /// * `service_store_id` - Group requesting reconstruction.
+    ///
+    /// # Returns
+    /// A shared application runtime identifier, or `None` to reload this group independently.
+    fn shared_reload_scope(&self, _service_store_id: &str) -> Option<&'static str> {
+        None
+    }
+
+    /// Publishes one replacement for all validated groups in a shared runtime scope.
+    ///
+    /// # Arguments
+    /// * `groups` - Groups validated from the same reload request before any runtime hook runs.
+    ///
+    /// # Errors
+    /// Returns reconstruction failures. Shared scopes must override this method to publish atomically.
+    async fn rebuild_validated_groups(
+        &self,
+        groups: &[ValidatedReloadGroup],
+    ) -> anyhow::Result<Option<RuntimeReloadReport>> {
+        anyhow::ensure!(
+            groups.len() == 1,
+            "Shared runtime reload requires an atomic batch implementation"
+        );
+        self.rebuild_validated_group(&groups[0]).await
+    }
+
     /// Rebuilds the application after a validated service-group change.
     ///
     /// # Arguments
@@ -203,6 +232,17 @@ impl<A: AdminApplicationRuntime> AdminRuntimeAdapter for ScrapyfyAdminRuntimeAda
     fn clear_stored_credentials(&self, store: &str, id: &str) -> Result<()> {
         self.credentials.clear_credentials_for(store, id)
     }
+    fn shared_reload_scope(&self, service_store_id: &str) -> Option<&'static str> {
+        self.application.shared_reload_scope(service_store_id)
+    }
+
+    async fn rebuild_validated_groups(
+        &self,
+        groups: &[ValidatedReloadGroup],
+    ) -> Result<Option<RuntimeReloadReport>> {
+        self.application.rebuild_validated_groups(groups).await
+    }
+
     async fn rebuild_validated_group(
         &self,
         group: &ValidatedReloadGroup,

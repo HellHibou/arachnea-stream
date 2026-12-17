@@ -125,5 +125,79 @@ fn resolve_manifest_sources_fails_on_missing_import() {
         }
     }
 
+    use crate::{ServiceGroupManifest, ServiceInventory, ServiceInventoryConfig};
+    std::fs::write(
+        dir.join("services.json"),
+        r#"[
+        {"import":"catalogue.json"}, {"import":"missing/services.json"}
+    ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("catalogue.json"),
+        r#"[{"path":"main.yaml"}, {"path":"absent.yaml"}]"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("main.yaml"), "id: main\nqueries: []\n").unwrap();
+    let mut config = ServiceInventoryConfig {
+        manifest_path: dir.join("services.json").to_string_lossy().into_owned(),
+        groups: [
+            ("main", "catalogue.json"),
+            ("optional", "missing/services.json"),
+        ]
+        .into_iter()
+        .map(|(name, manifest)| ServiceGroupManifest {
+            name: name.into(),
+            manifest_path: manifest.into(),
+            replacement_path: None,
+        })
+        .collect(),
+        validate_group_names: true,
+    };
+    let inventory = ServiceInventory::discover(config.clone()).unwrap();
+    assert!(inventory.validate_group("main").is_ok());
+    assert_eq!(inventory.catalog("main").entries.len(), 1);
+    assert_eq!(
+        inventory.catalog("main").failures[0].reason,
+        crate::ServiceCatalogFailureReason::Missing
+    );
+    assert!(inventory.validate_group("optional").is_err());
+    assert!(inventory.catalog("optional").failures[0]
+        .message
+        .contains("missing/services.json"));
+
+    std::fs::create_dir(dir.join("replacement")).unwrap();
+    std::fs::write(
+        dir.join("replacement/services.json"),
+        r#"[{"path":"replacement.yaml"}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("replacement/replacement.yaml"),
+        "id: replaced\nqueries: []\n",
+    )
+    .unwrap();
+    config.groups[0].replacement_path = Some(
+        dir.join("replacement/services.json")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    let replaced = ServiceInventory::discover(config.clone()).unwrap();
+    assert!(replaced.validate_group("main").is_ok());
+    assert_eq!(replaced.catalog("main").entries[0].source.id, "replaced");
+    assert!(replaced.catalog("main").entries[0]
+        .source
+        .path
+        .ends_with("replacement/replacement.yaml"));
+    std::fs::write(
+        dir.join("replacement/replacement.yaml"),
+        "id: replaced\nservice_types: [unknown]\nqueries: []\n",
+    )
+    .unwrap();
+    let invalid = ServiceInventory::discover(config).unwrap();
+    let error = invalid.validate_group("main").unwrap_err().to_string();
+    assert!(error.contains("replacement.yaml"));
+    assert!(error.contains("Unknown"));
+
     std::fs::remove_dir_all(dir).expect("test service directory should be removed");
 }

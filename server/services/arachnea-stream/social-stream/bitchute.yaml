@@ -1,4 +1,5 @@
 id: bitchute
+service_types: [arachnea-stream]
 title: BitChute
 logo: "https://plugins.grayjay.app/Bitchute/BitchuteIcon.png"
 description:

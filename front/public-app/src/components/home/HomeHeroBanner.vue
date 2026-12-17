@@ -190,6 +190,11 @@ watch(activeBanner, async (banner) => {
   }
 }, { immediate: true })
 
+/** Keeps banner artwork visible when all native variants fail. */
+function handleBannerSourceError() {
+  resolvedBannerMediaSource.value = null
+}
+
 /**
  * Returns the banner video source configured with the current banner-only sound preference.
  */
@@ -528,7 +533,10 @@ onMounted(() => {
   }
 })
 
-onBeforeUnmount(stopAutoRotation)
+onBeforeUnmount(() => {
+  bannerStreamRequestId += 1
+  stopAutoRotation()
+})
 </script>
 
 <template>
@@ -636,6 +644,7 @@ onBeforeUnmount(stopAutoRotation)
         :tab-index="-1"
         @load="handleBannerVideoLoad"
         @playback-ended="handleBannerVideoPlaybackEnded"
+        @source-error="handleBannerSourceError"
         @video-metadata-loaded="handleBannerVideoMetadataLoaded"
       />
       <img

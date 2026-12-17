@@ -466,7 +466,10 @@ impl StreamScraper {
         Ok((result, global_etag))
     }
 
-    /// Loads display metadata for every configured source.
+    /// Loads display metadata only for enabled catalogue roles.
+    ///
+    /// Capabilities include supported Stream operations from the catalogue collection;
+    /// resolver recognition and internal helper queries remain private.
     ///
     /// # Arguments
     ///
@@ -513,7 +516,13 @@ impl StreamScraper {
                         .find(|group| group.name == STREAM_SERVICE_GROUP_NAME)
                         .and_then(|group| group.services.iter().find(|source| source.name() == id))
                 })
-                .map(|source| source.query_names())
+                .map(|source| {
+                    source
+                        .query_names()
+                        .into_iter()
+                        .filter(|query| crate::STREAM_PUBLIC_QUERY_NAMES.contains(&query.as_str()))
+                        .collect()
+                })
                 .unwrap_or_default();
             row.insert(
                 "supported_queries".to_string(),

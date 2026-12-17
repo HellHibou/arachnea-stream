@@ -94,7 +94,7 @@ pub(crate) struct JsonScraperExecutionOptions {
 /// This type is also used as the polymorphic child slot inside
 /// [`JsonScraperSubQueryRaw`] so that entry-level heterogeneous nesting
 /// (a JSON sub-query containing an HTML child, etc.) is possible.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "scraper_type", rename_all = "snake_case")]
 pub enum EntrySubQueryRaw {
     /// HTML follow-up request seeded by the parent entry value.
@@ -495,7 +495,7 @@ impl EntrySubQueryRaw {
 ///
 /// Deserializes from YAML configuration to define a JSON scraping query.
 /// Contains all settings needed to fetch JSON data and extract structured information.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct JsonScraperQueryRaw {
     /// Common configuration fields shared with HTML scraper.
     ///
@@ -564,7 +564,7 @@ pub struct JsonScraperQueryRaw {
 /// (YAML `sub_queries` field of a root query). Serialization round-trips
 /// through this concrete type; runtime execution goes through
 /// [`JsonScraperSubQuery`].
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct JsonScraperSubQueryRaw {
     /// Common configuration fields shared with EntrySubQueryRaw.
     ///

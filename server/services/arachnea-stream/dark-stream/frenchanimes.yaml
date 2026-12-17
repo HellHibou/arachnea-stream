@@ -1,4 +1,5 @@
 id: frenchanimes
+service_types: [arachnea-stream]
 metadata:
   languages: [fr]
   content_types: [movies, series]

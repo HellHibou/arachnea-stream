@@ -3,7 +3,11 @@ use super::*;
 impl ScraperAgregator {
     /// Returns the last loaded query collection within a group.
     pub fn get_last_query_collection(&self, group_name: &str) -> Option<&ScraperQueryCollection> {
-        self.queries_collection.get(group_name)?.services.last()
+        self.queries_collection
+            .get(group_name)?
+            .services
+            .last()
+            .map(Arc::as_ref)
     }
 
     /// Returns one loaded query collection by source name within a group.
@@ -22,6 +26,7 @@ impl ScraperAgregator {
             .services
             .iter()
             .find(|entry| entry.name() == name)
+            .map(Arc::as_ref)
     }
 }
 

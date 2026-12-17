@@ -1,4 +1,5 @@
 id: streamhg
+service_types: [arachnea-stream-hoster]
 title: StreamHG
 description:
   en: "Resolver for StreamHG embed pages and the hgcloud.to JavaScript router"

@@ -1,5 +1,12 @@
 # Spécification du format YAML arachnea-stream
 
+Déclarer `service_types: [arachnea-stream]` à la racine du YAML.
+L’inventaire `services/services.json` importe les manifestes de groupes existants ;
+les types explicites déterminent l’inscription indépendamment du répertoire.
+Un ancien YAML sans ce champ hérite du groupe de la branche configurée. Les règles
+de découverte, d’identité et de services multitypes figurent dans la
+[spécification commune](arachnea-scrapyfy-fr.md#16-inscription-des-services-servicesjson).
+
 ## 1. Aperçu
 
 Une collection arachnea-stream déclare une source de streaming (plateforme
@@ -169,8 +176,15 @@ Requête statique. Chaque source retourne exactement une ligne.
 | `themes` | `string[]` | non | Variante de `search_themes` |
 
 La commande publique `get_service` ajoute `supported_queries: string[]` à chaque
-ligne, trié depuis le registre chargé et joint par l'identifiant exact
-`id`/nom de collection. Ce champ n'est pas maintenu manuellement en YAML. Un
+ligne, trié depuis le registre catalogue chargé et joint par l’identifiant exact
+`id`/nom de collection. Seules les opérations Stream sont exposées :
+`service_stream_metadata`, `load_home`, `get_category`, `get_section`, `get_banners`,
+`search`, `get_entry`, `get_recommendations`, `get_season`, `get_episode`, `get_players`,
+`resolve_stream`, `list_lives` et `get_live`. La reconnaissance d’hébergeur
+(`can_resolve_url`, `can_resolve_html`) et les requêtes internes restent privées.
+Ce champ n’est pas maintenu manuellement en YAML. Une source multitype fournit une
+seule ligne catalogue lorsque son rôle Stream est actif, et aucune si seul son rôle
+hébergeur est actif. Les recherches restent aussi dans le groupe Stream. Un
 identifiant de métadonnées sans correspondance reçoit une liste vide ; le
 sélecteur des homes sources liste uniquement les services annonçant `load_home`.
 Ni la découverte ni le filtre ne réactivent une source désactivée/non chargée.
@@ -717,7 +731,9 @@ Retourne un objet unique avec les métadonnées complètes d'un programme.
 | `channel > name` | `string` | Nom affiché de la chaîne |
 | `channel > logo` | `string` | URL du logo autonome, facultative |
 | `channel > request` | `object` | Paramètres de catégorie à transmettre à `get_category`, dont `query_url` |
-| `video/trailer` | `string` | URL de la bande-annonce |
+| `video/trailer` | `string` | URL directe de bande-annonce ; les anciennes URL de page HTTP(S) sont adaptées au résolveur générique |
+| `trailer > resolver` | `string` | Résolveur explicite, par exemple `stream-resolver` ; prioritaire sur `video/trailer` |
+| `trailer > target` | `string` | Cible vidéo stable du résolveur, plutôt qu’une URL média éphémère |
 | `year` | `number` | Année |
 | `release-date` | `string` | Date de sortie |
 | `expire` | `string` | Date d'expiration |
@@ -1178,6 +1194,49 @@ erreurs terminales et les exemples complets sont décrits dans
 [arachnea-stream-hoster](arachnea-stream-hoster-fr.md). Conserver ces YAML dans
 le groupe `arachnea-stream-hoster`.
 
+Les parcours `scraper-query` et `stream-resolver` partagent l’exécution de la source
+sélectionnée. Ils fournissent `url`, `query_url`, `origine`, ainsi que `html` lorsqu’il
+a déjà été chargé. Les alias cible ne modifient pas l’URL déclarative de la requête.
+La réponse structurée est validée avant l’enveloppement proxy ; un `error_message`
+non vide est prioritaire. Le YAML peut configurer la réécriture héritée des enfants
+HLS avec l’action existante `resolve_url` et ses options `proxy`, `proxy_headers` et
+`proxy_replace_all`. Les URL média déjà proxifiées conservent leurs options sans
+second préfixe.
+
+YouTube utilise un seul YAML pour le catalogue et la résolution hébergeur, avec les
+deux rôles activés par défaut. Les lecteurs catalogue existants conservent
+`scraper-query`. Les cibles YouTube tierces peuvent utiliser `stream-resolver` ; le rôle
+hébergeur ne commande pas les lecteurs du catalogue. Les choix d’activation enregistrés
+restent indépendants et prioritaires. Sur une installation existante, réinitialiser
+le rôle catalogue YouTube à son défaut depuis l’administration pour remplacer l’ancien
+`false` persisté si souhaité. Cet état est conservé, car un ancien défaut synchronisé
+ne peut pas être distingué d’une désactivation volontaire. Le nouveau rôle hébergeur
+prend `true` si son groupe n’a pas encore d’état.
+
+Anime-Sama émet `trailer: {resolver: stream-resolver, target: "https://www.youtube.com/embed/<video-id>"}`
+uniquement pour un identifiant vidéo valide. Cette cible intégrable peut aussi être
+résolue nativement par le backend. Le front adapte les anciennes URL de page HTTP(S)
+des bandes-annonces et bannières au résolveur générique ; la reconnaissance et la
+conversion des URL fournisseur restent dans le résolveur/YAML. La fiche et son fond
+partagent une résolution native différée. Une réponse `embed-link` utilise le lecteur
+intégré générique ; après un échec de résolution ou de lecture native, la cible
+d’origine peut être proposée en repli sans conversion d’URL. Fournir une cible
+intégrable pour ce repli. Les embeds de bande-annonce exigent une confirmation explicite,
+même en mode `unsafe` ou avec une URL autorisée ; `safe` les bloque. La confirmation
+est réinitialisée au changement de source. Les fonds conservent la vidéo native ou
+l’image. Une erreur native renouvelle le flux une fois ; une réactivation après
+inutilisation par les deux surfaces relance la résolution. La liste d’autorisation
+compare les hôtes exacts, les préfixes de chemin sensibles à la casse et les restrictions
+de requête configurées, sans alias fournisseur. La qualification locale Chrome vérifie
+la fiche programme et le fond réels, les cues de sous-titres, le storyboard, le déplacement
+et la boucle via le proxy applicatif authentifié. La lecture Tauri, le son physiquement
+audible, l’expiration réelle des URL signées et le routage de production restent à
+qualifier ; voir le [bilan](../dev-tracking/youtube-native-trailers-multi-service-analysis.md#6-qualification-de-livraison--18-décembre-2026).
+Déployer ensemble le backend, l’inventaire complet et le frontend public correspondants.
+Conserver les activations persistées par groupe. La source catalogue productrice doit
+être activée indépendamment du rôle hébergeur ; le défaut Anime-Sama `base_url` vise
+`.tv`, et une ancienne surcharge persistée doit être corrigée ou réinitialisée explicitement.
+
 Avec `resolver: scraper-query`, conserver `resolve_stream` dans le YAML de cette
 source de catalogue et définir `resolver > source` avec son ID de collection.
 Ce chemin exécute seulement la requête fixe `resolve_stream` de la source ; il
@@ -1185,7 +1244,8 @@ ne permet pas d'appeler un nom de requête arbitraire. La cible doit être une U
 HTTP(S) absolue, exposée comme `{url}` et `{query_url}`. `{proxy_countries}` est un
 tableau JSON sérialisé. Un `error_message` non vide est terminal ; un flux absent
 ou vide est une erreur, sans repli iframe. Utiliser les champs de sortie de flux
-de la spécification hoster. Les URL retournées doivent être HTTP(S). Ce chemin
+de la spécification hoster. Les URL retournées doivent être HTTP(S) ou déjà
+enveloppées par des actions YAML via le proxy applicatif courant. Ce chemin
 ne nécessite pas de requêtes de reconnaissance d'hébergeur.
 
 ---
@@ -1363,6 +1423,7 @@ shared:
 
 ```yaml
 id: ma-source-stream
+service_types: [arachnea-stream]
 title: "Ma Source Streaming"
 logo: "https://example.com/logo.png"
 description:
@@ -1578,6 +1639,26 @@ Les listes de proxys restent chargées à la demande pour le routage par pays,
 et non immédiatement lors du rechargement. L’inventaire reconstruit réinitialise
 son délai de nouvelle consultation fournisseur en mémoire, sans supprimer les
 enregistrements persistants.
+
+Un rechargement découvre un inventaire immuable par configuration, valide tous les
+groupes avant d’appeler les adaptateurs, puis reconstruit chaque runtime partagé
+une seule fois. Stream regroupe catalogue, hébergeurs, proxys, pays IP et traduction,
+y compris `arachnea-stream-hoster`. La validation et la construction utilisent le
+même instantané ; une édition de fichier pendant le rechargement sera vue à la
+prochaine demande, sans mélange de générations. Les définitions activées de tous les
+groupes Stream configurés doivent compiler, y compris les fournisseurs et la traduction.
+Le démarrage tolère toujours les erreurs des branches facultatives ; un rechargement
+échoué conserve la génération précédente entière.
+
+Tous les groupes d’un même runtime annoncent `applied: false` si la validation ou la
+construction échoue ; les diagnostics identifient le groupe et le chemin fautifs.
+Les runtimes indépendants et l’application des réglages REST restent indépendants.
+Les demandes de rechargement concurrentes sont sérialisées. Activation, paramètres
+et identifiants chiffrés conservent leurs clés composites groupe/source : modifier un
+rôle hébergeur n’écrase jamais le rôle catalogue. Aucun champ de réponse ne change.
+La publication réussie conserve les chemins enregistrés et les requêtes en cours
+qui détiennent l’ancien runtime, sous réserve de la remise à zéro du navigateur
+partagé déjà appliquée au rechargement.
 
 ### 9.3 Format d’erreur
 

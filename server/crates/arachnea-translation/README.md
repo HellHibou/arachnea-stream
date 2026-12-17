@@ -83,7 +83,13 @@ is available in `document::vtt::same_structure`.
 aggregator and service group for request measurement and query execution.
 
 The `runtime` feature exposes the effective catalog and provider selection with
-shared process-local budgets. Callers supply the aggregator, group, manifest and
+shared process-local budgets. Service titles, credential requirements and parameter
+definitions come from the aggregator's registered inventory generation, avoiding a
+second YAML read. In Stream, translation remains optional at startup and participates
+in the shared runtime's atomic reload: invalid enabled translation definitions reject
+the replacement and keep the previous catalog/runtime generation. Callers using a legacy aggregator without an inventory catalog keep
+the supplied manifest fallback. The root inventory isolates translation branch failures
+from required Stream groups and preserves translation's optional loading and lazy metadata. Callers supply the aggregator, group, manifest and
 credential store. Conditional retrieval contracts are exposed in
 `document::retrieval`. `retrieval-http` exposes `document::http::SubtitleHttpRetrieval`;
 combined with `document-vtt`, it assembles finite HLS WebVTT playlists.

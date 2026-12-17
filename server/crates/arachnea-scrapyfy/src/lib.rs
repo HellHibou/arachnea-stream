@@ -40,6 +40,18 @@ pub const SERVICE_PARAMETERS_TABLE_NAME: &str = "arachnea-services-parameters";
 /// The default directory for scraper service configuration files.
 pub const DEFAULT_SERVICES_DIRECTORY: &str = "services";
 
+/// Root of the bundled recursive service inventory, relative to application resources.
+pub const DEFAULT_SERVICE_INVENTORY_PATH: &str = "services/services.json";
+
+/// Group declarations of the bundled composition; the inventory engine accepts arbitrary names.
+pub const BUNDLED_SERVICE_GROUPS: [&str; 5] = [
+    "arachnea-stream",
+    "arachnea-stream-hoster",
+    "arachnea-proxies",
+    "arachnea-ip-countries",
+    "arachnea-translation",
+];
+
 /// Separator between the `name=fragment` blocks of the global ETag.
 pub const GLOBAL_ETAG_SEPARATOR: char = ';';
 

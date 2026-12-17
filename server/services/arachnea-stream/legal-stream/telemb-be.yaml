@@ -1,4 +1,5 @@
 id: telemb-be
+service_types: [arachnea-stream]
 metadata:
   languages: [fr]
   content_types: [local_tv]

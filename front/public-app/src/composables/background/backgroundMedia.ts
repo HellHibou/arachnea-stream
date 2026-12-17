@@ -1,4 +1,4 @@
-import { computed, type Ref } from 'vue'
+import { computed, shallowRef, watch, type Ref } from 'vue'
 
 import {
   resolveBackgroundMediaSource,
@@ -128,6 +128,20 @@ function resolveBackgroundCandidate(
  * @returns Computed values used by the background view layer.
  */
 export function backgroundMedia(options: UseBackgroundMediaOptions) {
+  const failedVideoUrls = shallowRef<ReadonlySet<string>>(new Set())
+
+  /**
+   * Keeps the paired artwork after a decorative video's renderer fails.
+   * @param src Failed source URL emitted by the background layer.
+   */
+  function handleVideoSourceError(src: string) {
+    failedVideoUrls.value = new Set([...failedVideoUrls.value, src])
+  }
+
+  watch([options.videoUrl, options.videoSource, options.mediaItems], () => {
+    failedVideoUrls.value = new Set()
+  })
+
   /**
    * Returns the most appropriate image URL based on viewport orientation.
    * - If width > height: landscape first, then portrait
@@ -190,10 +204,10 @@ export function backgroundMedia(options: UseBackgroundMediaOptions) {
       // falling through to the empty aurora background.
       if (
         item.type === 'video' &&
-        !isMediaSourceAllowedBySecurity(
+        (failedVideoUrls.value.has(item.source.src) || !isMediaSourceAllowedBySecurity(
           item.source as SecurityConstrainedMediaSource,
           securityMode,
-        )
+        ))
       ) {
         const fallbackImageUrl = normalizeBackgroundUrl(candidate.imageUrl)
         if (!fallbackImageUrl) {
@@ -245,6 +259,7 @@ export function backgroundMedia(options: UseBackgroundMediaOptions) {
   })
 
   return {
+    handleVideoSourceError,
     backgroundMediaItems,
     isFallbackBackground,
     backgroundImageClasses,

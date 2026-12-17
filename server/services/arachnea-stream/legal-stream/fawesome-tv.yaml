@@ -1,4 +1,5 @@
 id: fawesome-tv
+service_types: [arachnea-stream]
 title: "Fawesome"
 logo: "https://fawesome.tv/home/new/v469/assets/img/favicons/apple-touch-icon.png"
 description:

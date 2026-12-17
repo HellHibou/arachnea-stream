@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
-use serde_json;
 use std::collections::HashMap;
 use std::fs;
 use std::io::BufReader;
@@ -90,8 +89,8 @@ pub enum ScraperAggregatorConfigEntry {
 pub struct ScraperQueryService {
     /// Technical group identifier used to select this service collection.
     pub name: String,
-    /// Query collections loaded from the group's configured sources.
-    pub services: Vec<ScraperQueryCollection>,
+    /// Shared compiled collections loaded from the group's configured sources.
+    pub services: Vec<Arc<ScraperQueryCollection>>,
     /// JSON manifest path used to load the group.
     pub json_path: String,
 }
@@ -99,6 +98,10 @@ pub struct ScraperQueryService {
 /// Aggregates the same query across several configured sources.
 pub struct ScraperAgregator {
     queries_collection: HashMap<String, ScraperQueryService>,
+    inventory: Option<Arc<ServiceInventory>>,
+    group_inventories: HashMap<String, Arc<ServiceInventory>>,
+    compiled_collections: HashMap<(PathBuf, String), Arc<ScraperQueryCollection>>,
+    group_order: Vec<String>,
     proxy_handle: SharedProxyConfigHandle,
     local_country: SharedLocalCountry,
     /// Typed store backing the dynamic proxy inventory cache.
@@ -219,6 +222,10 @@ impl ScraperAgregator {
 
         ScraperAgregator {
             queries_collection: HashMap::new(),
+            inventory: None,
+            group_inventories: HashMap::new(),
+            compiled_collections: HashMap::new(),
+            group_order: Vec::new(),
             proxy_handle,
             local_country: SharedLocalCountry::new(),
             #[cfg(feature = "arachnea-proxy")]
@@ -269,7 +276,7 @@ impl ScraperAgregator {
     ///
     /// The snapshot shares country and persistence state and activation policy,
     /// but uses a separate system-proxy handle to avoid a core/provider ownership
-    /// cycle. Source manifests are parsed independently.
+    /// cycle. Declarative inventory data is shared; queries are compiled for the snapshot handles.
     ///
     /// # Arguments
     /// * `groups` - Loaded groups to copy into the provider runtime.
@@ -289,11 +296,10 @@ impl ScraperAgregator {
         snapshot.proxy_preferences = self.proxy_preferences.clone();
         snapshot.source_enabled = self.source_enabled.clone();
         snapshot.service_parameters = self.service_parameters.clone();
+        snapshot.inventory = self.inventory.clone();
         for group in groups {
-            if let Some(service) = self.queries_collection.get(*group) {
-                if let Err(error) =
-                    snapshot.add_query_collection_from_config_json(group, &service.json_path)
-                {
+            if let Some(inventory) = self.group_inventories.get(*group) {
+                if let Err(error) = snapshot.add_service_inventory_group(inventory.clone(), group) {
                     tracing::warn!(group, error = %error, "failed to build provider source snapshot");
                 }
             }
@@ -344,6 +350,10 @@ impl ScraperAgregator {
     ) -> Self {
         ScraperAgregator {
             queries_collection: HashMap::new(),
+            inventory: None,
+            group_inventories: HashMap::new(),
+            compiled_collections: HashMap::new(),
+            group_order: Vec::new(),
             proxy_handle,
             local_country: SharedLocalCountry::new(),
             #[cfg(feature = "arachnea-proxy")]
@@ -557,9 +567,26 @@ impl ScraperAgregator {
         )
     }
 
-    /// Returns every loaded service group and its originating JSON manifest.
+    /// Returns loaded service groups in composition order, followed by legacy additions.
     pub fn query_services(&self) -> impl Iterator<Item = &ScraperQueryService> {
-        self.queries_collection.values()
+        self.inventory
+            .iter()
+            .flat_map(|inventory| &inventory.config.groups)
+            .filter_map(|group| self.queries_collection.get(&group.name))
+            .chain(
+                self.group_order
+                    .iter()
+                    .filter(|name| {
+                        !self.inventory.as_ref().is_some_and(|inventory| {
+                            inventory
+                                .config
+                                .groups
+                                .iter()
+                                .any(|group| &group.name == *name)
+                        })
+                    })
+                    .filter_map(|name| self.queries_collection.get(name)),
+            )
     }
 
     /// Returns the source names within a group, in insertion (services.json) order.
@@ -596,7 +623,7 @@ impl ScraperAgregator {
                 .services
                 .iter()
                 .find(|query_collection| query_collection.name() == name)
-                .map(ScraperQueryCollection::effective_parameters),
+                .map(|collection| collection.effective_parameters()),
             None => {
                 tracing::warn!("query group `{group_name}` not found");
                 None
@@ -694,7 +721,7 @@ impl ScraperAgregator {
                     .iter()
                     .find(|collection| collection.name() == source_name)
             })
-            .map(ScraperQueryCollection::yaml_hash)
+            .map(|collection| collection.yaml_hash())
     }
 
     /// Returns the loaded source file hash without effective parameter overrides.
@@ -714,7 +741,7 @@ impl ScraperAgregator {
                     .iter()
                     .find(|collection| collection.name() == source_name)
             })
-            .map(ScraperQueryCollection::yaml_file_hash)
+            .map(|collection| collection.yaml_file_hash())
             .filter(|hash| !hash.is_empty())
     }
 
@@ -749,7 +776,7 @@ impl ScraperAgregator {
             .services
             .iter()
             .find(|query_collection| query_collection.name() == name)
-            .map(ScraperQueryCollection::proxy_insecure_tls_hosts)
+            .map(|collection| collection.proxy_insecure_tls_hosts())
     }
 
     /// Returns the deduplicated exact TLS-bypass host allowlist for a query group.
@@ -791,3 +818,5 @@ mod loading;
 
 mod manifest;
 pub use manifest::resolve_manifest_sources;
+
+mod inventory_loading;

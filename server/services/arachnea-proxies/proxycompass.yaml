@@ -1,4 +1,5 @@
 id: proxycompass
+service_types: [arachnea-proxies]
 title: ProxyCompass free proxy list
 description:
   en: "Continuously updated and verified free proxy servers from ProxyCompass."

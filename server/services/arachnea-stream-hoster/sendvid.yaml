@@ -1,4 +1,5 @@
 id: sendvid
+service_types: [arachnea-stream-hoster]
 title: Sendvid
 description:
   en: "Resolver for sendvid.com"

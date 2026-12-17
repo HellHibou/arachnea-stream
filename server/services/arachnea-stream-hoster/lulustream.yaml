@@ -1,4 +1,5 @@
 id: lulustream
+service_types: [arachnea-stream-hoster]
 title: LuluStream
 description:
   en: "Resolver for luluvdo.com, lulustream.com, lplaygo.com"

@@ -452,10 +452,18 @@ impl Prepared {
     }
 }
 
-struct TemporaryDirectory(PathBuf);
+/// Temporary workspace shared by source checks and composed inventory scenarios.
+pub(super) struct TemporaryDirectory(
+    /// Filesystem workspace owned by this guard.
+    pub(super) PathBuf,
+);
 
 impl TemporaryDirectory {
-    fn new() -> Result<Self> {
+    /// Creates an isolated directory and removes its contents when dropped.
+    ///
+    /// # Errors
+    /// Returns an error when the temporary workspace cannot be created.
+    pub(super) fn new() -> Result<Self> {
         let path = std::env::temp_dir().join(format!(
             "arachnea-source-check-{}-{:032x}",
             std::process::id(),

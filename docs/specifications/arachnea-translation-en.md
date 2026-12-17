@@ -22,6 +22,12 @@ retried on the next call. `api` enables runtime-backed controller integration,
 while `document-vtt` registers WebVTT support. With no document feature the
 registry is empty and rejects unsupported formats.
 
+Declare `service_types: [arachnea-translation]` at the YAML root. The bundled
+`services/services.json` inventory imports the existing group manifests; explicit
+service types determine registration independently of the directory. Legacy YAML
+without this field inherits the configured manifest branch group. Discovery,
+identity and multitype rules are described in the [common specification](arachnea-scrapyfy-en.md#16-service-registration-servicesjson).
+
 ## 1. Layer split
 
 | Layer | Responsibilities | Prohibitions |

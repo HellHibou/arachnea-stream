@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{
     collections::HashMap,
@@ -51,7 +51,7 @@ use crate::services::{
 };
 use crate::stream_resolver::{
     resolve_scraper_query_stream, ResolvedStream, StreamResolver, GENERIC_STREAM_RESOLVER_ID,
-    SCRAPER_QUERY_STREAM_RESOLVER_ID, STREAM_RESOLVER_CONFIG_PATH, STREAM_RESOLVER_GROUP_NAME,
+    SCRAPER_QUERY_STREAM_RESOLVER_ID, STREAM_RESOLVER_GROUP_NAME,
 };
 use arachnea_translation::catalog::{LazyTranslationCatalog, TranslationCatalog};
 
@@ -304,8 +304,10 @@ pub struct StreamScraper {
 /// Cloning the options is cheap: the stores are shared through `Arc`.
 #[derive(Clone)]
 pub struct StreamScraperBuildOptions {
-    /// Services manifest path, relative to application resources when not absolute.
+    /// Legacy catalogue branch override; the default leaves the inventory branch intact.
     pub services_config_path: String,
+    /// Root inventory and supported manifest branches, shared by every service consumer.
+    pub service_inventory_config: arachnea_scrapyfy::ServiceInventoryConfig,
     /// Shared credentials persistence used by service resolvers.
     pub credentials_store: Arc<dyn CredentialsStore>,
     /// Typed persistence stores used by activation overrides, HTTP clients, and
@@ -326,6 +328,7 @@ impl StreamScraperBuildOptions {
     pub fn new(credentials_store: Arc<dyn CredentialsStore>, stores: ApplicationStores) -> Self {
         Self {
             services_config_path: DEFAULT_SERVICES_CONFIG_PATH.to_string(),
+            service_inventory_config: arachnea_scrapyfy::ServiceInventoryConfig::bundled(),
             credentials_store,
             stores,
             current_country: None,
@@ -333,10 +336,25 @@ impl StreamScraperBuildOptions {
         }
     }
 
+    /// Replaces the root inventory and its supported branch declarations.
+    ///
+    /// # Arguments
+    /// * `config` - Discovery settings; a separate Stream path override still replaces its branch.
+    ///
+    /// # Returns
+    /// Updated build options retaining the supplied inventory for subsequent rebuilds.
+    pub fn with_service_inventory_config(
+        mut self,
+        config: arachnea_scrapyfy::ServiceInventoryConfig,
+    ) -> Self {
+        self.service_inventory_config = config;
+        self
+    }
+
     /// Overrides the services manifest path.
     ///
     /// # Arguments
-    /// * `path` - Manifest path, relative to application resources when not absolute.
+    /// * `path` - Catalogue branch replacement, relative to application resources unless absolute.
     ///
     /// # Returns
     /// The updated options.
@@ -399,7 +417,7 @@ impl StreamScraper {
         credentials_store: Arc<dyn CredentialsStore>,
         stores: ApplicationStores,
     ) -> Self {
-        Self::new_with_stores_and_proxy_runtime(credentials_store, stores, Arc::default())
+        Self::new_with_stores_and_proxy_runtime(credentials_store, stores, Arc::default(), None)
     }
 
     /// Creates a scraper facade with explicit stores and a shared proxy runtime.
@@ -408,6 +426,7 @@ impl StreamScraper {
     /// * `credentials_store` - Shared credentials persistence used by service resolvers.
     /// * `stores` - Typed persistence stores shared by the application.
     /// * `proxy_runtime` - Loopback listener retained across scraper rebuilds.
+    /// * `inventory` - Optional pre-discovered generation shared with the provider contexts.
     ///
     /// # Returns
     /// A configured scraper facade with the resolved sources not yet loaded.
@@ -415,6 +434,7 @@ impl StreamScraper {
         credentials_store: Arc<dyn CredentialsStore>,
         stores: ApplicationStores,
         proxy_runtime: Arc<arachnea_proxy::server::LoopbackProxyRuntime>,
+        inventory: Option<Arc<arachnea_scrapyfy::ServiceInventory>>,
     ) -> Self {
         let mut agregator = Box::new(ScraperAgregator::new_with_typed_stores_and_proxy_handle(
             SharedProxyConfigHandle::with_runtime(proxy_runtime),
@@ -434,6 +454,9 @@ impl StreamScraper {
         agregator.set_source_enabled(Arc::new(PersistenceSourceEnabled::with_typed_store(
             Arc::clone(&stores.source_enabled),
         )));
+        if let Some(inventory) = inventory {
+            agregator.set_service_inventory(inventory);
+        }
         agregator.ensure_proxy_core();
         if let Some(core) = agregator.proxy_core().cloned() {
             let core = core.with_fallback_direct(true);
@@ -457,111 +480,6 @@ impl StreamScraper {
                 crate::DEFAULT_TRANSLATION_SERVICE_CONFIG_PATH,
                 Arc::clone(&credentials_store),
             ),
-        }
-    }
-
-    /// Creates a scraper facade from explicit build options.
-    ///
-    /// The built instance shares the provided persistence store, registers the
-    /// persistent activation overrides handler under `arachnea-services`,
-    /// synchronizes missing service states, loads the stream and stream-resolver
-    /// source groups, and applies the optional cache configuration.
-    ///
-    /// # Arguments
-    /// * `options` - Build options describing stores, manifest path, and sizing.
-    ///
-    /// # Returns
-    /// A configured scraper facade with every declared source loaded.
-    ///
-    /// # Errors
-    /// Returns an error when the catalog or one of the source files cannot be
-    /// loaded or parsed, or when service-state synchronization fails.
-    pub fn from_options(options: &StreamScraperBuildOptions) -> Result<Self> {
-        Self::from_options_with_activation_sync(options, true)
-    }
-
-    /// Creates a scraper facade from build options whose service group was
-    /// already validated by the administration reload coordinator.
-    ///
-    /// This constructor still loads the configured query collections for the
-    /// replacement instance, but it does not read or write source activation
-    /// defaults. The coordinator owns that generic validation and persistence
-    /// work before asking the Stream runtime to rebuild.
-    ///
-    /// # Arguments
-    ///
-    /// * `options` - Build options describing stores, manifest path, and sizing.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when a configured source file cannot be loaded or
-    /// parsed.
-    pub(crate) fn from_validated_options(options: &StreamScraperBuildOptions) -> Result<Self> {
-        Self::from_options_with_activation_sync(options, false)
-    }
-
-    /// Creates a scraper facade with optional activation-default synchronization.
-    ///
-    /// # Arguments
-    /// * `options` - Build options describing stores, manifest path, and sizing.
-    /// * `synchronize_activation_defaults` - Whether missing service states are
-    ///   registered before loading sources.
-    ///
-    /// # Errors
-    /// Returns an error when a configured source file cannot be loaded or parsed,
-    /// or when activation-default synchronization fails.
-    fn from_options_with_activation_sync(
-        options: &StreamScraperBuildOptions,
-        synchronize_activation_defaults: bool,
-    ) -> Result<Self> {
-        let mut instance = Self::new_with_stores_and_proxy_runtime(
-            Arc::clone(&options.credentials_store),
-            options.stores.clone(),
-            options.proxy_runtime.clone(),
-        );
-        let services_path = options.services_config_path.as_str();
-        if synchronize_activation_defaults {
-            let catalog = load_service_catalog(services_path, STREAM_SERVICE_GROUP_NAME)?;
-            synchronize_service_defaults(
-                Arc::clone(&instance.stores.source_enabled),
-                catalog.iter().map(|entry| entry.source.clone()).collect(),
-            )?;
-        }
-
-        instance
-            .scraper_agregator
-            .add_query_collection_from_config_json(STREAM_SERVICE_GROUP_NAME, services_path)?;
-        instance
-            .scraper_agregator
-            .add_query_collection_from_config_json(
-                STREAM_RESOLVER_GROUP_NAME,
-                STREAM_RESOLVER_CONFIG_PATH,
-            )?;
-        instance.register_translation_services();
-        instance.configure_proxy_insecure_tls_hosts();
-
-        Ok(instance)
-    }
-
-    /// Registers the optional translation service group without querying providers.
-    ///
-    /// Provider metadata is requested later by the catalog holder on first use
-    /// and retried when a load publishes no service. A missing or invalid
-    /// translation configuration leaves translation unavailable without
-    /// preventing the stream and resolver groups from loading.
-    fn register_translation_services(&mut self) {
-        let group_name = crate::TRANSLATION_SERVICE_GROUP_NAME;
-        let manifest_path = crate::DEFAULT_TRANSLATION_SERVICE_CONFIG_PATH;
-        if let Err(error) = self
-            .scraper_agregator
-            .add_query_collection_from_config_json(group_name, manifest_path)
-        {
-            tracing::warn!(
-                group = group_name,
-                manifest = manifest_path,
-                error = %error,
-                "translation services are unavailable"
-            );
         }
     }
 
@@ -602,6 +520,17 @@ impl StreamScraper {
         &self,
         json_path: Option<&str>,
     ) -> Result<Vec<ScraperServiceCatalogEntry>> {
+        if json_path.is_none() {
+            if let Some(catalog) = self
+                .scraper_agregator
+                .service_catalog(STREAM_SERVICE_GROUP_NAME)
+            {
+                if let Some(failure) = catalog.failures.first() {
+                    anyhow::bail!("{}", failure.message);
+                }
+                return Ok(catalog.entries);
+            }
+        }
         load_service_catalog(
             json_path.unwrap_or(DEFAULT_SERVICES_CONFIG_PATH),
             STREAM_SERVICE_GROUP_NAME,
@@ -817,6 +746,11 @@ impl ScraperManager for StreamScraper {
     fn register_service(self, controler: &mut dyn ControlerService) {
         let options = StreamScraperBuildOptions {
             services_config_path: DEFAULT_SERVICES_CONFIG_PATH.to_string(),
+            service_inventory_config: self
+                .scraper_agregator
+                .service_inventory()
+                .map(|inventory| inventory.config.as_ref().clone())
+                .unwrap_or_else(arachnea_scrapyfy::ServiceInventoryConfig::bundled),
             credentials_store: Arc::clone(&self.credentials_store),
             stores: self.stores.clone(),
             current_country: None,
@@ -839,7 +773,6 @@ mod playback;
 mod registration;
 
 mod persistence;
-use arachnea_scrapyfy::synchronize_service_defaults;
 pub use persistence::{memory_application_stores, sqlite_application_stores};
 
 #[async_trait::async_trait]
@@ -886,3 +819,5 @@ impl arachnea_translation::api::TranslationSnapshot for StreamScraper {
             .as_deref()
     }
 }
+
+mod inventory;

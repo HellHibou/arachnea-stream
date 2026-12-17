@@ -1,4 +1,5 @@
 id: rumble
+service_types: [arachnea-stream]
 title: Rumble
 logo: "https://rumble.com/i/favicon-v4.png"
 description:

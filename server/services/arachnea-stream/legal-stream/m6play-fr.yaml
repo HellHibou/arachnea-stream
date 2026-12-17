@@ -1,4 +1,5 @@
 id: m6play-fr
+service_types: [arachnea-stream]
 metadata:
   languages: [fr]
   geo_countries: [fr]

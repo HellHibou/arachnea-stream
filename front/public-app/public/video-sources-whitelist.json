@@ -8,7 +8,7 @@
     {
       "label": "YouTube short links",
       "url": "https://youtu.be/",
-      "description": "Allows youtube.com/embed/* videos referenced through short links."
+      "description": "Allows embedded URLs on the short-link host without rewriting them."
     },
     {
       "label": "YouTube no-cookie",

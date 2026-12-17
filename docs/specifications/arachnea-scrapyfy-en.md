@@ -109,6 +109,7 @@ A YAML file describes a **query collection** for a data source. The root structu
 
 ```yaml
 id: my-source-identifier
+service_types: [arachnea-stream]
 title: "Optional title"
 logo: "https://example.com/logo.png"
 description:
@@ -135,13 +136,45 @@ The optional proxy_insecure_tls_hosts collection field permits an explicit TLS e
 ## 2. Root fields
 
 ### `id` (required)
-Unique source identifier. Used as a search key.
+Source identifier, unique within each service group. Used as a search key.
+Surrounding whitespace is trimmed; blank identifiers are invalid.
+Equal identifiers in disjoint groups are allowed; persistence remains qualified by
+`(service_store_id, source_id)`.
 YAML alias: `name` (interchangeable with `id`).
 The root `parameters` key also accepts the compatibility alias `parametres`.
 
 ```yaml
 id: example-source
 ```
+
+### `service_types` (optional for legacy definitions)
+
+Explicit list of service group names, retained by raw and runtime collections and
+preserved when serialized. If present, the list must be nonempty and contain only
+nonblank, distinct strings; `null` is invalid. Names are exact, case-sensitive
+identifiers. Scrapyfy does not impose an application-specific list of known groups.
+An absent field remains distinct from an explicitly empty list, so legacy YAML and
+fixtures remain valid. Programmatic `ScraperQueryCollection::new` collections also
+start without an explicit declaration; `service_types()` returns `None`.
+
+```yaml
+service_types: [arachnea-stream]
+```
+
+The 53 bundled definitions declare their groups explicitly; YouTube declares both
+`arachnea-stream` and `arachnea-stream-hoster`. Shared discovery registers
+an explicit declaration in every named group, regardless of the file's directory.
+The composition declares supported group names and may load a subset of them;
+unknown names are diagnosed with the YAML path. A missing field uses the legacy
+group inherited from the configured manifest branch. A root-level legacy YAML
+without such a fallback is invalid. Legacy single-group loading APIs retain the
+caller group as fallback and project explicit declarations onto the requested group.
+
+For example, `service_types: [arachnea-stream, arachnea-stream-hoster]` shares one
+definition between the catalogue and hosters. Activation, administrator parameters,
+credentials and execution/cache namespaces remain independent by group. Duplicate
+query names are rejected in multitype definitions; historical single-type query
+conversion retains its existing behavior.
 
 ### `title` (optional)
 Human-readable source title. If absent, the `id` value is used.
@@ -2435,6 +2468,65 @@ queries:
 
 ## 16. Service registration (`services.json`)
 
+`server/services/services.json` is the bundled inventory entry point. It imports,
+in order, the Stream, hoster, proxy, IP-country and translation manifests; Stream
+retains its legal/dark/social imports. It expands to 53 distinct YAML files and 54
+group registrations, including YouTube in catalogue and hosters. YouTube now defaults
+to enabled in both groups; persisted activation choices still take precedence.
+Tauri already bundles the complete
+`server/services` directory at `services/`, including this root manifest.
+
+Deploy the runtime and complete service tree together. For native trailer consumers,
+also deploy the matching public frontend and producer YAML descriptors in the same
+release. Existing per-group activation/parameter overrides remain authoritative;
+new defaults do not replace saved choices. See the Stream
+[delivery qualification](../dev-tracking/youtube-native-trailers-multi-service-analysis.md#6-qualification-de-livraison--18-décembre-2026)
+for the verified scope and remaining deployment checks.
+
+Stream and standalone proxy/IP-country consumers now use this shared root inventory.
+`ServiceInventoryConfig` declares the supported groups, their legacy manifest branches
+and optional branch replacements. `ServiceInventory::discover` reads and hashes each
+canonical YAML once per generation, then indexes ordered registrations by group.
+Repeated references to the same file/group/default are merged. Conflicting defaults
+for the same registration, or distinct files sharing an ID in a common group, produce
+diagnostics naming both paths and their declaring manifests.
+
+Raw definitions are shared through `Arc`. Identical file/effective-parameter combinations
+also share the compiled collection within one aggregator. Different parameter overrides
+compile separately. Provider snapshots share declarations while compiling against their
+own system-proxy handles and retaining their independent runtime context.
+
+The Stream manifest path override still replaces only the catalogue branch. Use
+`StreamScraperBuildOptions::with_service_inventory_config` to supply a custom root,
+including its supported branches; `with_services_config_path` remains the catalogue
+branch override. A replacement must match an imported branch, otherwise loading that
+group fails explicitly. Do not pass a complete inventory to a legacy single-group loader.
+Custom manifests keep the existing `path`/`import` format and relative path rules.
+
+Administration listings and source lookups discover a fresh generation and share
+its group projections, including disabled sources and missing/invalid/conflicting
+file diagnostics. `reload_all` also shares one immutable discovery generation per
+configuration, including cached root-discovery failures, across all group validations
+and the subsequent runtime construction.
+Translation metadata uses the runtime inventory rather than rereading YAML. Required
+Stream/hoster group errors prevent construction; optional translation/provider branch
+failures remain attributed to those groups. Root-manifest read/JSON failures are fatal.
+Initial Stream catalogue/default synchronization remains strict about missing catalogue
+YAML, as do explicit direct-file loads. Ordinary manifest runtime loading skips missing
+files with diagnostics.
+
+Reload adapters may declare `shared_reload_scope(group)` and implement
+`rebuild_validated_groups(groups)` to publish one atomic replacement for all groups
+sharing a runtime. Independent adapters retain the legacy single-group hook by default.
+The coordinator validates every group first, serializes reload requests, invokes each
+runtime batch once and reports a shared failure for all groups whose runtime is retained.
+`ValidatedReloadGroup::inventory` carries the exact immutable generation to compile;
+reconstruction must use it instead of rereading files. Stream groups catalogue, hosters,
+proxy/IP-country and translation together; a validation or enabled-query conversion
+failure, including in an optional branch, leaves its whole previous generation active.
+Startup keeps optional-branch tolerance. Parameter, activation, credential and cache
+identities remain qualified by group/source, even when a definition is shared.
+
 Place service YAML under `server/services/<group>/`. A group's `services.json`
 is a JSON array. Each entry declares exactly one of `path` or `import`.
 
@@ -2451,15 +2543,17 @@ is a JSON array. Each entry declares exactly one of `path` or `import`.
 | Import | Required `import` string naming another JSON manifest |
 
 Paths are relative to the manifest that declares them. Imports expand recursively
-in depth-first declaration order. Repeated or cyclic manifest imports are skipped
+in depth-first declaration order. Repeated or cyclic manifest imports are recognized canonically and skipped
 with a warning. Invalid or missing JSON manifests are errors. Missing YAML files
 are skipped with a warning; other file access errors fail loading. Keep all paths
 valid rather than relying on that skip behavior.
 
 An administrator activation override takes precedence over the manifest's
 `enabled`. Disabled YAML files are still read and deserialized into the raw
-schema before activation is checked; they must remain valid. Full semantic
-conversion is performed for enabled files.
+schema before activation is checked; they must remain valid. Identity, group and
+multitype query-name validation also precede activation. Full semantic conversion
+is performed for enabled files. Missing persisted activation states are synchronized
+from valid group registrations without replacing existing administrator choices.
 
 Manifest parameter overrides are retired and rejected with a contextual migration error.
 Administrator values override YAML editable defaults before dependency resolution and query

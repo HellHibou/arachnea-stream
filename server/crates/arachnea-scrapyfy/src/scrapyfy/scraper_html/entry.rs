@@ -26,7 +26,7 @@ use crate::scrapyfy::*;
 ///
 /// Deserialized from YAML and converted into [`HtmlScraperEntry`] via
 /// [`TryFrom`].
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct HtmlScraperEntryRaw {
     /// Entry name, supporting `>`-separated hierarchical paths.
     ///

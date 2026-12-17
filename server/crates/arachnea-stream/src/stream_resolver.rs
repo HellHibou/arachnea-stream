@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::collections::HashMap;
 
-use arachnea_core::{controler::RequestControlerContext, DEFAULT_MAX_REDIRECTS};
+use arachnea_core::DEFAULT_MAX_REDIRECTS;
 use arachnea_proxy::http::actions::{ProxyHttpActionConfig, ReplaceAll};
 use arachnea_proxy::http::proxy_service::proxied_url_with_countries_and_insecure_tls;
 use arachnea_scrapyfy::*;
@@ -205,11 +205,10 @@ impl<'a> StreamResolver<'a> {
     ///
     /// Returns `ResolveAttemptResult::Stream` on success,
     /// `ResolveAttemptResult::NoStream` when the service does not have a
-    /// `resolve_stream` query or its response contains neither `streams`
-    /// nor an `error_message`, and `ResolveAttemptResult::TerminalError` when the
+    /// `resolve_stream` query or produces no rows, and `ResolveAttemptResult::TerminalError` when the
     /// hoster reported an explicit business error in `error_message`. Returns
     /// `Err` when the query execution itself fails (network, timeout, DNS, or
-    /// Scrapyfy runtime error); these technical failures remain non-terminal.
+    /// Scrapyfy runtime error) or the stream response is invalid; these failures remain non-terminal.
     ///
     /// # Arguments
     /// * `service_name` - Resolver service to query.
@@ -227,61 +226,19 @@ impl<'a> StreamResolver<'a> {
         url: &str,
         html: Option<&str>,
     ) -> Result<ResolveAttemptResult> {
-        let params = self.build_resolver_params(url, html);
-
-        let results = self
-            .scraper_agregator
-            .execute_query_async(
-                &RequestControlerContext::default(),
-                QueryParameters {
-                    cache_type: CacheType::NoCache,
-                },
-                STREAM_RESOLVER_GROUP_NAME,
-                RESOLVE_STREAM_QUERY_NAME,
-                &params,
-                arachnea_scrapyfy::ScraperAggregationOptions {
-                    source_params: None,
-                    scrapper_list: Some(&vec![service_name.to_string()]),
-                    query_media_type_filter: None,
-                    fields_filters: None,
-                    source_field_name: None,
-                    operation: "resolve_stream",
-                },
-            )
-            .await
-            .data;
-
-        let entry = match results.into_iter().next() {
-            Some(entry) => entry,
-            None => return Ok(ResolveAttemptResult::NoStream),
-        };
-
-        // A non-empty normalized `error_message` is terminal: it stops the
-        // search before any `streams` conversion and is never treated as a
-        // technical failure to skip.
-        if let Some(error_message) = extract_error_message(&entry) {
-            return Ok(ResolveAttemptResult::TerminalError(error_message));
-        }
-
-        let mut stream = match convert_resolver_entry_to_stream(&entry, url) {
-            Ok(stream) => stream,
-            Err(error) => {
-                tracing::debug!(service_name, %error, "Resolver returned no usable structured stream");
-                return Ok(ResolveAttemptResult::NoStream);
-            }
-        };
-
-        proxy_resolved_stream(
-            &mut stream,
+        execute_selected_resolver(
             self.scraper_agregator,
-            STREAM_RESOLVER_GROUP_NAME,
-            service_name,
             self.endpoints,
-            &[],
-            false,
-        );
-
-        Ok(ResolveAttemptResult::Stream(Box::new(stream)))
+            SelectedResolverRequest {
+                group: STREAM_RESOLVER_GROUP_NAME,
+                source: service_name,
+                target: url,
+                html,
+                proxy_countries: None,
+                rewrite_manifest_urls: false,
+            },
+        )
+        .await
     }
 
     /// Builds common runtime parameters for resolver queries.
@@ -294,30 +251,7 @@ impl<'a> StreamResolver<'a> {
     /// Parameters containing the URL, its origin, optional HTML and the
     /// configured public proxy path.
     fn build_resolver_params(&self, url: &str, html: Option<&str>) -> HashMap<String, String> {
-        let mut params = HashMap::new();
-        params.insert("url".to_string(), url.to_string());
-        if let Ok(parsed_url) = Url::parse(url) {
-            params.insert(
-                "origine".to_string(),
-                parsed_url.origin().ascii_serialization(),
-            );
-        }
-        if let Some(html) = html {
-            params.insert("html".to_string(), html.to_string());
-        }
-        if let Some(proxy_path) = self
-            .endpoints
-            .http_proxy_public_path
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            params.insert(
-                HTTP_PROXY_PUBLIC_PATH_PARAM.to_string(),
-                proxy_path.to_string(),
-            );
-        }
-        params
+        resolver_params(self.endpoints, url, html, None)
     }
 }
 
@@ -378,77 +312,31 @@ pub(crate) async fn resolve_scraper_query_stream(
     }
 
     let proxy_countries = normalize_scraper_query_proxy_countries(proxy_countries)?;
-    let mut params = HashMap::from([
-        ("url".to_string(), target.to_string()),
-        ("query_url".to_string(), target.to_string()),
-        (
-            "proxy_countries".to_string(),
-            serde_json::to_string(&proxy_countries).expect("normalized countries serialize"),
-        ),
-    ]);
-    if let Some(proxy_path) = endpoints
-        .http_proxy_public_path
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
+    match execute_selected_resolver(
+        scraper_agregator,
+        endpoints,
+        SelectedResolverRequest {
+            group: crate::STREAM_SERVICE_GROUP_NAME,
+            source,
+            target,
+            html: None,
+            proxy_countries: Some(&proxy_countries),
+            rewrite_manifest_urls,
+        },
+    )
+    .await
+    .with_context(|| format!("Scraper-query source `{source}` failed to resolve `{target}`."))?
     {
-        params.insert(
-            HTTP_PROXY_PUBLIC_PATH_PARAM.to_string(),
-            proxy_path.to_string(),
-        );
-    }
-    let sources = vec![source.to_string()];
-    let results = scraper_agregator
-        .execute_query_async(
-            &RequestControlerContext::default(),
-            QueryParameters::from_cache_type(CacheType::NoCache),
-            crate::stream_scraper::STREAM_SERVICE_GROUP_NAME,
-            RESOLVE_STREAM_QUERY_NAME,
-            &params,
-            arachnea_scrapyfy::ScraperAggregationOptions {
-                source_params: None,
-                scrapper_list: Some(&sources),
-                query_media_type_filter: None,
-                fields_filters: None,
-                source_field_name: None,
-                operation: RESOLVE_STREAM_QUERY_NAME,
-            },
-        )
-        .await
-        .data;
-
-    let entry = results
-        .into_iter()
-        .next()
-        .ok_or_else(|| ResolveStreamNoStream {
+        ResolveAttemptResult::Stream(stream) => Ok(*stream),
+        ResolveAttemptResult::NoStream => Err(ResolveStreamNoStream {
             source: source.to_string(),
             target: target.to_string(),
-        })?;
-    if let Some(message) = extract_error_message(&entry) {
-        bail!("Scraper-query source `{source}` reported: {message}");
+        }
+        .into()),
+        ResolveAttemptResult::TerminalError(message) => {
+            bail!("Scraper-query source `{source}` reported: {message}")
+        }
     }
-
-    let mut stream = convert_resolver_entry_to_stream(&entry, target)
-        .with_context(|| format!("Scraper-query source `{source}` returned an invalid stream."))?;
-    if stream
-        .stream
-        .streams
-        .iter()
-        .any(|source| !source.url.starts_with("http://") && !source.url.starts_with("https://"))
-    {
-        bail!("Scraper-query source `{source}` returned a non-HTTP(S) stream URL.");
-    }
-
-    proxy_resolved_stream(
-        &mut stream,
-        scraper_agregator,
-        crate::stream_scraper::STREAM_SERVICE_GROUP_NAME,
-        source,
-        endpoints,
-        &proxy_countries,
-        rewrite_manifest_urls,
-    );
-    Ok(stream)
 }
 
 /// Error returned when a scraper-query `resolve_stream` produces no usable stream.
@@ -625,3 +513,6 @@ mod embed;
 
 mod conversion;
 use conversion::*;
+
+mod execution;
+use execution::{execute_selected_resolver, resolver_params, SelectedResolverRequest};

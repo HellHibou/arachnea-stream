@@ -178,3 +178,10 @@ pub mod scraper_result;
 /// Runtime options parsed from command line arguments.
 pub mod application_opts;
 pub use application_opts::SrcapyfyApplicationOptions;
+
+/// Shared declarative service discovery and ordered group registration.
+pub mod service_inventory;
+pub use service_inventory::{
+    ServiceDefinition, ServiceGroupManifest, ServiceInventory, ServiceInventoryConfig,
+    ServiceRegistration,
+};

@@ -21,7 +21,6 @@ use tracing::trace;
 use crate::scrapyfy::ip_country_provider::ScrapyfyIpCountryDataProvider;
 use crate::scrapyfy::ScraperDataNode;
 use crate::ScraperAgregator;
-use crate::DEFAULT_SERVICES_DIRECTORY;
 
 use crate::SCRAPER_PROXIES_GROUP_NAME as PROXIES_GROUP_NAME;
 
@@ -62,39 +61,10 @@ impl ScrapyfyProxyDataProvider {
     ///
     /// * `scraper_agregator` - Aggregator whose configured sources and runtime handles are captured for provider queries.
     pub fn new(scraper_agregator: &mut ScraperAgregator) -> Self {
-        let preferred_config_path = format!(
-            "{}/{}/{}",
-            DEFAULT_SERVICES_DIRECTORY, PROXIES_GROUP_NAME, "services.json"
-        );
-        if let Err(preferred_error) = scraper_agregator
-            .add_query_collection_from_config_json(PROXIES_GROUP_NAME, &preferred_config_path)
-        {
-            let legacy_config_path = format!(
-                "{}/{}/{}",
-                DEFAULT_SERVICES_DIRECTORY, PROXIES_GROUP_NAME, "services.json"
-            );
-            if let Err(legacy_error) = scraper_agregator
-                .add_query_collection_from_config_json(PROXIES_GROUP_NAME, &legacy_config_path)
-            {
-                tracing::warn!(
-                    preferred_error = %preferred_error,
-                    legacy_error = %legacy_error,
-                    "failed to load scrapyfy proxy source collection"
-                );
+        for group in [PROXIES_GROUP_NAME, IP_COUNTRY_GROUP_NAME] {
+            if let Err(error) = scraper_agregator.ensure_provider_group(group) {
+                tracing::warn!(group, error = %error, "failed to load provider service group");
             }
-        }
-
-        let ip_country_config_path = format!(
-            "{}/{}/{}",
-            DEFAULT_SERVICES_DIRECTORY, IP_COUNTRY_GROUP_NAME, "services.json"
-        );
-        if let Err(error) = scraper_agregator
-            .add_query_collection_from_config_json(IP_COUNTRY_GROUP_NAME, &ip_country_config_path)
-        {
-            tracing::warn!(
-                error = %error,
-                "failed to load IP-country query collection; country resolution will be unavailable"
-            );
         }
 
         ScrapyfyProxyDataProvider {

@@ -1,5 +1,11 @@
 # arachnea-stream YAML format specification
 
+Declare `service_types: [arachnea-stream]` at the YAML root. The bundled
+`services/services.json` inventory imports the existing group manifests; explicit
+service types determine registration independently of the directory. Legacy YAML
+without this field inherits the configured manifest branch group. Discovery,
+identity and multitype rules are described in the [common specification](arachnea-scrapyfy-en.md#16-service-registration-servicesjson).
+
 ## 1. Overview
 
 An arachnea-stream collection declares a streaming source (legal platform or
@@ -165,8 +171,14 @@ Static query. Each source returns exactly one row.
 | `themes` | `string[]` | no | Alias for `search_themes` |
 
 The public `get_service` command adds `supported_queries: string[]` to each
-metadata row, sorted from the loaded query registry and joined by the exact
-`id`/collection name. This is not a manually maintained YAML field. An unmatched
+metadata row, sorted from the loaded catalogue query registry and joined by the exact
+`id`/collection name. Only Stream operations are exposed: `service_stream_metadata`,
+`load_home`, `get_category`, `get_section`, `get_banners`, `search`, `get_entry`,
+`get_recommendations`, `get_season`, `get_episode`, `get_players`, `resolve_stream`,
+`list_lives` and `get_live`. Hoster recognition (`can_resolve_url`, `can_resolve_html`)
+and internal helper queries remain private. This is not a manually maintained YAML field.
+A multitype source contributes one catalogue row when its Stream role is enabled,
+and none when only its hoster role is enabled. Searches also stay in the Stream group. An unmatched
 metadata id receives an empty list; the source-home selector only lists rows
 advertising `load_home`. Administratively disabled/unloaded sources are not
 reactivated by discovery or request filters.
@@ -693,7 +705,9 @@ Returns a single object with full programme metadata.
 | `channel > name` | `string` | Display name of the channel |
 | `channel > logo` | `string` | Optional standalone logo URL |
 | `channel > request` | `object` | Category parameters forwarded to `get_category`, including `query_url` |
-| `video/trailer` | `string` | Trailer URL |
+| `video/trailer` | `string` | Direct trailer URL; legacy HTTP(S) page URLs are adapted to the generic resolver |
+| `trailer > resolver` | `string` | Explicit trailer resolver, e.g. `stream-resolver`; takes priority over `video/trailer` |
+| `trailer > target` | `string` | Stable video target for the trailer resolver, rather than an expiring media URL |
 | `year` | `number` | Year |
 | `release-date` | `string` | Release date |
 | `expire` | `string` | Expiration date |
@@ -1134,6 +1148,47 @@ For `resolver: stream-resolver`, the target is an external embed URL. Recognitio
 examples are specified in [arachnea-stream-hoster](arachnea-stream-hoster-en.md).
 Keep those service YAML files in the `arachnea-stream-hoster` group.
 
+The `scraper-query` and `stream-resolver` paths share one selected-source execution
+pipeline. Both provide `url`, `query_url` and `origine`, plus prefetched `html` when
+available. The target aliases do not change a query's declarative request URL. Structured
+responses are validated before proxy wrapping; nonempty `error_message` values take
+precedence over media. YAML can configure inherited HLS child rewriting with the
+existing `resolve_url` action and its `proxy`, `proxy_headers` and `proxy_replace_all`
+options. Already proxied media URLs retain their options without another prefix.
+
+YouTube uses one YAML for catalogue and hoster resolution and defaults to enabled in
+both groups. Existing catalogue player descriptors retain `scraper-query`. Third-party
+YouTube targets can use `stream-resolver`; the hoster role does not govern catalogue
+players. Stored activation choices remain independent and take precedence over the new
+default. On an existing installation, use the administration reset-to-default operation
+for the YouTube catalogue role if its former persisted `false` should become enabled.
+A preexisting `false` is preserved because synchronized old defaults and deliberate
+disable choices cannot be distinguished. The new hoster role defaults to true when
+no state exists for its own group.
+
+Anime-Sama emits `trailer: {resolver: stream-resolver, target: "https://www.youtube.com/embed/<video-id>"}`
+only for a valid video ID. The embeddable target can also be resolved natively by
+the backend. The frontend adapts legacy HTTP(S) trailer and banner page URLs to the
+generic resolver; provider URL recognition and conversion stay in the resolver/YAML.
+Main and background entry surfaces share lazy native resolution. An `embed-link`
+response uses the generic embedded player; after resolution or native playback
+failure, the original target can be offered as a fallback without URL conversion.
+Provide an embeddable target for that fallback. Trailer embeds require explicit
+confirmation even in `unsafe` mode or when allowlisted; `safe` mode blocks them.
+Confirmation resets on source changes. Backgrounds retain native playback or artwork.
+Native failures renew once; a later activation after both surfaces stop using the
+trailer resolves it again. The iframe allowlist compares exact hosts, case-sensitive
+path prefixes and configured query restrictions without provider aliases.
+Local Chrome qualification verified the real programme-entry/background components,
+subtitle cues, storyboard readiness, seeking and looping through an authenticated
+application proxy. Native Tauri playback, acoustically audible output, natural signed-URL
+expiry and production routing remain deployment checks; see the
+[qualification report](../dev-tracking/youtube-native-trailers-multi-service-analysis.md#6-qualification-de-livraison--18-décembre-2026).
+Deploy the matching backend, complete service inventory and public frontend together.
+Keep persisted activation choices by group. The producer catalogue source must be enabled
+independently of the hoster role; Anime-Sama's current `base_url` default is `.tv`,
+and an older persisted override must be updated or reset explicitly.
+
 For `resolver: scraper-query`, keep `resolve_stream` in this catalogue source's
 YAML and set `resolver > source` to its collection ID. This path runs only that
 source's fixed `resolve_stream` query; it does not dispatch arbitrary query names.
@@ -1141,7 +1196,8 @@ The target must be an absolute HTTP(S) URL, exposed as both `{url}` and
 `{query_url}`. `{proxy_countries}` is a serialized JSON array. A non-empty
 `error_message` is terminal; a missing/empty stream is an error, with no iframe
 fallback. Use the hoster specification's stream output fields. Returned stream
-URLs must be HTTP(S). No host-recognition queries are needed for this path.
+URLs must be HTTP(S) or URLs already wrapped through the current application proxy
+by YAML actions. No host-recognition queries are needed for this path.
 
 ---
 
@@ -1317,6 +1373,7 @@ shared:
 
 ```yaml
 id: my-stream-source
+service_types: [arachnea-stream]
 title: "My Streaming Source"
 logo: "https://example.com/logo.png"
 description:
@@ -1525,6 +1582,24 @@ were disabled at startup. The stable `/proxy` route uses the current runtime;
 in-flight requests retain their original runtime. Proxy lists remain loaded on
 demand for country routing, not eagerly by the reload action. A rebuilt inventory
 resets its in-memory provider-refresh cooldown while retaining persistent records.
+
+A reload discovers one immutable inventory per configuration, validates all groups
+before invoking application hooks, then rebuilds each shared runtime scope once.
+Stream declares catalogue, hosters, proxies, IP-country and translation as one scope,
+including `arachnea-stream-hoster`. Validation and construction consume the same
+snapshot, so file edits during a reload are seen by the next request, without mixing
+file generations. Enabled definitions in every configured Stream runtime group must
+compile, including optional providers and translation. Startup still tolerates errors
+in optional branches; a failed reload retains the entire previous runtime generation.
+
+All groups in a shared scope report `applied: false` if validation or construction
+fails; diagnostics retain the offending group/path. Other independent runtimes and
+REST settings application remain independent. Concurrent reload requests are serialized.
+Activation, parameters and encrypted credentials retain their composite group/source
+keys: changing a hoster role never overwrites its catalogue role. The batch hook changes
+no response fields and successful publication preserves registration endpoints and
+existing in-flight requests holding the old runtime, subject to the existing shared
+browser reset behavior.
 
 ### 9.3 Error format
 

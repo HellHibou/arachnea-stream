@@ -1,9 +1,10 @@
 id: youtube
+service_types: [arachnea-stream, arachnea-stream-hoster]
 title: YouTube
 logo: "https://www.youtube.com/s/desktop/70df5e9a/img/favicon_144x144.png"
 description:
-  en: "Experimental public video sections, search and details. Native playback is not yet qualified."
-  fr: "Rubriques, recherche et fiches vidéo publiques expérimentales. Lecture native non encore validée."
+  en: "Experimental public video sections, search and details. Native playback requires deployment qualification."
+  fr: "Rubriques, recherche et fiches vidéo publiques expérimentales. Lecture native à qualifier dans l’environnement de déploiement."
 
 http:
   mode: direct
@@ -24,6 +25,8 @@ constants:
        "osVersion":"26.6.0.23O770","hl":"{locale_language}","gl":"{locale_country}","utcOffsetMinutes":0}
   - name: visionos_user_agent
     value: "com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; {locale_country})"
+  - name: proxy_countries
+    value: "[]"
   - name: youtube_cursor
     value: ""
   - name: locale_language
@@ -56,9 +59,11 @@ shared:
       if (typeof url !== "string" || url.length > 2048) throw new Error("Invalid YouTube URL");
       const short = /^https?:\/\/youtu\.be\/([A-Za-z0-9_-]{11})\/?(?:[?#].*)?$/i.exec(url);
       if (short) return short[1];
-      const match = /^https?:\/\/(?:(?:www|m)\.)?youtube\.com\/(watch\?[^#]*(?:#.*)?|(?:shorts|live|embed)\/[A-Za-z0-9_-]{11}\/?(?:[?#].*)?)$/i.exec(url);
+      const embed = /^https?:\/\/(?:(?:www|m)\.)?(?:youtube\.com|youtube-nocookie\.com)\/embed\/([A-Za-z0-9_-]{11})\/?(?:[?#].*)?$/i.exec(url);
+      if (embed) return embed[1];
+      const match = /^https?:\/\/(?:(?:www|m)\.)?youtube\.com\/(watch\?[^#]*(?:#.*)?|(?:shorts|live)\/[A-Za-z0-9_-]{11}\/?(?:[?#].*)?)$/i.exec(url);
       if (!match) throw new Error("Unsupported YouTube URL");
-      if (!match[1].startsWith("watch?")) return match[1].split(/[/?#]/)[1];
+      if (!/^watch\?/i.test(match[1])) return match[1].split(/[/?#]/)[1];
       const values = match[1].slice(6).split("#")[0].split("&").filter(part => part.split("=")[0] === "v");
       const id = values.length === 1 ? values[0].slice(2) : "";
       if (!/^[A-Za-z0-9_-]{11}$/.test(id)) throw new Error("Invalid YouTube video ID");
@@ -270,12 +275,6 @@ shared:
       actions:
         - type: format_text
           argument: "{source}"
-    - &youtube_player_manifest_rewrite
-      name: resolver > proxy > rewrite_manifest_urls
-      type: boolean
-      actions:
-        - type: format_text
-          argument: "true"
     - name: resolver > target_id
       type: string
       pointer: /videoId
@@ -639,11 +638,6 @@ shared:
           actions:
             - type: format_text
               argument: "{source}"
-        - name: resolver > proxy > rewrite_manifest_urls
-          type: boolean
-          actions:
-            - type: format_text
-              argument: "true"
         - name: resolver > target_id
           type: string
           pointer: /contentId
@@ -1432,7 +1426,6 @@ queries:
                   - *youtube_player_name
                   - *youtube_player_kind
                   - *youtube_player_source
-                  - *youtube_player_manifest_rewrite
                   - name: resolver > target_id
                     type: string
                     actions: *watch_video_link
@@ -2005,6 +1998,21 @@ queries:
       - type: remove_fields
         fields: [_season_paths, _season_seed_token, _season_continuation_request]
 
+  - name: can_resolve_url
+    scraper_type: static
+    entries:
+      - name: resolver
+        type: string
+        value: "{url}"
+        actions:
+          - type: build_json
+            fields:
+              url: {string_parameter: url}
+          - type: format_text
+            argument: 'try { videoId({}.url); document.write("{service_id}"); } catch (_) { document.write(""); }'
+          - *video_input_exec
+          - *unwrap_js
+
   - name: resolve_stream
     scraper_type: json
     base_url: "{base_url}"
@@ -2192,6 +2200,15 @@ queries:
                       - type: regex_find_all
                         pattern: '^https://[^\s]+$'
                         format: "{0}"
+                      - type: resolve_url
+                        proxy: true
+                        proxy_headers:
+                          Referer: "{url}"
+                          Arachnea-Proxy-Countries: "{proxy_countries}"
+                        proxy_replace_all:
+                          - pattern: '(?m)(^|URI=")(https?://[^"\r\n]+)'
+                            replacement: '${1}{proxy_inherited}/${2}'
+                            content_types: [application/vnd.apple.mpegurl, application/x-mpegurl, audio/mpegurl, audio/x-mpegurl]
               - name: streams
                 type: object[]
                 pointer: /streamingData
@@ -2228,7 +2245,7 @@ queries:
       - type: filter_items
         source: streams
         field: url
-        pattern: '^https://'
+        pattern: '.+'
       - type: extract_regex_items
         source: _description
         target: chapters

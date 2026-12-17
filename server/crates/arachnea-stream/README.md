@@ -30,7 +30,8 @@ source's transport headers and routing context without exposing those headers.
 
 ## Experimental YouTube source
 
-The disabled-by-default YouTube YAML source provides public topic rails, video
+The experimental YouTube YAML source defaults to enabled for both catalogue and
+hoster resolution through one `service_types` declaration. It provides public topic rails, video
 search and details, and deferred recommendations from YouTube's `next` endpoint.
 Channel links open Home by default. Channel pages accept canonical IDs or public
 handles, expose the provider's Home/Videos/Playlists tabs, channel logo, largest
@@ -63,9 +64,67 @@ YouTube playlist episodes and catalogue cards can provide relative publication
 ages, which cannot be mapped to an exact publication date. Audio language is
 typically absent from those responses. Native playback uses VISIONOS HLS, WebVTT
 captions and the largest available watch-page/native storyboard candidate.
-Live/restricted videos remain unsupported. Browser/Tauri playback, authenticated
-application proxying and URL expiry still require deployment qualification. The
-reported `JDG` search timeout remains to be reproduced in the application session.
+Live/restricted videos remain unsupported. Both `get_stream` paths share the native
+pipeline, with `url` and `query_url` carrying the original target independently of the
+query's API request URL. Catalogue players keep `scraper-query`; third-party video
+targets use the hoster role through `stream-resolver`. Its static `can_resolve_url`
+recognizes watch, youtu.be, shorts, embed, live URL forms and nocookie embeds without
+network requests. It rejects channel/playlist-only URLs, spoofed hosts and invalid IDs.
+The native player still refuses content marked live.
+
+Anime-Sama supplies a validated stable YouTube trailer target using
+`trailer: {resolver: stream-resolver, target: "https://www.youtube.com/embed/<video-id>"}`.
+The public frontend adapts legacy trailer and banner page URLs to the generic
+resolver without provider-specific conversion. Entry and background surfaces share
+native resolution; the main entry surface can offer the generic embedded player
+after explicit confirmation, using an `embed-link` response or the original target. Safe mode blocks that
+fallback, and decorative surfaces retain native playback or artwork. Fawesome and
+TF1 direct preview videos keep their native paths.
+
+The HLS extraction uses `resolve_url` with `proxy: true`, `proxy_headers` and
+`proxy_replace_all`, so child manifests, media and quoted URI attributes inherit
+the application proxy options in both roles. The YAML preserves the target Referer
+and available proxy-country hints; already proxied URLs keep a single proxy prefix.
+Existing subtitle, storyboard and chapter extraction is reused. The backend transfer
+check passes for both resolver paths. On 2026-12-18,
+the Anime-Sama Frieren trailer (`-kxk0UXV3RQ`) supplied two HLS manifests and
+201,912 media bytes per resolver through the proxy handler. A separate temporary
+application instance verified HTTP 401 without a session and HTTP 200 for
+content, native resolution and the HLS proxy with a temporary authenticated account.
+
+Chrome qualification of the real `ProgramEntryDetails` and background components
+verified advancing decoded video/audio counters, seeking to 25 seconds, five quality
+levels, storyboard readiness, 67 WebVTT cues and subtitle activation. The main player
+was unmuted; the background stayed muted and looped at the end. A generic local
+embed fixture verified no iframe before confirmation, safe-mode blocking and reset
+on target changes. This does not establish acoustically audible output, native Tauri
+playback, natural signed-URL expiry or production reverse-proxy behavior. See the
+[delivery qualification](../../../docs/dev-tracking/youtube-native-trailers-multi-service-analysis.md#6-qualification-de-livraison--18-décembre-2026)
+for the exact scope and remaining deployment checks.
+
+Deploy the backend, complete `services/` tree and rebuilt public frontend together.
+The producer catalogue source must also be enabled; Anime-Sama remains disabled by
+default independently of the YouTube hoster role. Its `base_url` default is now
+`https://anime-sama.tv`; a persisted override still wins and may need resetting.
+
+Saved activation choices remain independent by group and take precedence over the new
+default. Existing installations may retain the former catalogue `false`; reset that
+YouTube role to its manifest default in administration when enabling it is desired.
+The schema cannot distinguish a synchronized old default from an intentional disable.
+The new hoster role starts enabled when its own group has no saved state.
+
+The existing resolver URL-validation scenario also supports explicit live qualification:
+
+```sh
+ARACHNEA_TEST_YOUTUBE_LIVE_URL='https://www.youtube.com/watch?v=aqz-KE-bpKQ' \
+  cargo test -p arachnea-stream --lib stream_resolver::tests::get_stream_rejects_non_http_url -- --exact --nocapture
+```
+
+Without that variable the scenario checks recognition locally. The live branch calls
+both Stream facade resolver paths, follows inherited HLS URLs through the actual proxy handler,
+and checks TS/MP4 media bytes. It does not create an account or modify application service
+activation records; its runtime stores are in memory. The reported `JDG` search timeout
+remains to be reproduced in the application session.
 Reload the source and rebuild/reload the public frontend to apply playlist season
 pagination support.
 
@@ -89,9 +148,37 @@ response for expired or deleted files, including responses with HTTP status 200.
 
 ## Shared source defaults and IP-country CLI
 
-Stream selects manifests and synchronization timing, then delegates missing
-source-state registration to Scrapyfy's synchronous adapter. Ordered country
-hints use Core's shared primitives; scraper-query validation retains its existing
+Stream discovers `services/services.json` once per construction and delegates missing
+source-state registration for valid groups to Scrapyfy's synchronous adapter. Catalogue,
+hosters, proxy/IP-country providers and optional translation project the same immutable
+inventory. A broken optional branch remains attributed to its group; required catalogue
+or hoster errors prevent construction. Initial catalogue/default synchronization remains
+strict about missing catalogue YAML; ordinary manifest runtime loading still skips missing
+files with diagnostics, and explicit direct-file loads remain strict. Provider snapshots
+retain their own system-proxy handles without rereading YAML.
+
+Inventory construction lives in `src/stream_scraper/inventory.rs`, keeping its factory
+methods on the existing `StreamScraper` API and the facade below the source size limit.
+
+Reload validation and construction use the same immutable discovery snapshot. Catalogue,
+hosters (including `arachnea-stream-hoster`), proxies, IP-country and translation publish
+one replacement together, with one build and browser reset per `reload_all`. Any group
+validation or enabled-query compilation failure rejects the entire replacement; startup
+retains its optional-branch tolerance. Failed reloads keep the old instance, and report
+all groups of that runtime as unapplied. Group-specific activation, parameters, credentials
+and cache keys remain independent. File edits during construction are read on the next
+reload. Concurrent reload requests are serialized, and registration endpoints stay stable.
+
+The legacy `with_services_config_path` build option replaces only the catalogue manifest
+branch. To supply a custom root, start with `ServiceInventoryConfig::bundled()`, set its
+`manifest_path`, adjust group branch paths if needed, then pass it to
+`StreamScraperBuildOptions::with_service_inventory_config`. Branch paths are relative to
+the root manifest directory; replacement paths resolve against application resources
+unless absolute. Custom roots may instead use explicit `service_types` on each YAML;
+legacy YAML needs a configured branch fallback. Rebuilds and administration retain these
+settings. The existing Tauri resource mapping includes the entire inventory directory.
+
+Ordered country hints use Core's shared primitives; scraper-query validation retains its existing
 contextual error message and ignores empty values without sorting the hints.
 
 `--refresh-ip-countries` constructs the application and delegates inventory
@@ -454,7 +541,8 @@ provider calls or ETag. Null, invalid types and blank identifiers are rejected.
 Unknown/unavailable/unsupported sources return per-source errors alongside any
 valid results, never a fallback to all sources. Filtered error responses omit
 the ETag; unfiltered requests preserve their existing cache behavior.
-`get_service` advertises sorted `supported_queries` from the loaded registry,
+`get_service` advertises sorted `supported_queries` filtered to Stream operations
+from the loaded catalogue registry (excluding hoster recognition and internal helpers),
 joined by metadata id; filters never reactivate disabled sources. See the stream
 FR/EN specifications for transport examples.
 

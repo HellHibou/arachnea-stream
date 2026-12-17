@@ -1,5 +1,12 @@
 # Spécification de rédaction YAML arachnea-stream-hoster
 
+Déclarer `service_types: [arachnea-stream-hoster]` à la racine du YAML.
+L’inventaire `services/services.json` importe les manifestes de groupes existants ;
+les types explicites déterminent l’inscription indépendamment du répertoire.
+Un ancien YAML sans ce champ hérite du groupe de la branche configurée. Les règles
+de découverte, d’identité et de services multitypes figurent dans la
+[spécification commune](arachnea-scrapyfy-fr.md#16-inscription-des-services-servicesjson).
+
 ## 1. Responsabilité et prérequis
 
 Ce groupe reconnaît les pages de lecteurs vidéo externes et extrait les flux
@@ -40,11 +47,15 @@ Un catalogue peut produire ce descripteur JSON de lecteur avec des entrées YAML
 La forme objet historique équivalente utilise `resolver > kind: stream-resolver`
 et `resolver > target_id: <URL du lecteur>`. La cible doit utiliser HTTP(S).
 
+`query_url` est un alias de l’URL cible, aussi après les redirections de la phase
+HTML. Il reste distinct du champ déclaratif `query_url` de la requête, qui peut
+viser un autre point d’entrée API sans écraser cette entrée runtime.
+
 | Requête | Type conseillé | Entrées | Sortie utile obligatoire |
 |---|---|---|---|
-| `can_resolve_url` | `static` | `url`, `origine` | Scalaire `resolver` non vide si l'URL correspond |
-| `can_resolve_html` | `static` ou `html` | `url`, `origine`, `html` | Scalaire `resolver` non vide si le document correspond |
-| `resolve_stream` | `html`, `json` ou `text` | `url`, `origine` ; `html` seulement pendant le repli HTML | Une ligne contenant `streams` ou un `error_message` terminal |
+| `can_resolve_url` | `static` | `url`, `query_url`, `origine` | Scalaire `resolver` non vide si l'URL correspond |
+| `can_resolve_html` | `static` ou `html` | `url`, `query_url`, `origine`, `html` | Scalaire `resolver` non vide si le document correspond |
+| `resolve_stream` | `html`, `json` ou `text` | `url`, `query_url`, `origine` ; `html` seulement pendant le repli HTML | Une ligne contenant `streams` ou un `error_message` terminal |
 
 `url` est la cible originale pour la reconnaissance et l'extraction directes,
 puis l'URL finale après redirections pour la reconnaissance et l'extraction HTML.
@@ -143,6 +154,40 @@ Pour les redirections et remplacements spécifiques, `resolve_url` accepte aussi
 dans la spécification commune. Examiner les URL produites sans ajouter un second
 préfixe proxy manuellement.
 
+Les parcours catalogue `scraper-query` et générique `stream-resolver` partagent
+l’exécution de la source sélectionnée : paramètres, requête, erreurs terminales,
+validation, conversion et proxy. La reconnaissance des candidats reste dans cette
+façade hébergeur. Un échec technique peut laisser essayer un autre candidat direct ;
+un `error_message` YAML non blanc reste terminal.
+
+Pour les enfants HLS nécessitant des en-têtes et options proxy, envelopper le manifeste
+avec l’action existante `resolve_url`, `proxy: true`, `proxy_headers` et
+`proxy_replace_all`. Une règle ciblant les lignes d’URL absolues et les attributs
+`URI` entre guillemets peut utiliser `{proxy_inherited}` dans son remplacement pour
+transmettre ces options aux enfants. Les enfants relatifs restent sous le chemin proxy.
+Les URL média déjà enveloppées dans le YAML conservent leurs options sans second
+préfixe ; les autres URL média doivent être HTTP(S). Aucun champ résultat supplémentaire
+n’est nécessaire.
+
+L’unique YAML social-stream YouTube déclare les rôles catalogue et hébergeur, activés
+par défaut. Le prédicat statique partage le validateur d’identifiant vidéo de
+l’extraction native : watch, youtu.be, shorts, embed, formes live et embeds nocookie
+sont reconnus. Chaînes, liens de playlist seule, hôtes ressemblants et identifiants
+invalides sont rejetés. La reconnaissance ne fait aucun appel HTTP ; les contenus
+live restent refusés par la validation de la réponse du lecteur natif. YouTube configure
+la réécriture HLS héritée avec `resolve_url`. Ses lecteurs catalogue conservent `scraper-query`,
+indépendamment de l’activation du rôle hébergeur.
+
+Le traitement frontend des trailers reste indépendant du fournisseur : utiliser
+le flux ou `embed-link` retourné avec le lecteur générique. Pour permettre un repli
+iframe après échec, le producteur fournit une cible intégrable stable dans son
+descripteur ; le front ne convertit pas les URL de page fournisseur. Le repli exige
+une confirmation hors mode `safe` ; les fonds décoratifs conservent la vidéo native
+ou l’image. Déployer ensemble backend, inventaire complet et frontend reconstruit,
+en conservant les activations enregistrées. Le [bilan de qualification](../dev-tracking/youtube-native-trailers-multi-service-analysis.md#6-qualification-de-livraison--18-décembre-2026)
+distingue les contrôles Chrome authentifiés des vérifications restantes : Tauri,
+son audible, expiration des URL signées et réseau du déploiement.
+
 ### Métadonnées de sprite
 
 | Enfant de `storyboard` | Type | Règles |
@@ -223,6 +268,7 @@ source en ligne.
 
 ```yaml
 id: example-hoster
+service_types: [arachnea-stream-hoster]
 title: Example hoster
 description:
   en: "Extracts HTML5 media from the example host."

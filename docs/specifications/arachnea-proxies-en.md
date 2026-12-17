@@ -1,5 +1,11 @@
 # arachnea-proxies YAML format specification
 
+Declare `service_types: [arachnea-proxies]` at the YAML root. The bundled
+`services/services.json` inventory imports the existing group manifests; explicit
+service types determine registration independently of the directory. Legacy YAML
+without this field inherits the configured manifest branch group. Discovery,
+identity and multitype rules are described in the [common specification](arachnea-scrapyfy-en.md#16-service-registration-servicesjson).
+
 ## 1. Overview
 
 An arachnea-proxies collection declares one or more public (free, open) proxy
@@ -73,6 +79,7 @@ entries:
 
 ```yaml
 id: my-proxy-source
+service_types: [arachnea-proxies]
 title: "My Proxy List"
 http:
   mode: auto
@@ -114,6 +121,7 @@ queries:
 
 ```yaml
 id: my-proxy-source
+service_types: [arachnea-proxies]
 title: "Proxies from a JSON API"
 http:
   mode: auto
@@ -158,6 +166,7 @@ queries:
 
 ```yaml
 id: my-proxy-source
+service_types: [arachnea-proxies]
 title: "Proxies from an HTML page"
 http:
   mode: auto

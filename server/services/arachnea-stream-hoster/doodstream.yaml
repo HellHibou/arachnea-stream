@@ -1,4 +1,5 @@
 id: doodstream
+service_types: [arachnea-stream-hoster]
 title: DoodStream
 description:
   en: "Resolver for DoodStream-compatible embed pages"

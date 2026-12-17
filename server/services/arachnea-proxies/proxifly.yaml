@@ -1,4 +1,5 @@
 id: free-proxy-list
+service_types: [arachnea-proxies]
 title: Proxifly's free proxy list
 description:
   en : "Every 5 minutes, Proxifly fetches fresh proxies—including HTTP, HTTPS, SOCKS4, and SOCKS5 proxies—from around the web."

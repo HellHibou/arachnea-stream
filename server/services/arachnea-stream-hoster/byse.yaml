@@ -1,4 +1,5 @@
 id: byse
+service_types: [arachnea-stream-hoster]
 title: Byse
 description:
   en: "Resolver for Byse embeds, including kaydendown.lol"

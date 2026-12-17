@@ -118,6 +118,7 @@ Un fichier YAML décrit une **collection de requêtes** pour une source de donn�
 
 ```yaml
 id: mon-identifiant-source
+service_types: [arachnea-stream]
 title: "Titre optionnel"
 logo: "https://example.com/logo.png"
 description:
@@ -144,12 +145,46 @@ Le champ de collection optionnel proxy_insecure_tls_hosts autorise une exception
 ## 2. Champs racine
 
 ### `id` (obligatoire)
-Identifiant unique de la source. Utilisé comme clé de recherche.
+Identifiant de source unique dans chaque groupe. Utilisé comme clé de recherche.
+Les espaces aux extrémités sont retirés ; un identifiant blanc est invalide.
+Des identifiants égaux dans des groupes disjoints sont autorisés ; la persistance
+reste qualifiée par `(service_store_id, source_id)`.
 Alias YAML : `name` (interchangeable avec `id`).
 
 ```yaml
 id: example-source
 ```
+
+### `service_types` (optionnel pour les anciennes définitions)
+
+Liste explicite des noms de groupes, conservée dans les collections brutes et
+compilées ainsi qu’à la sérialisation. Si elle est présente, elle doit être non vide
+et contenir uniquement des chaînes non blanches et distinctes ; `null` est invalide.
+Les noms sont des identifiants exacts, sensibles à la casse. Scrapyfy n’impose pas de
+liste de groupes propre à une application. Un champ absent reste distinct d’une
+liste explicitement vide, ce qui préserve les anciens YAML et fixtures. Les
+collections créées avec `ScraperQueryCollection::new` n’ont pas non plus de
+déclaration explicite ; `service_types()` renvoie `None`.
+
+```yaml
+service_types: [arachnea-stream]
+```
+
+Les 53 définitions fournies déclarent leurs groupes ; YouTube déclare à la fois
+`arachnea-stream` et `arachnea-stream-hoster`. La découverte partagée
+inscrit une définition explicite dans tous ses groupes, indépendamment du répertoire.
+La composition déclare les groupes pris en charge et peut n’en charger qu’un
+sous-ensemble ; les noms inconnus sont signalés avec le chemin du YAML. Sans ce
+champ, le groupe historique est hérité de la branche de manifeste configurée.
+Un ancien YAML placé directement à la racine sans ce contexte est invalide.
+Les API historiques monogroupes conservent le groupe de l’appelant comme valeur
+de compatibilité et projettent les déclarations explicites sur le groupe demandé.
+
+Par exemple, `service_types: [arachnea-stream, arachnea-stream-hoster]` partage une
+définition entre catalogue et hébergeurs. Activation, paramètres administrés,
+identifiants de connexion et espaces de cache/exécution restent indépendants par
+groupe. Les noms de requêtes répétés sont refusés dans les définitions multitypes ;
+la conversion historique des définitions à un seul type conserve son comportement.
 
 ### `title` (optionnel)
 Titre lisible de la source. Si absent, la valeur de `id` est utilisée.
@@ -2483,6 +2518,71 @@ queries:
 
 ## 16. Inscription des services (`services.json`)
 
+`server/services/services.json` est le point d’entrée de l’inventaire fourni.
+Il importe, dans l’ordre, les manifestes Stream, hébergeurs, proxys, pays IP et
+traduction ; Stream conserve ses imports legal/dark/social. Son expansion retrouve
+53 YAML distincts et 54 inscriptions par groupe, dont YouTube dans le catalogue et
+les hébergeurs. YouTube est maintenant actif par défaut dans les deux groupes ;
+les choix d’activation persistés restent prioritaires.
+Tauri embarque déjà tout le répertoire `server/services` sous `services/`, y compris
+ce nouveau manifeste racine.
+
+Déployer ensemble le runtime et tout l’arbre des services. Pour les bandes-annonces
+natives, livrer aussi le frontend public correspondant et les descripteurs des YAML
+producteurs dans la même version. Les surcharges d’activation et de paramètres par
+groupe restent prioritaires ; les nouveaux défauts ne remplacent pas les choix
+persistés. Voir le [bilan de qualification Stream](../dev-tracking/youtube-native-trailers-multi-service-analysis.md#6-qualification-de-livraison--18-décembre-2026)
+pour la portée des contrôles et les vérifications de déploiement restantes.
+
+Stream et les consommateurs autonomes proxy/pays IP utilisent maintenant cet
+inventaire racine partagé. `ServiceInventoryConfig` déclare les groupes pris en charge,
+leurs branches de compatibilité et les substitutions éventuelles de branches.
+`ServiceInventory::discover` lit et calcule le hash de chaque YAML canonique une fois
+par génération, puis indexe ses inscriptions ordonnées par groupe. Les références
+identiques à un même fichier/groupe/défaut sont fusionnées. Des défauts contradictoires
+pour la même inscription, ou deux fichiers de même ID dans un groupe commun, produisent
+un diagnostic citant les deux chemins et leurs manifestes d’origine.
+
+Les définitions brutes sont partagées via `Arc`. Les combinaisons fichier/paramètres
+effectifs identiques partagent aussi la collection compilée dans un agrégateur.
+Des surcharges de paramètres différentes produisent des compilations distinctes.
+Les instantanés des fournisseurs partagent les déclarations, puis compilent leurs
+requêtes avec leurs propres handles de proxy système et leur contexte runtime.
+
+La surcharge du manifeste Stream remplace toujours uniquement la branche catalogue.
+Utiliser `StreamScraperBuildOptions::with_service_inventory_config` pour fournir une
+racine personnalisée avec ses branches ; `with_services_config_path` reste la
+substitution de la branche catalogue. Une substitution doit viser une branche importée,
+sinon le groupe échoue explicitement au chargement. Ne pas fournir l’inventaire complet
+à une API historique monogroupe. Le format `path`/`import` et les chemins relatifs
+restent compatibles pour les manifestes personnalisés.
+
+Les listes et recherches de sources de l’administration découvrent une génération
+fraîche et partagent ses projections par groupe, avec les sources désactivées et les
+diagnostics de fichiers manquants, invalides ou en conflit. La validation de rechargement
+partage aussi un inventaire immuable par configuration dans tout `reload_all`, y compris
+les erreurs de découverte racine mises en cache, entre validations et reconstruction.
+La traduction utilise les métadonnées de l’inventaire runtime sans relire
+les YAML. Les erreurs des groupes Stream/hébergeurs empêchent la construction ; celles
+des branches facultatives traduction/fournisseurs restent attribuées à ces groupes.
+Une racine illisible ou un JSON racine invalide reste fatal. La synchronisation initiale
+du catalogue Stream et de ses défauts reste stricte pour les YAML absents, comme le
+chargement de fichiers explicitement désignés. Le chargement runtime ordinaire par
+manifeste ignore les fichiers absents avec un diagnostic.
+
+Un adaptateur peut déclarer `shared_reload_scope(group)` et implémenter
+`rebuild_validated_groups(groups)` pour publier un remplacement atomique de tous les
+groupes d’un même runtime. Les adaptateurs indépendants conservent par défaut le hook
+historique monogroupe. Le coordinateur valide tous les groupes d’abord, sérialise les
+demandes, appelle chaque reconstruction groupée une seule fois et rapporte un échec
+pour tous les groupes dont le runtime est conservé. `ValidatedReloadGroup::inventory`
+transporte la génération immuable à compiler ; la reconstruction doit l’utiliser sans
+relire les fichiers. Stream regroupe catalogue, hébergeurs, proxys/pays IP et traduction :
+une erreur de validation ou de conversion d’une requête activée, même dans une branche
+facultative, conserve l’intégralité de sa génération précédente. Le démarrage garde sa
+tolérance aux branches facultatives. Les identités de paramètres, activation, identifiants
+de connexion et cache restent qualifiées par groupe/source, même pour un fichier partagé.
+
 Placer les YAML sous `server/services/<group>/`. Le `services.json` d'un groupe
 est un tableau JSON. Chaque entrée déclare exactement un champ `path` ou `import`.
 
@@ -2500,15 +2600,17 @@ est un tableau JSON. Chaque entrée déclare exactement un champ `path` ou `impo
 
 Les chemins sont relatifs au manifeste qui les déclare. Les imports sont développés
 récursivement en profondeur dans l'ordre de déclaration. Les imports répétés ou
-cycliques sont ignorés avec un avertissement. Un manifeste JSON invalide ou absent
+cycliques sont reconnus par leur chemin canonique et ignorés avec un avertissement. Un manifeste JSON invalide ou absent
 est une erreur. Un YAML absent est ignoré avec un avertissement ; les autres
 erreurs d'accès font échouer le chargement. Maintenir tous les chemins valides
 sans dépendre de cette tolérance.
 
 Une surcharge d'activation administrateur est prioritaire sur `enabled`. Les YAML
 désactivés sont tout de même lus et désérialisés dans le schéma brut avant le
-contrôle d'activation ; ils doivent rester valides. La conversion sémantique
-complète est réalisée pour les fichiers activés.
+contrôle d'activation ; ils doivent rester valides. Le contrôle des identités, groupes
+et noms de requêtes multitypes précède aussi l’activation. La conversion sémantique
+complète concerne les fichiers activés. Les états d’activation absents sont synchronisés
+depuis les inscriptions des groupes valides, sans remplacer les choix administrés.
 
 
 Les surcharges de paramètres dans les manifestes sont retirées et refusées avec une erreur

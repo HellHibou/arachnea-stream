@@ -1,4 +1,5 @@
 id: voe
+service_types: [arachnea-stream-hoster]
 title: VOE
 description:
   en: "Resolver for VOE embed pages and mirror domains"

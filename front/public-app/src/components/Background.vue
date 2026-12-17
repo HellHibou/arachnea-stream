@@ -78,6 +78,7 @@ const props = withDefaults(defineProps<Props>(), {
 const {
   /** List of background media items to render. */
   backgroundMediaItems,
+  handleVideoSourceError,
   /** Whether the fallback background should be displayed. */
   isFallbackBackground,
   /** CSS classes to apply to the background image element. */
@@ -109,6 +110,7 @@ const {
     <BackgroundMediaLayer
       :media-items="backgroundMediaItems"
       :background-image-classes="backgroundImageClasses"
+      @source-error="handleVideoSourceError"
     />
 
     <div

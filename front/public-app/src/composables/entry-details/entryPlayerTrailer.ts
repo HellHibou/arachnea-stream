@@ -1,6 +1,11 @@
-import { computed, shallowRef, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, shallowRef, watch, type Ref } from 'vue'
 import { t } from '@/i18n'
-import { resolveBackendStreamMediaSource, resolveIframeMediaSource, resolvePlayerMediaSource, type ResolvedPlayerMediaSource } from '@/services/players'
+import {
+  resolveBackendStreamMediaSource,
+  resolveIframeMediaSource,
+  resolvePlayerMediaSource,
+  type ResolvedPlayerMediaSource,
+} from '@/services/players'
 import { getStream } from '@/services/rustify'
 import { isMediaSourceAllowedBySecurity } from '@/services/videoSourceAllowlist'
 import type { EntryPlayer } from '@/types/entry'
@@ -11,112 +16,150 @@ interface EntryPlayerTrailerOptions extends Pick<UseEntryVideoPlayerOptions, 'de
 }
 
 /**
- * Owns trailer resolution, its stale-response counter and security availability.
+ * Shares lazy native trailer resolution between the main player and its background.
  * @param options Reactive entry/security preferences and current surface mode.
- * @returns Trailer state and explicit reset/observer operations.
+ * @returns Trailer sources, lifecycle operations and playback failure handling.
  */
 export function createEntryPlayerTrailer(options: EntryPlayerTrailerOptions) {
-  const { activeVideoMode } = options
-  /** Request identifier counter for trailer resolution requests to ignore stale responses. */
-  let activeTrailerResolutionId = 0
-
-  /**
-   * Exposes the optional trailer URL returned by the backend payload.
-   *
-   * @returns The trailer URL or null if not available.
-   */
+  let generation = 0
+  let pending: Promise<void> | null = null
+  let didRenewAfterError = false
+  const resolvedSource = shallowRef<ResolvedPlayerMediaSource | null>(null)
+  const failed = shallowRef(false)
+  const embeddedSourceFailed = shallowRef(false)
+  const isLoading = shallowRef(false)
+  const errorMessage = computed(() => failed.value && !trailerMediaSource.value ? t('entry.videoUnavailable') : null)
   const trailerUrl = computed(() => options.details.value?.trailerUrl ?? null)
-
-  /** Trailer resolver returned separately from direct `video/trailer` values. */
   const trailerResolver = computed(() => options.details.value?.trailerResolver ?? null)
-
-  /** Resolved source for a trailer with an ephemeral stream URL. */
-  const resolvedTrailerMediaSource = shallowRef<ResolvedPlayerMediaSource | null>(null)
-
-  /**
-   * Exposes the resolved trailer media source used by the embedded player.
-   *
-   * @returns The resolved media source for the trailer, or null.
-   */
-  const trailerMediaSource = computed<ResolvedPlayerMediaSource | null>(() =>
-    resolvedTrailerMediaSource.value ?? resolvePlayerMediaSource(trailerUrl.value),
-  )
-
-  /**
-   * Indicates whether the current entry exposes a trailer.
-   *
-   * @returns True if a trailer media source is available.
-   */
-  const hasTrailer = computed(() => Boolean(trailerMediaSource.value || trailerResolver.value))
-
-  /**
-   * Indicates whether the trailer iframe is blocked without a confirmation path.
-   *
-   * @returns True for a non-allowlisted trailer iframe in `safe` mode.
-   */
+  const isNeeded = computed(() => options.activeVideoMode.value === 'trailer' || options.useTrailerAsBackground.value)
+  const fallbackSource = computed(() => resolveIframeMediaSource(
+    trailerResolver.value?.targetId ?? trailerUrl.value,
+  ))
+  const directSource = computed(() => trailerResolver.value ? null : resolvePlayerMediaSource(trailerUrl.value))
+  const trailerMediaSource = computed<ResolvedPlayerMediaSource | null>(() => {
+    if (resolvedSource.value) return resolvedSource.value
+    if (!failed.value) return directSource.value
+    return !embeddedSourceFailed.value && fallbackSource.value
+      ? { ...fallbackSource.value, requiresConfirmation: true }
+      : null
+  })
+  const hasTrailer = computed(() => Boolean(trailerResolver.value || directSource.value))
   const isTrailerBlocked = computed(() =>
     options.securityMode.value === 'safe' &&
     trailerMediaSource.value?.renderer === 'iframe' &&
-    !isMediaSourceAllowedBySecurity(
-      trailerMediaSource.value,
-      options.securityMode.value,
-    ),
+    !isMediaSourceAllowedBySecurity(trailerMediaSource.value, options.securityMode.value),
   )
 
-  /** Invalidates active trailer resolution and clears the previous trailer source. */
+  /** Invalidates in-flight results and clears state for the next entry or target. */
   function resetForEntryLoad() {
-    activeTrailerResolutionId += 1
-    resolvedTrailerMediaSource.value = null
+    generation += 1
+    pending = null
+    didRenewAfterError = false
+    resolvedSource.value = null
+    failed.value = false
+    embeddedSourceFailed.value = false
+    isLoading.value = false
   }
 
-  /** Installs trailer resolution before the primary stream resolver watcher. */
+  /**
+   * Resolves once for all active surfaces; obsolete responses cannot update the next entry.
+   * @returns The shared pending operation, or an already completed promise.
+   */
+  function resolveTrailer(): Promise<void> {
+    if (pending) return pending
+    const resolver = trailerResolver.value
+    if (!resolver) return Promise.resolve()
+    isLoading.value = true
+    const requestGeneration = generation
+    const player: EntryPlayer = {
+      id: `trailer:${resolver.kind}:${resolver.targetId}`,
+      label: t('entry.trailer'), streams: [], imageTitleLink: null,
+      storyboardVttUrl: null, storyboard: null, chapters: null, subtitles: [],
+      webLink: null, name: null, lang: null, langSubtitles: [], langSubtitlesSource: null,
+      resolver,
+    }
+    pending = (async () => {
+      try {
+        const stream = await getStream(player)
+        if (requestGeneration !== generation || !isNeeded.value) return
+        const source = !stream ? null : 'embedLink' in stream
+          ? resolveIframeMediaSource(stream.embedLink)
+          : resolveBackendStreamMediaSource(stream)
+        resolvedSource.value = source?.renderer === 'iframe'
+          ? { ...source, requiresConfirmation: true }
+          : source
+        failed.value = !source
+      } catch {
+        if (requestGeneration === generation) failed.value = true
+      } finally {
+        if (requestGeneration === generation) {
+          pending = null
+          isLoading.value = false
+        }
+      }
+    })()
+    return pending
+  }
+
+  /**
+   * Renews a failed native stream once before proposing the generic confirmed fallback.
+   */
+  function handleSourceError() {
+    if (pending) return
+    embeddedSourceFailed.value = trailerMediaSource.value?.renderer === 'iframe'
+    const canRenew = trailerResolver.value &&
+      resolvedSource.value?.renderer === 'video' && !didRenewAfterError
+    resolvedSource.value = null
+    failed.value = !canRenew
+    if (canRenew) {
+      didRenewAfterError = true
+      void resolveTrailer()
+    }
+  }
+
+  /** Retries a failed trailer after a new explicit request without duplicating pending work. */
+  function retry() {
+    if (!failed.value || pending) return
+    failed.value = false
+    embeddedSourceFailed.value = false
+    didRenewAfterError = false
+    void resolveTrailer()
+  }
+
+  /** Installs entry invalidation and demand observers before primary stream resolution. */
   function observe() {
     watch(
-      [trailerResolver, () => activeVideoMode.value, () => options.useTrailerAsBackground.value],
-      async ([resolver, videoMode, useTrailerAsBackground]) => {
-        if (
-          !resolver ||
-          (videoMode !== 'trailer' && !useTrailerAsBackground) ||
-          resolvedTrailerMediaSource.value
-        ) {
+      [() => options.details.value, () => JSON.stringify(trailerResolver.value)],
+      resetForEntryLoad,
+      { flush: 'sync' },
+    )
+    watch(
+      [trailerResolver, () => options.details.value, () => options.activeVideoMode.value, () => options.useTrailerAsBackground.value],
+      ([resolver, , mode, background], previous) => {
+        if (!isNeeded.value) {
+          resolvedSource.value = null
+          didRenewAfterError = false
           return
         }
-
-        const resolutionId = ++activeTrailerResolutionId
-        const trailerPlayer: EntryPlayer = {
-          id: `trailer:${resolver.kind}:${resolver.targetId}`,
-          label: t('entry.trailer'),
-          streams: [],
-          imageTitleLink: null,
-          storyboardVttUrl: null,
-          storyboard: null,
-          chapters: null,
-          subtitles: [],
-          webLink: null,
-          name: null,
-          lang: null,
-          langSubtitles: [],
-          langSubtitlesSource: null,
-          resolver,
+        if (!resolver) return
+        if (pending) return
+        const reopened = previous && (
+          (mode === 'trailer' && previous[2] !== 'trailer') || (background && !previous[3])
+        )
+        if (failed.value && reopened) {
+          embeddedSourceFailed.value = false
+          failed.value = false
+          didRenewAfterError = false
         }
-
-        try {
-          const resolvedStream = await getStream(trailerPlayer)
-          if (resolutionId !== activeTrailerResolutionId || !resolvedStream) {
-            return
-          }
-          resolvedTrailerMediaSource.value = 'embedLink' in resolvedStream
-            ? resolveIframeMediaSource(resolvedStream.embedLink)
-            : resolveBackendStreamMediaSource(resolvedStream)
-        } catch {
-          if (resolutionId === activeTrailerResolutionId) {
-            resolvedTrailerMediaSource.value = null
-          }
-        }
+        if (!resolvedSource.value && !failed.value) void resolveTrailer()
       },
       { immediate: true },
     )
   }
 
-  return { trailerUrl, trailerMediaSource, hasTrailer, isTrailerBlocked, resetForEntryLoad, observe }
+  onScopeDispose(resetForEntryLoad)
+  return {
+    trailerUrl, trailerMediaSource, hasTrailer, isTrailerBlocked, isLoading, errorMessage,
+    resetForEntryLoad, observe, handleSourceError, retry,
+  }
 }

@@ -1,4 +1,5 @@
 id: vidsonic
+service_types: [arachnea-stream-hoster]
 title: Vidsonic
 description:
   en: "Resolver for Vidsonic embed pages"

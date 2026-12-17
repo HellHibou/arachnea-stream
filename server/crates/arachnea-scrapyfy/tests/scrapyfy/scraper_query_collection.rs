@@ -3,6 +3,71 @@ use anyhow::Context;
 /// into a query collection and serialized back as YAML.
 #[test]
 fn service_configs_load_and_round_trip() -> super::Result<()> {
+    for (declaration, expected) in [
+        ("", None),
+        (
+            "service_types: [custom-catalogue, custom-hoster]\n",
+            Some(vec![
+                "custom-catalogue".to_string(),
+                "custom-hoster".to_string(),
+            ]),
+        ),
+    ] {
+        let collection: super::ScraperQueryCollection =
+            serde_yaml::from_str(&format!("id: custom\n{declaration}queries: []\n"))?;
+        assert_eq!(collection.service_types(), expected.as_deref());
+        let restored: super::ScraperQueryCollection =
+            serde_yaml::from_str(&serde_yaml::to_string(&collection)?)?;
+        assert_eq!(restored.service_types(), expected.as_deref());
+    }
+    for invalid in ["[]", "['']", "['  ']", "[custom, custom]", "null", "custom"] {
+        assert!(
+            serde_yaml::from_str::<super::ScraperQueryCollectionRaw>(&format!(
+                "id: invalid\nservice_types: {invalid}\nqueries: []\n"
+            ))
+            .is_err(),
+            "invalid service_types: {invalid}"
+        );
+    }
+
+    let duplicate_queries = "id: duplicate\nservice_types: [catalogue, hoster]\nqueries:\n  - {name: probe, scraper_type: static}\n  - {name: probe, scraper_type: static}\n";
+    assert!(serde_yaml::from_str::<super::ScraperQueryCollection>(duplicate_queries).is_err());
+
+    let mut config = crate::ServiceInventoryConfig::bundled();
+    config.manifest_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../services/services.json")
+        .to_string_lossy()
+        .into_owned();
+    let parsed = std::cell::Cell::new(0);
+    let inventory = crate::ServiceInventory::discover_with(config, |_, bytes| {
+        parsed.set(parsed.get() + 1);
+        Ok(serde_yaml::from_slice(bytes)?)
+    })?;
+    for (group, count) in [
+        ("arachnea-stream", 29),
+        ("arachnea-stream-hoster", 17),
+        ("arachnea-proxies", 5),
+        ("arachnea-ip-countries", 1),
+        ("arachnea-translation", 2),
+    ] {
+        let catalog = inventory.catalog(group);
+        assert!(
+            catalog.failures.is_empty(),
+            "{group}: {:?}",
+            catalog.failures
+        );
+        assert_eq!(catalog.entries.len(), count);
+        assert!(catalog
+            .entries
+            .iter()
+            .all(|entry| entry.manifest_path.is_file()));
+    }
+    assert_eq!(
+        parsed.get(),
+        53,
+        "one YAML parse per canonical file and generation"
+    );
+
     let mut directories =
         vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services")];
     let mut count = 0;
@@ -15,9 +80,29 @@ fn service_configs_load_and_round_trip() -> super::Result<()> {
                 let collection =
                     super::ScraperQueryCollection::from_file_with(&path, serde_yaml::from_reader)
                         .with_context(|| format!("while parsing {}", path.display()))?;
+                let group = path
+                    .strip_prefix(
+                        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services"),
+                    )?
+                    .components()
+                    .next()
+                    .unwrap()
+                    .as_os_str()
+                    .to_str()
+                    .unwrap();
+                let expected_groups = if collection.name() == "youtube" {
+                    vec![
+                        "arachnea-stream".to_string(),
+                        "arachnea-stream-hoster".to_string(),
+                    ]
+                } else {
+                    vec![group.to_string()]
+                };
+                assert_eq!(collection.service_types(), Some(expected_groups.as_slice()));
                 let yaml = serde_yaml::to_string(&collection)?;
                 let restored: super::ScraperQueryCollection = serde_yaml::from_str(&yaml)?;
                 assert_eq!(restored.name(), collection.name());
+                assert_eq!(restored.service_types(), collection.service_types());
                 if collection.name() == "tf1-fr" {
                     for (country, catalog) in [
                         ("fr", "fr-fr"),
@@ -55,9 +140,9 @@ fn service_configs_load_and_round_trip() -> super::Result<()> {
             }
         }
     }
-    assert!(
-        count > 0,
-        "production service configurations must be checked"
+    assert_eq!(
+        count, 53,
+        "all production service configurations must be checked"
     );
 
     Ok(())
@@ -113,6 +198,7 @@ queries:
             proxy: true
 "#;
     let mut raw: super::ScraperQueryCollectionRaw = serde_yaml::from_str(yaml)?;
+    assert!(raw.service_types.is_none());
     let defaults = crate::scrapyfy::service_parameters::resolve_values(
         &raw.constants
             .iter()

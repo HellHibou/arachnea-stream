@@ -48,11 +48,18 @@ pub struct ScraperServiceCredentials {
 }
 
 /// Raw configuration structure describing the queries available for one source.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ScraperQueryCollectionRaw {
     /// Unique source identifier.
     #[serde(alias = "name")]
     pub id: String,
+    /// Explicit group names, or absence for legacy caller-selected registration.
+    #[serde(
+        default,
+        deserialize_with = "service_types::deserialize",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub service_types: Option<Vec<String>>,
     /// Optional human-readable title for the source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -85,7 +92,7 @@ pub struct ScraperQueryCollectionRaw {
 }
 
 /// Raw configuration wrapper supporting HTML, JSON, static and text query definitions.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "scraper_type", rename_all = "snake_case")]
 pub enum ScraperQueryDefinitionRaw {
     /// HTML scraper query definition.
@@ -356,6 +363,7 @@ impl Serialize for ScraperQueryDefinition {
 #[serde(try_from = "ScraperQueryCollectionRaw")]
 pub struct ScraperQueryCollection {
     name: String,
+    service_types: Option<Vec<String>>,
     title: String,
     logo: String,
     description: HashMap<String, String>,
@@ -409,6 +417,7 @@ impl ScraperQueryCollection {
         } = metadata;
         let mut collection = Self {
             name: name.to_string(),
+            service_types: None,
             title: title.to_string(),
             logo: logo.to_string(),
             description,
@@ -432,6 +441,11 @@ impl ScraperQueryCollection {
     /// Returns the collection name, usually matching the source identifier.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Returns explicitly declared groups, or `None` for legacy caller-selected registration.
+    pub fn service_types(&self) -> Option<&[String]> {
+        self.service_types.as_deref()
     }
 
     /// Returns the collection-level parameters available to this source.
@@ -801,15 +815,17 @@ impl TryFrom<ScraperQueryCollectionRaw> for ScraperQueryCollection {
     ///
     /// # Arguments
     ///
-    /// * `config` - Cache sizing and directory configuration used to construct the server-side cache.
+    /// * `config` - Raw collection definition with optional explicit group names.
     ///
     /// # Errors
     ///
-    /// Returns an error if the collection id is empty, parameters are invalid,
-    /// or any query definition fails to convert.
+    /// Returns an error if the collection id, explicit service types or parameters
+    /// are invalid, or any query definition fails to convert.
     fn try_from(config: ScraperQueryCollectionRaw) -> Result<Self> {
+        config.validate_identity()?;
         let ScraperQueryCollectionRaw {
             id,
+            service_types,
             title,
             logo,
             description,
@@ -822,10 +838,6 @@ impl TryFrom<ScraperQueryCollectionRaw> for ScraperQueryCollection {
             mut queries,
         } = config;
         let id = id.trim().to_string();
-        if id.is_empty() {
-            anyhow::bail!("Collection id cannot be empty");
-        }
-
         let title = title
             .map(|title| title.trim().to_string())
             .filter(|title| !title.is_empty())
@@ -867,6 +879,7 @@ impl TryFrom<ScraperQueryCollectionRaw> for ScraperQueryCollection {
             parameter_defaults,
             queries,
         );
+        collection.service_types = service_types;
         collection.constants = constants;
         collection.metadata = metadata;
         Ok(collection)
@@ -889,6 +902,7 @@ impl From<&ScraperQueryCollection> for ScraperQueryCollectionRaw {
 
         Self {
             id: collection.name.clone(),
+            service_types: collection.service_types.clone(),
             title: Some(collection.title.clone()),
             logo: if collection.logo.is_empty() {
                 None
@@ -936,3 +950,5 @@ mod collection_execution;
 mod parameters;
 
 mod runtime_execution;
+
+mod service_types;
