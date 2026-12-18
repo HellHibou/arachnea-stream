@@ -56,6 +56,14 @@ queries:
           - type: format_text
             argument: "1"
     entries:
+      # Retired mirrors can drop the embed path and redirect to the home page.
+      - name: error_message
+        type: string
+        actions:
+          - type: get_response_body
+          - type: regex_find_all
+            pattern: '(?i)<div\b[^>]*\bclass\s*=\s*["''](?:[^"'']*\s)?pg-home(?:\s[^"'']*)?["'']'
+            format: "Video file not found"
       - name: streams > url
         type: string[]
         actions:

@@ -96,6 +96,11 @@ A nonblank `error_message` on the first extraction row takes precedence over
 failure such as a removed video. A blank or absent message has no terminal effect.
 Do not emit a permanent error message merely because an optional selector failed.
 
+Uqload emits `error_message: "Video file not found"` when an embed request
+lands on the Uqload home page (`div.pg-home`), as retired mirrors can redirect
+without preserving the video path. Valid embed player pages retain normal stream
+extraction.
+
 ## 4. Extracted stream schema
 
 These are fields of the first `resolve_stream` row, before the application wraps

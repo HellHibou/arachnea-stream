@@ -12,7 +12,7 @@ http:
 
 parameters:
   - name: base_url
-    value: https://flemmix.co
+    value: https://flemmix.channel
     description: "Base URL — update on domain change"
     label: Base URL
     editor:
@@ -287,17 +287,22 @@ shared:
   #
   # The endpoint only answers the real URL for the request built by the page's
   # own script: `v` (the token), `k` (a per-load key XOR-hidden in that script),
-  # `b=1`, `s` (a polynomial hash of `v|k|sl` with the script parameters) and
+  # `b=1`, `s` (an indexed XOR hash of `v|k|sl` with the script parameters) and
   # `t=1`, plus the page as `Referer`. Any other body answers a decoy URL that
   # leads to a 404 player page. The script inputs therefore travel in the request
-  # URL fragment (`...#<array>-<mask>-<hash-start>-<hash-multiplier>`), which is
+  # URL fragment (`...#<array>-<mask>-<hash-start>-<hash-multiplier>-<step>-<add>`), which is
   # never sent to the server, and the sub-query rebuilds and signs the real body
   # per token.
   actions_wiflix_player_link: &actions_wiflix_player_link
     - type: get_response_body
     - type: regex_find_all
-      pattern: '_a=\[([0-9,]+)\],_m=(\d+),_in=(\d+),_mu=(\d+)'
-      format: "{1}-{2}-{3}-{4}"
+      pattern: 'var \w+=\[([0-9,]+)\],\w+=\[([0-9,]+)\],\w+=\w+\.concat\(\w+\),\w+=\(([0-9+^ -]+)\),\w+=\(([0-9+^ -]+)\),\w+=\(([0-9+^ -]+)\),\w+=\(([0-9+^ -]+)\),\w+=\(([0-9+^ -]+)\)'
+      format: "document.write([{1},{2}].join(',')+'-'+({3})+'-'+({4})+'-'+({5})+'-'+({6})+'-'+({7}));"
+    - type: exec_js
+      timeout_ms: 500
+    - type: regex_find_all
+      pattern: '^document_write=([0-9,\-]+)$'
+      format: "{1}"
     - type: extract_variables
       pattern: '^([0-9,\-]+)$'
       name: "@wiflix_sign"
@@ -328,14 +333,14 @@ shared:
         - type: format_text
           argument: "{request_url}"
         - type: regex_find_all
-          pattern: '\?v=([^#]+)#([0-9,]+)-(\d+)-(\d+)-(\d+)$'
-          format: "{1}|{2}|{3}|{4}|{5}"
+          pattern: '\?v=([^#]+)#([0-9,]+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)$'
+          format: "{1}|{2}|{3}|{4}|{5}|{6}|{7}"
         - type: format_text
           argument: >-
-            var p='{}'.split('|'),v=p[0],A=p[1].split(','),M=+p[2],I=+p[3],U=+p[4],d='';
-            for(var i=0;i<A.length;i++) d+=String.fromCharCode(A[i]^M);
+            var p='{}'.split('|'),v=p[0],A=p[1].split(','),M=+p[2],I=+p[3],U=+p[4],S=+p[5],B=+p[6],d='';
+            for(var i=0;i<A.length;i++) d+=String.fromCharCode(A[i]^((M+i*S)&127));
             var q=d.split('|'),k=q[0],sl=q[1],str=v+'|'+k+'|'+sl,h=I;
-            for(var c=0;c<str.length;c++) h=(h*U+str.charCodeAt(c))&0x7fffffff;
+            for(var c=0;c<str.length;c++) h=((((h*U)&0x7fffffff)^((str.charCodeAt(c)+(c%13)*S)&0x7fffffff))+B)&0x7fffffff;
             document.write('v='+v+'&k='+k+'&b=1&s='+('00000000'+h.toString(16)).slice(-8)+'&t=1');
         - type: exec_js
           timeout_ms: 500

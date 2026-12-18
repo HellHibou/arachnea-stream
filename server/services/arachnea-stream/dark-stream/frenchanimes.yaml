@@ -16,7 +16,7 @@ http:
 # ############################################################################
 parameters:
   - name: base_url
-    value: https://french-anime.com
+    value: https://ww1.french-anime.com
     description: "Base URL — update on domain change"
     label: Base URL
     editor:
@@ -521,7 +521,30 @@ queries:
   - name: search
     scraper_type: html
     base_url: "{base_url}"
-    query_url: "{base_url}/?do=search&mode=advanced&subaction=search&story={search_terms}&search_start={page}"
+    query_url: "{base_url}/index.php"
+    request_method: post
+    # Submit the site's form directly: the legacy GET search is denied, and
+    # redirecting a POST from the old domain discards its search body.
+    request_headers:
+      - name: Content-Type
+        actions:
+          - type: format_text
+            argument: "application/x-www-form-urlencoded; charset=UTF-8"
+      - name: Accept-Language
+        actions:
+          - type: format_text
+            argument: "fr,fr-FR;q=0.8,en;q=0.5"
+      - name: Referer
+        actions:
+          - type: format_text
+            argument: "{base_url}/"
+      - name: Origin
+        actions:
+          - type: format_text
+            argument: "{base_url}"
+    request_body_actions:
+      - type: format_text
+        argument: "do=search&subaction=search&story={search_terms}&search_start={page}"
     media_types: *media_types_anime
     row_selector: "html"
     entries:

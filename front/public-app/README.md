@@ -114,7 +114,8 @@ in the bar below the player. Before the first playback starts (loading or paused
 the same list is opened from a floating bottom-right action bar that also carries the
 cinema layout toggle; with only one server the "Servers" action is hidden while the cinema
 layout toggle remains available. Once the player has started, the bar stays hidden, including
-during seeking. When an embedded source is blocked by the secure mode, waits for the
+during seeking, unless Video.js displays a playback error. In that case, the server picker
+and cinema layout toggle remain visible so the user can recover. When an embedded source is blocked by the secure mode, waits for the
 "Load embedded player" confirmation, or fails with an error message that hides the player,
 the same two actions stay visible over the placeholder so another server or the cinema
 layout can still be chosen. The playback speed

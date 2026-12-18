@@ -206,6 +206,7 @@
 #### Fixed
 
 - Anime-Sama's default base URL now points to `anime-sama.tv`, replacing the transfer page on `.to`; existing parameter overrides remain authoritative.
+- Wiflix player resolution follows Flemmix's updated per-page key encoding and request signature, restoring embed URLs for episode and film players.
 
 - Public service capabilities expose only Stream operations, preserving catalogue identity independently of hoster activation. Hoster reloads now rebuild the shared Stream runtime; catalogue, hosters, providers and translation publish together once per reload, retaining the previous generation on any validation or enabled-query conversion failure. Namespaced activation, parameter and credential keys remain independent.
 
@@ -240,6 +241,7 @@
 - Rumble catalog extraction, filtered pagination, direct embed JSON retrieval, complete descriptions, channel artwork, language-labelled subtitles and recommendations work with the current site; the source remains disabled by default.
 - Anime-Sama supports current cards, fresh deferred episode-player APIs and language-specific versioned episode scripts. Season/genre duplicates, hoster labels, duration parsing and French subtitle metadata are corrected.
 - Wiflix restores search, category pagination, banners and decoded player links. Series use deferred per-episode players merged across languages, with normalized duration and language metadata.
+- French Animes search uses the current domain and submits the site's POST form with its required headers, avoiding the legacy GET endpoint's 403 response while preserving search pagination.
 - Coflix uses current HTML search/category endpoints with pagination and day/week/month popular rails.
 - Anime Ultime restores XML-playlist episode discovery and home rails, encodes multiword search paths correctly and retains HD/SD playback alternatives.
 - Fawesome attaches season metadata and players to individual episodes, retains direct non-DRM HLS playback and returns current public web links.
@@ -262,6 +264,7 @@
 - Uqload accepts `uqload.*` mirrors with two- or three-letter TLDs, extracts packed and plain player formats, and proxies returned manifest/storyboard URLs.
 - VK resolves current `video_ext.php` embeds through anonymous-token `video.getEmbed` queries, restoring DASH, titles, images and timeline sprites while retaining legacy extraction.
 - DoodStream returns final CDN media URLs instead of intermediate token requests. LuluStream recognizes JavaScript title markers, and SaveFiles surfaces expired/deleted-file responses as terminal errors.
+- Uqload reports a terminal video-not-found error when a retired mirror redirects an embed URL to the home page, while preserving valid player extraction.
 
 ### <u>arachnea-scrapyfy</u>
 
@@ -393,6 +396,7 @@
 
 #### Fixed
 
+- The player keeps the bottom-right server picker and cinema layout toggle visible when Video.js displays a playback error, including after playback has started.
 - Restored audio/subtitle choices wait for initial HLS audio loading, allowing VHS to discover qualities before applying the preferred language. Multi-audio playback no longer needs a manual language switch to populate the quality menu.
 
 - Bookmark restoration loads deferred players and later season pages, waits for in-flight pagination and restores the saved selection before fallback. Cross-season autoplay reuses pages already loaded by its playable-episode probe.
