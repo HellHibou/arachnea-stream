@@ -272,6 +272,46 @@ and for HTTPS destinations fetched by the built-in HTTP client. The server name
 helps distinguish upstream-proxy certificate failures from destination failures;
 the diagnostic does not disable certificate validation or log signed media URLs.
 
+### Explicit upstream HTTP/3
+
+The application HTTP proxy and `SimpleHttpClient` default to HTTP/1.1 upstream.
+The request-local string parameter `http_version` accepts `1.1` and `3`.
+Controller proxy requests can set it with `Arachnea-Proxy-Http-Version: 3`,
+including inside a URL's `opts.headers`. The header is consumed locally and
+never forwarded. Other values and non-string Rust parameters are rejected.
+No HTTP version is inferred from the incoming browser connection.
+
+Scrapyfy can select this transport through existing URL options:
+
+```yaml
+- type: resolve_url
+  proxy: true
+  proxy_headers:
+    Arachnea-Proxy-Http-Version: "3"
+```
+
+HTTP/3 uses Quinn and the `h3` protocol implementation over a UDP socket opened
+by the routing core. The logical HTTPS hostname, selected route, trusted pinned
+IP, DNS and security policies remain authoritative. Current support requires a
+direct route with UDP connectivity; SOCKS/HTTP proxy chains and MASQUE are not
+implemented for this HTTP adapter. An unsupported route fails explicitly rather
+than bypassing it or downgrading to HTTP/1.1. Existing configured route-selection
+fallback policy still applies before transport establishment.
+
+HTTPS and certificate validation are required. The TLS-bypass URL option is
+unsupported for HTTP/3. Existing destination TLS prevalidation still applies to
+pinned routes, including its optional TCP preflight; QUIC-only origins may need
+the existing explicit preflight override while final QUIC certificate validation
+remains enabled. Response classification, redirect handling and buffered body
+transformations are shared with HTTP/1.1. Streamed responses retain their QUIC
+connection and HTTP/3 request sender until consumed or dropped; releasing the
+last sender earlier would close HTTP/3 before the body is complete. Cancellation closes the connection and
+aborts its driver. Each request opens its own QUIC connection.
+
+This selects the upstream connection only: clients continue accessing the
+application proxy over its existing HTTP/controller transport. Browser state,
+credentials and browser fingerprint emulation are not introduced.
+
 ### Destination TLS prevalidation
 
 `security.prevalidate_destination_tls` defaults to `true` in every operational

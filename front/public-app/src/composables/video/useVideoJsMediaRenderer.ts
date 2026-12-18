@@ -442,6 +442,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       html5: {
         nativeCaptions: false,
         nativeTextTracks: false,
+        preloadTextTracks: false,
       },
       notSupportedMessage: t('errors.videoNotSupported'),
     }) as VideoJsPlayer

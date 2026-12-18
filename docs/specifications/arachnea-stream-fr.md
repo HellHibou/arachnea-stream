@@ -1097,7 +1097,7 @@ résolveur :
 | `lang` | `string` | Code de langue optionnel annoncé par la source ; il est conservé sans conversion |
 | `label` | `string` | Libellé humain optionnel affiché par le lecteur |
 | `link` | `string` | URL WebVTT HTTP(S), ou URL de proxy applicatif, obligatoire |
-| `auto_translate` | `boolean` | Indicateur optionnel de piste générée ou traduite automatiquement |
+| `auto_translate` | `boolean` | Indicateur optionnel de piste traduite automatiquement ; la transcription automatique seule ne positionne pas cet indicateur |
 
 Les pistes dont `link` est vide ou invalide sont ignorées. Les valeurs `lang` et `label` vides sont
 omises ; une piste reste toutefois conservée lorsqu'elles sont toutes les deux absentes.
@@ -1107,7 +1107,10 @@ de requête ou qui ne seraient pas lisibles directement par le navigateur. Le le
 pistes comme pistes distantes Video.js après avoir défini
 la source média et retire ses propres pistes distantes lors d'un
 changement de source ou de la destruction du lecteur. Les pistes texte natives HLS/DASH restent
-gérées par leurs moteurs de lecture respectifs. Les pistes peuvent être activées automatiquement
+gérées par leurs moteurs de lecture respectifs. Les pistes externes de sous-titres ne sont pas
+préchargées : Video.js récupère leur contenu lorsqu'elles sont activées, manuellement ou par
+un profil. Un changement de langue peut donc nécessiter un bref téléchargement.
+Les pistes peuvent être activées automatiquement
 par les profils de sélection de piste configurés (langue audio, sous-titres selon la priorité de
 langues, audiodescription en dernier recours) ; sinon, aucune piste n'est activée par défaut.
 

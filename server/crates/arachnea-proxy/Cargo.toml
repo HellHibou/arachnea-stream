@@ -8,7 +8,7 @@ autoexamples = false
 [features]
 performance-diagnostics = []
 default = ["core", "connectors", "tower", "hyper"]
-core = []
+core = ["dep:h3", "dep:h3-quinn", "dep:quinn"]
 server = ["core"]
 connectors = ["core"]
 persistence = ["core", "dep:rusqlite"]
@@ -29,6 +29,9 @@ clap.workspace = true
 encoding_rs.workspace = true
 futures.workspace = true
 http.workspace = true
+h3 = { version = "0.0.8", optional = true }
+h3-quinn = { version = "0.0.10", optional = true }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"], optional = true }
 ipnet.workspace = true
 regex.workspace = true
 rand.workspace = true

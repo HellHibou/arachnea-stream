@@ -509,10 +509,16 @@ impl ParameterRegistry {
     ///
     /// # Returns
     ///
-    /// Registry containing countries, direct fallback and destination TLS prevalidation.
+    /// Registry containing countries, direct fallback, destination TLS prevalidation
+    /// and upstream HTTP version selection.
     pub fn with_defaults() -> Self {
         let mut registry = Self::default();
         registry.register(default_countries_parameter_definition());
+        registry.register(ParameterDefinition::new(
+            crate::PROXY_HEADER_PARAMETER_HTTP_VERSION,
+            crate::PROXY_PARAMETER_HTTP_VERSION,
+            false,
+        ));
         registry.register(ParameterDefinition::new(
             PROXY_HEADER_PARAMETER_PREVALIDATE_DESTINATION_TLS,
             PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS,

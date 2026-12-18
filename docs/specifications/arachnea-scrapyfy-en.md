@@ -1316,6 +1316,15 @@ Resolves each value as a relative URL against the page URL.
 and other captures plus proxy variables such as `{proxy}` and `{proxy_inherited}`, and an optional `content_types` MIME type
 list. The proxy applies the rules to textual response bodies in declaration order.
 
+The local `Arachnea-Proxy-Http-Version: "3"` header in `proxy_headers` selects
+HTTP/3 for the application proxy's upstream connection. It is consumed locally,
+never forwarded to the site. Omission or `"1.1"` retains HTTP/1.1; other values
+are rejected. HTTP/3 requires an HTTPS URL, certificate validation and a direct
+UDP-capable route. Unsupported proxy chains fail without route bypass or
+transport downgrade. Routing rules, TLS prevalidation and response transformations
+still apply. This controls the later download through the generated proxy URL,
+not the HTTP client executing the scraper query itself.
+
 `{proxy}` resolves to the public proxy path (e.g. `/api/proxy`). `{proxy_inherited}` resolves to the same proxy path but
 includes the `opts_…` segment from the current request URL when present (e.g. `/api/proxy/opts_ABCD`), allowing
 ReplaceAll rules to preserve inherited proxy options in rewritten URLs.

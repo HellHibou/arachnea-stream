@@ -181,6 +181,14 @@ pub const PROXY_HEADER_PARAMETER_PREVALIDATE_DESTINATION_TLS: &str =
 #[cfg(feature = "core")]
 pub const PROXY_HEADER_PARAMETER_FALLBACK_DIRECT: &str = "Arachnea-Proxy-Fallback-Direct";
 
+/// Request-local upstream HTTP version, either `1.1` or `3`.
+#[cfg(feature = "core")]
+pub const PROXY_PARAMETER_HTTP_VERSION: &str = "http_version";
+
+/// Local control header selecting the upstream HTTP version; never forwarded.
+#[cfg(feature = "core")]
+pub const PROXY_HEADER_PARAMETER_HTTP_VERSION: &str = "Arachnea-Proxy-Http-Version";
+
 /// Proxy affinity parameter name.
 #[cfg(feature = "core")]
 pub const PROXY_PARAMETER_AFFINITY: &str = "proxy_affinity";

@@ -24,6 +24,15 @@ fn configured_parameter_handlers_contribute_definitions() {
         })
         .unwrap();
     assert!(!prevalidation.forward_header);
+    let version = definitions
+        .iter()
+        .find(|definition| definition.name == crate::PROXY_PARAMETER_HTTP_VERSION)
+        .unwrap();
+    assert_eq!(
+        version.http_header,
+        crate::PROXY_HEADER_PARAMETER_HTTP_VERSION
+    );
+    assert!(!version.forward_header);
     let context = crate::core::context_from_parameter_pairs(
         [(
             crate::core::PROXY_PARAMETER_PREVALIDATE_DESTINATION_TLS,

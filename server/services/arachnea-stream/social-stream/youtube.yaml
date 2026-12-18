@@ -2134,6 +2134,37 @@ queries:
               - name: duration
                 type: number
                 pointer: /videoDetails/lengthSeconds
+              - name: _subtitle_translation_context
+                type: string
+                pointer: /
+                actions:
+                  - type: format_text
+                    argument: >-
+                      const renderer = {}.captions?.playerCaptionsTracklistRenderer || Object.create(null);
+                      const tracks = renderer.captionTracks || [];
+                      const usable = track => typeof track?.languageCode === "string"
+                        && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(track.languageCode)
+                        && /^https:\/\/www\.youtube\.com\/api\/timedtext\?/.test(track.baseUrl || "");
+                      const audioTracks = renderer.audioTracks || [];
+                      const audio = audioTracks.find(track => track.audioTrackId?.endsWith(".4"))
+                        || audioTracks[renderer.defaultAudioTrackIndex] || audioTracks[0];
+                      const preferred = (audio?.captionTrackIndices || []).map(index => tracks[index]).filter(usable);
+                      const language = audio?.audioTrackId?.split(".")[0].toLowerCase();
+                      const matches = track => language && (track.languageCode.toLowerCase() === language
+                        || track.languageCode.toLowerCase() === language.split("-")[0]);
+                      const candidates = [...tracks.filter(track => usable(track) && matches(track)),
+                        ...preferred, ...tracks.filter(usable)].filter(track => track.isTranslatable === true);
+                      const first = candidates[0];
+                      const source = candidates.find(track => track.languageCode === first?.languageCode && track.kind !== "asr")
+                        || first || null;
+                      document.write(JSON.stringify({source, existing: tracks.filter(usable).map(track => track.languageCode.toLowerCase())}));
+                  - *exec_js
+                  - *unwrap_js
+                  - *protect_watch_placeholders
+                  - type: extract_variables
+                    pattern: '^(\{.*\})$'
+                    name: "@youtube_subtitle_translation_context_json"
+                    value: "{1}"
               - name: subtitles
                 type: object[]
                 pointer: /captions/playerCaptionsTracklistRenderer/captionTracks/*
@@ -2153,12 +2184,9 @@ queries:
                       - *unwrap_js
                   - name: auto_translate
                     type: boolean
-                    pointer: /
                     actions:
                       - type: format_text
-                        argument: 'document.write({}.kind === "asr");'
-                      - *exec_js
-                      - *unwrap_js
+                        argument: "false"
                   - name: link
                     type: string
                     pointer: /
@@ -2179,10 +2207,58 @@ queries:
                         proxy: true
                         proxy_headers:
                           Referer: "https://www.youtube.com/"
-                        proxy_replace_all:
+                        proxy_replace_all: &youtube_subtitle_vtt_normalization
                           - pattern: '(?m)^((?:[0-9]{2,}:)?[0-9]{2}:[0-9]{2}\.[0-9]{3}[ \t]+-->[ \t]+(?:[0-9]{2,}:)?[0-9]{2}:[0-9]{2}\.[0-9]{3})[ \t]+align:start[ \t]+position:0%([ \t\r]|$)'
                             replacement: '${1}${2}'
                             content_types: [text/vtt]
+              - name: subtitles
+                type: object[]
+                pointer: /captions/playerCaptionsTracklistRenderer/translationLanguages/*
+                entries:
+                  - name: lang
+                    type: string
+                    pointer: /languageCode
+                  - name: label
+                    type: string
+                    pointer: /languageName
+                    actions:
+                      - type: format_text
+                        argument: >-
+                          const name = {};
+                          const label = name.simpleText || (name.runs || []).map(run => run.text || "").join("");
+                          document.write(label ? label : "");
+                      - *exec_js
+                      - *unwrap_js
+                  - name: auto_translate
+                    type: boolean
+                    actions:
+                      - type: format_text
+                        argument: "true"
+                  - name: link
+                    type: string
+                    pointer: /
+                    actions:
+                      - type: format_text
+                        argument: >-
+                          const target = {}.languageCode;
+                          const context = {@youtube_subtitle_translation_context_json};
+                          if (context.source && typeof target === "string"
+                            && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(target)
+                            && !context.existing.includes(target.toLowerCase())) {
+                            const parts = context.source.baseUrl.split("?");
+                            const query = parts[1].split("&").filter(part => part && !/^(?:fmt|tlang)=/.test(part));
+                            query.push("fmt=vtt", "tlang=" + encodeURIComponent(target));
+                            document.write(parts[0] + "?" + query.join("&"));
+                          }
+                      - type: replace_variables
+                      - *exec_js
+                      - *unwrap_js
+                      - type: resolve_url
+                        proxy: true
+                        proxy_headers:
+                          Referer: "https://www.youtube.com/"
+                          Arachnea-Proxy-Http-Version: "3"
+                        proxy_replace_all: *youtube_subtitle_vtt_normalization
               - *storyboard
               - name: streams
                 type: object[]
@@ -2226,6 +2302,10 @@ queries:
                         pattern: '^https://[^\s]+$'
                         format: "{0}"
     post_process:
+      - type: filter_items
+        source: subtitles
+        field: link
+        pattern: '.+'
       - type: filter_items
         source: storyboard
         field: url
@@ -2272,4 +2352,4 @@ queries:
         offset: 1
         default_field: duration
       - type: remove_fields
-        fields: [_storyboard_request, _player_body, _player_request, _playability_validation, _description, duration]
+        fields: [_storyboard_request, _player_body, _player_request, _playability_validation, _description, duration, _subtitle_translation_context]

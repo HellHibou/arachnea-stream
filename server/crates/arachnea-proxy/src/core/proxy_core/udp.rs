@@ -57,17 +57,49 @@ impl ArachneaProxyCore {
     /// # Arguments
     /// * `request` - Outbound request, including its destination and routing options.
     async fn connect_udp_request_inner(&self, request: ConnectRequest) -> Result<UdpSocket> {
+        let (socket, destination) = self.bind_direct_udp_request(request).await?;
+        socket.connect(destination).await?;
+        Ok(socket)
+    }
+
+    /// Binds an unconnected socket for a policy-approved direct UDP destination.
+    ///
+    /// Protocol adapters such as QUIC own datagram addressing and require an
+    /// unconnected socket. They must use the returned, validated peer address.
+    ///
+    /// # Arguments
+    /// * `request` - Logical destination, selected route and optional trusted transport IP.
+    ///
+    /// # Returns
+    /// Bound socket and resolved peer, preserving pinned-route and TLS preflight policy.
+    ///
+    /// # Errors
+    /// Rejects policy violations, mismatched pinned destinations, non-direct
+    /// routes, preflight failures, resolution failures or socket errors.
+    pub(crate) async fn bind_direct_udp_request(
+        &self,
+        request: ConnectRequest,
+    ) -> Result<(UdpSocket, std::net::SocketAddr)> {
+        self.validate_pinned_destination(&request.destination)?;
         self.config
             .as_config()
             .security
             .validate_destination(&request.destination)?;
+        self.config
+            .as_config()
+            .security
+            .validate_destination(&request.transport_destination())?;
         let decision = self
             .config
             .as_config()
             .routing
             .decide(&self.config, &request)?;
         let chain = self.apply_parameter_handlers(&decision.chain, &request)?;
-        let resolved_chain = self.resolve_proxy_pools_in_chain(&chain, &request).await?;
+        let resolved_chain = if let Some(route) = &self.pinned_route {
+            route.1.clone()
+        } else {
+            self.resolve_proxy_pools_in_chain(&chain, &request).await?
+        };
         if resolved_chain
             .chain
             .nodes
@@ -78,15 +110,20 @@ impl ArachneaProxyCore {
                 "proxied udp requires a transport-specific association",
             ));
         }
-        let destination_addr = self.resolve_destination_addr(&request.destination).await?;
+        if self.pinned_route.is_some() {
+            self.prevalidate_destination_tls(&resolved_chain, &request)
+                .await?;
+        }
+        let destination_addr = self
+            .resolve_destination_addr(&request.transport_destination())
+            .await?;
         let bind_addr = if destination_addr.is_ipv6() {
             "[::]:0"
         } else {
             "0.0.0.0:0"
         };
         let socket = UdpSocket::bind(bind_addr).await?;
-        socket.connect(destination_addr).await?;
-        Ok(socket)
+        Ok((socket, destination_addr))
     }
 
     /// Opens a SOCKS5 UDP association when the selected UDP route uses one SOCKS5 upstream.

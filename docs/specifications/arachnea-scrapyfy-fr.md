@@ -1346,6 +1346,16 @@ Les valeurs de `proxy_headers` supportent les placeholders nommés de requête, 
 captures `$1`, `$2`, etc. et variables proxy comme `{proxy}` et `{proxy_inherited}`) et `content_types` (liste optionnelle
 de MIME types). Le proxy applique les règles au corps textuel dans l'ordre déclaré.
 
+L'en-tête local `Arachnea-Proxy-Http-Version: "3"` dans `proxy_headers` sélectionne
+HTTP/3 pour la connexion amont du proxy applicatif. Il est consommé localement,
+sans être transmis au site. L'absence de cet en-tête ou la valeur `"1.1"` conserve
+HTTP/1.1 ; les autres valeurs sont refusées. HTTP/3 exige une URL HTTPS, la
+validation du certificat et une route directe compatible UDP. Les chaînes de
+proxys non prises en charge échouent sans contournement ni rétrogradation du
+transport. Les règles de routage, la prévalidation TLS et les transformations de
+réponse restent applicables. Il ne s'agit pas d'une option du client HTTP qui
+exécute la query, mais du téléchargement ultérieur via l'URL proxy générée.
+
 `{proxy}` se résout en chemin proxy public (ex. `/api/proxy`). `{proxy_inherited}` se résout en ce même chemin mais
 inclut le segment `opts_…` de l'URL de requête courante lorsqu'il est présent (ex. `/api/proxy/opts_ABCD`), ce qui
 permet aux règles ReplaceAll de préserver les options proxy héritées dans les URLs réécrites.

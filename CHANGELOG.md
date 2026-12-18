@@ -92,6 +92,8 @@
 
 #### Added
 
+- Explicit upstream HTTP/3 through the locally consumed `Arachnea-Proxy-Http-Version` header and `http_version` context parameter. The native QUIC adapter preserves routing, trusted pinned IPs, TLS verification and shared response processing; unsupported non-direct UDP routes fail without bypass or transport downgrade.
+
 - A shared application proxy runtime with configurable port/network policy, routing leases and authenticated HTTP access. Internal clients use ephemeral process tokens; optional user access uses revocable keys stored as hashes. Keys contain 64 random bytes encoded as Base64url; unauthenticated routing headers and hardcoded local credentials are rejected.
 - Authenticated internal SOCKS5 CONNECT on the shared listener for native macOS WebViews, with bounded connection lifetimes and listener drainage during policy changes.
 - In-process route decoding and resolved-IP HTTP execution that retain the logical hostname for routing, Host headers and TLS, with explicit redirect checks for pinned destinations.
@@ -116,6 +118,7 @@
 
 #### Fixed
 
+- HTTP/3 responses retain their request sender until body consumption completes, preventing premature `H3_NO_ERROR` connection closure and HTTP 502 on larger subtitle files.
 - Request-owned child tasks isolate media, probe and provider-refresh polling stacks, addressing macOS debug stack overflows while preserving cancellation ownership.
 - Localized selection no longer stalls when a suspended TCP precheck holds the persistence commit lock; candidate stages remain polled under their separate concurrency limits.
 - Auxiliary current-country detection no longer accepts or closes the pending business search.
@@ -143,6 +146,10 @@
 ### <u>arachnea-stream</u>
 
 #### Added
+
+- YouTube subtitle translation choices from the player's per-video language list, exposed as proxied WebVTT tracks while retaining existing captions and signed source parameters. Translated downloads remain subject to YouTube access restrictions.
+
+- YouTube translated subtitle URLs select native HTTP/3 on the application proxy; original caption URLs retain their default transport.
 
 - YouTube hoster resolution through the existing YAML, with static video URL recognition sharing native extraction validation, including nocookie embeds. Both roles default to enabled; saved activation choices remain independent and unchanged. Catalogue players retain `scraper-query`.
 
@@ -211,6 +218,8 @@
 - YouTube playlist episode requests for page 2 can recover the continuation from the canonical playlist URL.
 - YouTube video details expose audio and subtitle languages from track metadata already present on the watch page.
 - Activated YouTube sources advertise a static home with deferred Music, Science, Gaming and Documentaries rails. YAML-owned `next_url` continuations reuse the existing frontend pagination path.
+
+- YouTube original subtitle tracks, including automatic transcriptions, now expose `auto_translate: false`; only automatically translated tracks expose `true`.
 
 - YouTube subtitle proxy URLs carry a YAML-defined WebVTT replacement rule that removes `align:start position:0%` from cue timing lines.
 
@@ -363,6 +372,8 @@
 - Banner playback controls with a persisted play/pause preference, keyboard-accessible volume, channel branding and independent player posters.
 
 #### Changed
+
+- External Video.js subtitle tracks load on activation rather than all being preloaded, including tracks selected automatically through language preferences.
 
 - Trailer, banner and animated-background playback no longer contain provider-specific URL handling. Page URLs use the generic backend resolver; trailer fallback consumes the returned embed link or original embeddable target with confirmation. The iframe allowlist now compares exact hosts, case-sensitive path prefixes and configured query restrictions without provider aliases.
 

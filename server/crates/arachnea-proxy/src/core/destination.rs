@@ -26,7 +26,7 @@ pub enum ApplicationProtocol {
     Udp,
     /// Cleartext HTTP traffic.
     Http,
-    /// HTTPS or other TLS-over-TCP traffic.
+    /// HTTPS traffic, including HTTP/3, or other TLS traffic.
     Https,
     /// WebSocket traffic.
     WebSocket,

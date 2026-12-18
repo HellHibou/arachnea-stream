@@ -1061,7 +1061,7 @@ Use the video duration to close the final chapter when available.
 | `lang` | `string` | Optional language code declared by the source; preserved without conversion |
 | `label` | `string` | Optional human-readable label displayed by the player |
 | `link` | `string` | Required HTTP(S) or application-proxy WebVTT URL |
-| `auto_translate` | `boolean` | Optional flag indicating the track was generated or translated automatically |
+| `auto_translate` | `boolean` | Optional flag indicating the track was translated automatically; automatic transcription alone does not set this flag |
 
 Tracks with a blank or invalid `link` are discarded. Blank `lang` and `label` values are omitted;
 otherwise a track is retained even when both are absent. `auto_translate` is omitted when absent or
@@ -1070,7 +1070,9 @@ subtitle URLs that require request headers or would otherwise be unreadable by t
 player adds these tracks as Video.js remote
 subtitle tracks after its media source is set and removes its own remote tracks when the source
 changes or the player is disposed. Embedded HLS/DASH text tracks remain managed by their respective
-playback engines. Tracks may be enabled automatically by the configured track selection profiles
+playback engines. External subtitle tracks are not preloaded: Video.js retrieves their content
+when they are activated, either manually or by a profile. Switching languages can therefore
+require a short download. Tracks may be enabled automatically by the configured track selection profiles
 (audio language, subtitles according to language priority, audio description as a last resort);
 otherwise, no track is enabled by default.
 

@@ -1,5 +1,6 @@
 //! Proxy selection, connection setup, response classification and redirect orchestration.
 
+mod http3;
 mod request;
 mod response_body;
 mod response_head;
@@ -258,6 +259,8 @@ impl SimpleHttpClient {
         requested_url: &str,
         redirect_urls: &[String],
     ) -> Result<ProxiedHttpResponse> {
+        use super::response_classifier::*;
+        let use_http3 = Self::uses_http3(&request)?;
         if !request.buffer_response_body && !request.post_actions.is_empty() {
             return Err(ProxyError::Protocol(
                 "post-response actions require a buffered response body".to_string(),
@@ -313,14 +316,6 @@ impl SimpleHttpClient {
                     .with_client_context(request.client_context.clone()),
             )
             .await?;
-        let reuses_destination = selected
-            .selection_token
-            .as_ref()
-            .is_some_and(|token| token.reuses_destination());
-        #[cfg(feature = "performance-diagnostics")]
-        diagnostics.next_phase("connection");
-        let connection_deadline =
-            tokio::time::Instant::now() + crate::PROXY_MEDIA_REUSED_CONNECTION_TIMEOUT;
         let mut connect_request =
             ConnectRequest::new(destination).with_client_context(request.client_context.clone());
         if let Some((target_url, address)) = &self.resolved_target {
@@ -329,121 +324,186 @@ impl SimpleHttpClient {
             }
             connect_request = connect_request.with_resolved_ip(*address);
         }
-        let connect = selected.core.connect_http_request(connect_request);
-        let stream = if reuses_destination {
-            tokio::time::timeout_at(connection_deadline, connect)
-                .await
-                .unwrap_or(Err(ProxyError::Timeout(
-                    "known proxy connection establishment",
-                )))
-        } else {
-            connect.await
-        }
-        .map_err(|error| ProxyError::RequestAttempt {
-            selection: selected.selection_token.clone().map(Box::new),
-            delivery: crate::core::ProxyRequestDelivery::NotSent,
-            source: Box::new(error),
-        })?;
-
-        #[cfg(feature = "performance-diagnostics")]
-        diagnostics.next_phase("request_preparation");
-        let request::PreparedRequest {
-            bytes: request_to_send,
-            send_body,
-        } = request::prepare(
-            &request,
-            host,
-            port,
-            &request_target,
-            &stream.target_form,
-            stream.proxy_authorization.as_deref(),
-        );
-
-        let metadata = stream.stream.metadata().clone();
-
-        let mut unified_stream =
-            if is_https && stream.target_form == HttpRequestTargetForm::OriginForm {
-                #[cfg(feature = "performance-diagnostics")]
-                diagnostics.next_phase("destination_tls");
-                let handshake = crate::core::transport::tls::client_tls(
-                    stream.stream,
-                    host,
-                    if reuses_destination {
-                        crate::PROXY_MEDIA_REUSED_ORIGIN_TLS_TIMEOUT
-                    } else {
-                        crate::PROXY_MEDIA_NEW_ORIGIN_TLS_TIMEOUT
-                    },
-                    request.verify_tls,
-                );
-                let tls_stream = if reuses_destination {
-                    tokio::time::timeout_at(connection_deadline, handshake)
-                        .await
-                        .unwrap_or(Err(ProxyError::Timeout(
-                            "known proxy connection establishment",
-                        )))
-                } else {
-                    handshake.await
-                }
-                .map_err(|error| ProxyError::RequestAttempt {
-                    selection: selected.selection_token.clone().map(Box::new),
-                    delivery: crate::core::ProxyRequestDelivery::NotSent,
-                    source: Box::new(error),
-                })?;
-                if let Some(token) = selected
-                    .selection_token
-                    .as_ref()
-                    .filter(|_| request.verify_tls)
-                {
-                    token
-                        .record_phase(
-                            crate::core::ProxyObservationPhase::DestinationTls,
-                            true,
-                            None,
-                        )
-                        .await;
-                }
-                ProxyStream::new(tls_stream, metadata)
-            } else {
-                stream.stream
-            };
-
-        #[cfg(feature = "performance-diagnostics")]
-        diagnostics.next_phase("send_and_headers");
-        let head = send_request_and_read_head(
-            &mut unified_stream,
-            &request_to_send,
-            &request.body,
-            send_body,
-        );
-        let (status_code, mut headers) = if crate::core::ProxySearchContext::current().is_some() {
+        let (status_code, mut headers, stream) = if use_http3 {
+            #[cfg(feature = "performance-diagnostics")]
+            diagnostics.next_phase("http3_send_and_headers");
+            let timeout = crate::PROXY_MEDIA_NEW_ORIGIN_TLS_TIMEOUT
+                + crate::PROXY_MEDIA_NEW_ORIGIN_HEADER_TIMEOUT;
+            let timeout = crate::core::ProxySearchContext::current()
+                .map(|search| timeout.min(search.origin_remaining()))
+                .unwrap_or(timeout);
             tokio::time::timeout(
-                if reuses_destination {
-                    crate::PROXY_MEDIA_REUSED_ORIGIN_HEADER_TIMEOUT
-                } else {
-                    crate::PROXY_MEDIA_NEW_ORIGIN_HEADER_TIMEOUT
-                },
-                head,
+                timeout,
+                http3::send(&selected.core, connect_request, &request),
             )
             .await
-            .unwrap_or_else(|_| Err(ProxyError::Timeout("media response headers")))
+            .unwrap_or(Err(ProxyError::Timeout("HTTP/3 response headers")))
+            .map_err(|error| match error {
+                error @ (ProxyError::Unsupported(_)
+                | ProxyError::Config(_)
+                | ProxyError::AccessDenied(_)) => error,
+                error => ProxyError::RequestAttempt {
+                    selection: selected.selection_token.clone().map(Box::new),
+                    delivery: crate::core::ProxyRequestDelivery::PossiblySent,
+                    source: Box::new(error),
+                },
+            })?
         } else {
-            head.await
-        }
-        .map_err(|error| ProxyError::RequestAttempt {
-            selection: selected.selection_token.clone().map(Box::new),
-            delivery: crate::core::ProxyRequestDelivery::PossiblySent,
-            source: Box::new(error),
-        })?;
+            let reuses_destination = selected
+                .selection_token
+                .as_ref()
+                .is_some_and(|token| token.reuses_destination());
+            #[cfg(feature = "performance-diagnostics")]
+            diagnostics.next_phase("connection");
+            let connection_deadline =
+                tokio::time::Instant::now() + crate::PROXY_MEDIA_REUSED_CONNECTION_TIMEOUT;
+            let connect = selected.core.connect_http_request(connect_request);
+            let stream = if reuses_destination {
+                tokio::time::timeout_at(connection_deadline, connect)
+                    .await
+                    .unwrap_or(Err(ProxyError::Timeout(
+                        "known proxy connection establishment",
+                    )))
+            } else {
+                connect.await
+            }
+            .map_err(|error| ProxyError::RequestAttempt {
+                selection: selected.selection_token.clone().map(Box::new),
+                delivery: crate::core::ProxyRequestDelivery::NotSent,
+                source: Box::new(error),
+            })?;
 
-        #[cfg(feature = "performance-diagnostics")]
-        diagnostics.next_phase("response_setup");
+            #[cfg(feature = "performance-diagnostics")]
+            diagnostics.next_phase("request_preparation");
+            let request::PreparedRequest {
+                bytes: request_to_send,
+                send_body,
+            } = request::prepare(
+                &request,
+                host,
+                port,
+                &request_target,
+                &stream.target_form,
+                stream.proxy_authorization.as_deref(),
+            );
+
+            let metadata = stream.stream.metadata().clone();
+
+            let mut unified_stream =
+                if is_https && stream.target_form == HttpRequestTargetForm::OriginForm {
+                    #[cfg(feature = "performance-diagnostics")]
+                    diagnostics.next_phase("destination_tls");
+                    let handshake = crate::core::transport::tls::client_tls(
+                        stream.stream,
+                        host,
+                        if reuses_destination {
+                            crate::PROXY_MEDIA_REUSED_ORIGIN_TLS_TIMEOUT
+                        } else {
+                            crate::PROXY_MEDIA_NEW_ORIGIN_TLS_TIMEOUT
+                        },
+                        request.verify_tls,
+                    );
+                    let tls_stream = if reuses_destination {
+                        tokio::time::timeout_at(connection_deadline, handshake)
+                            .await
+                            .unwrap_or(Err(ProxyError::Timeout(
+                                "known proxy connection establishment",
+                            )))
+                    } else {
+                        handshake.await
+                    }
+                    .map_err(|error| ProxyError::RequestAttempt {
+                        selection: selected.selection_token.clone().map(Box::new),
+                        delivery: crate::core::ProxyRequestDelivery::NotSent,
+                        source: Box::new(error),
+                    })?;
+                    if let Some(token) = selected
+                        .selection_token
+                        .as_ref()
+                        .filter(|_| request.verify_tls)
+                    {
+                        token
+                            .record_phase(
+                                crate::core::ProxyObservationPhase::DestinationTls,
+                                true,
+                                None,
+                            )
+                            .await;
+                    }
+                    ProxyStream::new(tls_stream, metadata)
+                } else {
+                    stream.stream
+                };
+
+            #[cfg(feature = "performance-diagnostics")]
+            diagnostics.next_phase("send_and_headers");
+            let head = send_request_and_read_head(
+                &mut unified_stream,
+                &request_to_send,
+                &request.body,
+                send_body,
+            );
+            let (status_code, headers) = if crate::core::ProxySearchContext::current().is_some() {
+                tokio::time::timeout(
+                    if reuses_destination {
+                        crate::PROXY_MEDIA_REUSED_ORIGIN_HEADER_TIMEOUT
+                    } else {
+                        crate::PROXY_MEDIA_NEW_ORIGIN_HEADER_TIMEOUT
+                    },
+                    head,
+                )
+                .await
+                .unwrap_or_else(|_| Err(ProxyError::Timeout("media response headers")))
+            } else {
+                head.await
+            }
+            .map_err(|error| ProxyError::RequestAttempt {
+                selection: selected.selection_token.clone().map(Box::new),
+                delivery: crate::core::ProxyRequestDelivery::PossiblySent,
+                source: Box::new(error),
+            })?;
+
+            #[cfg(feature = "performance-diagnostics")]
+            diagnostics.next_phase("response_setup");
+            let stream: ProxyResponseStream =
+                if request.headers_only || matches!(status_code, 204 | 304) {
+                    Box::pin(futures::stream::empty())
+                } else if request.buffer_response_body
+                    && self.tolerate_dechunked_bodies
+                    && !matches!(
+                        request
+                            .response_classifier
+                            .as_ref()
+                            .map(|policy| policy.0.body_requirement()),
+                        Some(ProxyBodyRequirement::Prefix(_))
+                    )
+                {
+                    let headers = headers.clone();
+                    let tolerate = self.tolerate_dechunked_bodies;
+                    Box::pin(futures::stream::once(async move {
+                        read_buffered_response_body(
+                            unified_stream,
+                            &headers,
+                            transfer_encoding_is_chunked(&headers),
+                            tolerate,
+                        )
+                        .await
+                        .map(Bytes::from)
+                        .map_err(std::io::Error::other)
+                    }))
+                } else {
+                    Box::pin(ReaderStream::new(select_body_reader(
+                        unified_stream,
+                        &headers,
+                    )))
+                };
+            (status_code, headers, stream)
+        };
         #[cfg(feature = "performance-diagnostics")]
         diagnostics.received_headers(status_code);
         if let Some(token) = &selected.selection_token {
             token.record_http_response(status_code).await;
         }
-
-        use super::response_classifier::*;
         let classifier_headers: http::HeaderMap = headers
             .iter()
             .filter_map(|(name, value)| {
@@ -453,38 +513,6 @@ impl SimpleHttpClient {
                 ))
             })
             .collect();
-        let stream: ProxyResponseStream =
-            if request.headers_only || matches!(status_code, 204 | 304) {
-                Box::pin(futures::stream::empty())
-            } else if request.buffer_response_body
-                && self.tolerate_dechunked_bodies
-                && !matches!(
-                    request
-                        .response_classifier
-                        .as_ref()
-                        .map(|policy| policy.0.body_requirement()),
-                    Some(ProxyBodyRequirement::Prefix(_))
-                )
-            {
-                let headers = headers.clone();
-                let tolerate = self.tolerate_dechunked_bodies;
-                Box::pin(futures::stream::once(async move {
-                    read_buffered_response_body(
-                        unified_stream,
-                        &headers,
-                        transfer_encoding_is_chunked(&headers),
-                        tolerate,
-                    )
-                    .await
-                    .map(Bytes::from)
-                    .map_err(std::io::Error::other)
-                }))
-            } else {
-                Box::pin(ReaderStream::new(select_body_reader(
-                    unified_stream,
-                    &headers,
-                )))
-            };
         #[cfg(feature = "performance-diagnostics")]
         diagnostics.next_phase("body");
         #[cfg(feature = "performance-diagnostics")]

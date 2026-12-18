@@ -756,6 +756,12 @@ with an end strictly after their start are retained. Placeholder intro/outro
 entries with both timecodes at zero are discarded, so they cannot create an
 empty chapter selection menu. Valid chapters starting at zero are retained.
 
+External subtitle URLs are registered with Video.js without preloading their
+contents (`html5.preloadTextTracks=false`). Activating a track manually or through
+language preferences downloads its WebVTT file on demand. Metadata and chapter
+tracks retain Video.js's own loading behavior; HLS/DASH subtitle renditions remain
+managed by their playback engines.
+
 Subtitle translation choices use the same English-name/native-name label before
 and after generation, for example `French - Français (Automatic translation)`.
 The automatic translation marker follows the interface language. The native
