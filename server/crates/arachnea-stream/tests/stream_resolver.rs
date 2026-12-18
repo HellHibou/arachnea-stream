@@ -46,6 +46,19 @@ queries:
           url: "https://cdn.test/preview.mp4"
           width: 640
           height: 360
+      - name: timeline_heatmap
+        type: object
+        value:
+          metric: engagement
+          segments:
+            - {start: 10.5, end: 12, value: 0.7}
+            - {start: 0, end: 2.5, value: 0}
+            - {start: 10.5, end: 12, value: 0.7}
+            - {start: -1, end: 0, value: 0.5}
+            - {start: 3, end: 4, value: 1.1}
+            - {start: 3, end: 4, value: "0.9"}
+            - {start: 5, end: 5, value: 0.5}
+            - {start: 8, end: 9}
 "#;
 
     let second_valid = r#"
@@ -100,6 +113,88 @@ queries:
             );
             assert_eq!(public_value["storyboard_video"]["width"], 640);
             assert_eq!(public_value["storyboard_video"]["height"], 360);
+            assert_eq!(
+                public_value["timeline_heatmap"],
+                serde_json::json!({
+                    "metric": "engagement",
+                    "segments": [
+                        {"start": 0.0, "end": 2.5, "value": 0.0},
+                        {"start": 10.5, "end": 12.0, "value": 0.7},
+                    ],
+                })
+            );
+            let round_trip: crate::services::player_resolver::PlayerStream =
+                serde_json::from_value(public_value.clone()).unwrap();
+            assert_eq!(
+                serde_json::to_value(round_trip).unwrap()["timeline_heatmap"],
+                public_value["timeline_heatmap"]
+            );
+            for metric in ["replay", "highlight", "engagement"] {
+                let mut payload = public_value.clone();
+                payload["timeline_heatmap"]["metric"] = metric.into();
+                let normalized: crate::services::player_resolver::PlayerStream =
+                    serde_json::from_value(payload).unwrap();
+                assert_eq!(
+                    serde_json::to_value(normalized).unwrap()["timeline_heatmap"]["metric"],
+                    metric
+                );
+            }
+            for curve in [
+                serde_json::Value::Null,
+                serde_json::json!([]),
+                serde_json::json!({}),
+                serde_json::json!({"metric": "unknown", "segments": [{"start": 0, "end": 1, "value": 1}]}),
+                serde_json::json!({"metric": "replay", "segments": []}),
+                serde_json::json!({"metric": "replay", "segments": [{"start": 0, "end": 2, "value": 1}, {"start": 1, "end": 3, "value": 0}]}),
+                serde_json::json!({"metric": "replay", "segments": [{"start": 0, "end": 1, "value": 0}, {"start": 0, "end": 1, "value": 1}]}),
+            ] {
+                let mut payload = public_value.clone();
+                payload["timeline_heatmap"] = curve;
+                let normalized: crate::services::player_resolver::PlayerStream =
+                    serde_json::from_value(payload).unwrap();
+                let serialized = serde_json::to_value(normalized).unwrap();
+                assert!(serialized.get("timeline_heatmap").is_none());
+                assert_eq!(serialized["streams"], public_value["streams"]);
+            }
+
+            let mut absent = public_value.clone();
+            absent.as_object_mut().unwrap().remove("timeline_heatmap");
+            let normalized: crate::services::player_resolver::PlayerStream =
+                serde_json::from_value(absent).unwrap();
+            assert!(serde_json::to_value(normalized)
+                .unwrap()
+                .get("timeline_heatmap")
+                .is_none());
+
+            let mut raw_curve = arachnea_scrapyfy::ScraperDataNode::default();
+            raw_curve.set_value_typed(
+                &["metric"],
+                "highlight".into(),
+                arachnea_scrapyfy::ScraperOutputType::String,
+            );
+            for (start, end, value) in [
+                ("0", "1", "0"),
+                ("NaN", "2", "0.5"),
+                ("1", "inf", "0.5"),
+                ("1", "2", "-inf"),
+                ("1", "2", "invalid"),
+            ] {
+                let mut segment = arachnea_scrapyfy::ScraperDataNode::default();
+                for (field, value) in [("start", start), ("end", end), ("value", value)] {
+                    segment.set_value_typed(
+                        &[field],
+                        value.into(),
+                        arachnea_scrapyfy::ScraperOutputType::Number,
+                    );
+                }
+                raw_curve.push_node(&["segments"], segment);
+            }
+            let fields = std::collections::HashMap::from([("timeline_heatmap".into(), raw_curve)]);
+            let curve = super::conversion::extract_timeline_heatmap(&fields).unwrap();
+            assert_eq!(
+                serde_json::to_value(curve).unwrap(),
+                serde_json::json!({"metric": "highlight", "segments": [{"start": 0.0, "end": 1.0, "value": 0.0}]})
+            );
 
             let proxy_endpoints = crate::services::player_resolver::PlayerResolverEndpoints {
                 http_proxy_public_path: Some("/api/http-proxy".into()),
@@ -113,6 +208,10 @@ queries:
                 &proxy_endpoints,
                 &[],
                 true,
+            );
+            assert_eq!(
+                serde_json::to_value(&stream).unwrap()["timeline_heatmap"],
+                public_value["timeline_heatmap"]
             );
             let opts = decode_proxy_opts(&stream.stream.streams[0].url);
             let rule = opts["headers"]
@@ -729,6 +828,7 @@ fn get_stream_rejects_non_http_url() {
             "{url}"
         );
     }
+    qualify_youtube_watch_metadata(yaml);
     if let Ok(target) = std::env::var("ARACHNEA_TEST_YOUTUBE_LIVE_URL") {
         block_on(async {
             use arachnea_core::controler::{ControlerStreamInput, ResponseBody};
@@ -777,7 +877,9 @@ fn get_stream_rejects_non_http_url() {
                     }
                 }
                 anyhow::ensure!(manifests>0&&media_bytes>0,"{resolver}: no proxied media bytes");
-                eprintln!("youtube_native_proxy resolver={resolver} manifests={manifests} media_bytes={media_bytes} subtitles={} storyboard={} chapters={}",stream.stream.subtitles.len(),stream.stream.storyboard.is_some(),stream.stream.chapters.as_ref().map_or(0, Vec::len));
+                let public = serde_json::to_value(&stream)?;
+                let heatmap_segments = public["timeline_heatmap"]["segments"].as_array().map_or(0, Vec::len);
+                eprintln!("youtube_native_proxy resolver={resolver} manifests={manifests} media_bytes={media_bytes} subtitles={} storyboard={} chapters={} heatmap_segments={heatmap_segments}",stream.stream.subtitles.len(),stream.stream.storyboard.is_some(),stream.stream.chapters.as_ref().map_or(0, Vec::len));
             }
             Ok::<_,anyhow::Error>(())
         }).expect("live YouTube resolution and proxied media transfer should succeed");

@@ -234,7 +234,7 @@
   justify-content: center !important;
   width: var(--storyboard-preview-width, auto) !important;
   height: var(--storyboard-preview-height, auto) !important;
-  top: var(--storyboard-preview-top, -3.4em) !important;
+  top: calc(var(--storyboard-preview-top, -3.4em) - var(--timeline-heatmap-offset, 0px)) !important;
   padding-bottom: 4px !important;
   margin-right: 1px !important;
   font-size: var(--player-font-size, 1rem) !important;

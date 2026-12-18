@@ -327,5 +327,6 @@ const previewedNavigationImageUrl = computed(() => {
 <style scoped src="./video-js/menus.css"></style>
 <style src="./video-js/serverPicker.css"></style>
 <style scoped src="./video-js/chapters.css"></style>
+<style scoped src="./video-js/timeline-heatmap.css"></style>
 <style scoped src="./video-js/navigation-preview.css"></style>
 <style src="./video-js/pausedServerVisibility.css"></style>

@@ -954,7 +954,7 @@ d’affichage, et non des codes de lecteur, indépendants de ces champs du lecte
 Un player fournit un tableau `streams` directement lisible ou un descripteur
 `{ resolver, target }` à résoudre côté backend. Les hébergeurs distincts restent des
 players séparés ; formats, qualités et langues interchangeables appartiennent à
-`streams`. Les champs communs `storyboard_vtt_url`, `storyboard`, `storyboard_video`, `chapters` et `subtitles`
+`streams`. Les champs communs `storyboard_vtt_url`, `storyboard`, `storyboard_video`, `chapters`, `timeline_heatmap` et `subtitles`
 sont voisins de `streams` sur le lecteur, ou à la racine des réponses `get_stream`
 et `resolve_stream`. Aucune rétrocompatibilité du schéma vidéo : l’ancien objet
 `stream`, `direct-link`, `stream_url` et `manifest_type` ne sont plus lus ni produits. Déployer serveur et
@@ -1027,9 +1027,76 @@ une réponse de type union exclusive :
 | `storyboard` | `object` | Métadonnées du sprite commun |
 | `storyboard_video` | `object` | Vidéo de prévisualisation navigable : `url` HTTP(S), `width` et `height` positifs facultatifs en pixels |
 | `chapters` | `object[]` | Chapitres de la chronologie commune |
+| `timeline_heatmap` | `object` | Courbe facultative d’intensité relative, commune aux variantes : `metric` et `segments` |
 | `subtitles` | `object[]` | Pistes WebVTT externes communes |
 | `title`, `image/title > link` | `string` | Titre/image facultatifs du player |
 | `embed-link` | `string` | Repli iframe, exclusif de `streams` |
+
+`timeline_heatmap` contient une métrique `replay`, `engagement` ou `highlight` et un
+tableau non vide `segments` d’objets `{start, end, value}`. Les bornes numériques
+finies décrivent un intervalle `[start, end[` en secondes depuis le début du
+contenu, avec `0 <= start < end`. Le score numérique fini est compris dans `[0, 1]` ;
+il ne représente ni un nombre de vues ni une proportion de spectateurs.
+
+La conversion des résolveurs YAML et la désérialisation de `PlayerStream` écartent
+les segments invalides, trient les autres par début et suppriment les doublons
+exacts. Tout chevauchement restant invalide la courbe entière, y compris deux
+intervalles identiques de scores différents. Une métrique inconnue, un conteneur
+incorrect ou une courbe vide entraîne l’omission du champ sans invalider les flux.
+Les champs supplémentaires sont ignorés. Les chaînes numériques ne sont pas
+converties : cette conversion éventuelle appartient à l’adaptateur source.
+
+Les trous, les scores nuls et les bornes source sont conservés sans renormalisation
+ni troncature selon une durée supposée. Les producteurs de players directs du
+catalogue doivent respecter le même contrat : leurs résultats de scraper ne
+traversent pas la conversion typée `PlayerStream`. Le backend prend en charge ce
+transport et YouTube produit cette métadonnée ; le lecteur public affiche les courbes valides
+sur les vidéos natives avec contrôles et durée finie.
+
+Le frontend normalise ce champ en `timelineHeatmap` et applique défensivement les
+mêmes invariants, y compris sur les players directs qui ne traversent pas la
+conversion Rust. La courbe appartient à la source vidéo commune transmise au
+renderer, sans copie dans les variantes techniques. En lecture de fiche, une
+courbe valide de la réponse résolue est prioritaire ; à défaut, le descripteur
+courant peut la fournir pour la même chronologie. Cette correspondance est une
+garantie du contrat du producteur, pas une déduction des URL ou des durées.
+Les réponses obsolètes sont écartées ; une nouvelle source sans courbe reçoit
+`null`. Les iframes ne reçoivent pas cette métadonnée.
+
+La courbe SVG lissée et remplie se place au-dessus de la barre de progression.
+Son contour supérieur distinct utilise la couleur principale du thème et un trait
+constant de 2 px, sans contourner la base ni les côtés. La surface translucide
+conserve sa couleur et son opacité. Une B-spline cubique combine les centres voisins
+avec une courbure continue. Les points de contrôle restent bornés par les valeurs
+voisines ; les pics locaux peuvent être adoucis. Seule la présentation change,
+pas les valeurs transmises.
+Une plage entièrement nulle conserve une base remplie de 5 px, selon la hauteur
+des points de contrôle avant lissage
+`5 + value * (H - 5)` pour une hauteur réelle de SVG `H`. Ce minimum reste de
+5 pixels CSS après redimensionnement ; les trous sans données restent vides et
+un score de un se projette au sommet avant lissage.
+Il attend les métadonnées du média, utilise sa durée réelle et tronque les bornes
+hors de `[0, durée]` sans étirer la courbe. Chaque trou ferme la plage précédente
+et laisse un espace vide. Les vidéos sans contrôles et les durées indisponibles
+ou infinies n’affichent aucune courbe. La surcouche laisse passer les événements
+de pointeur, suit le redimensionnement et le plein écran, et porte un libellé
+accessible traduit selon la métrique. Aucun point focalisable ni recalcul à
+chaque progression de lecture n’est ajouté ; le remplacement de source et la
+destruction libèrent le tracé et ses ressources.
+La courbe apparaît uniquement au survol de la barre de progression, avec une
+hauteur responsive plafonnée à 54 px. Un graphique disponible décale le storyboard
+vers le haut de cette hauteur, en conservant son espacement habituel. Sans
+graphique exploitable, la position du storyboard reste inchangée ; le focus
+clavier seul ne révèle pas la courbe.
+
+L’extraction YouTube réutilise la requête anonyme `watch` du storyboard, avec
+`SOCS=CAI`, sans requête supplémentaire. Elle exige le même identifiant vidéo et
+une seule liste `MARKER_TYPE_HEATMAP` dans `ytInitialData`. Les millisecondes entières
+numériques ou sous forme de chaînes sont converties en secondes ; les marqueurs
+incorrects sont écartés. Le parsing des deux objets de la page est indépendant,
+sans exécution des scripts YouTube. Une courbe absente ou malformée, un document
+inattendu ou un échec facultatif de cette requête ne bloque pas le flux natif ;
+le storyboard natif reste disponible comme repli.
 
 La qualité des variantes utilise `quality` (SD, HD ou 1080p, par exemple).
 L’ancien champ de variante `label` n’est plus accepté ; les libellés des

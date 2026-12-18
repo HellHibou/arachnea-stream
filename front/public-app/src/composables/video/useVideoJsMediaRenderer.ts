@@ -49,6 +49,7 @@ import { syncVideoElementAttributes, installPosterImageErrorHandler } from './vi
 import { syncEpisodeAutoplayControl } from './video-js-media-renderer/autoplayMenu'
 import { createQualityController } from './video-js-media-renderer/qualityController'
 import { createStoryboardController } from './video-js-media-renderer/storyboardController'
+import { createTimelineHeatmapController } from './video-js-media-renderer/timelineHeatmap'
 import { createSourceController } from './video-js-media-renderer/sourceController'
 import { createVariantController } from './video-js-media-renderer/variantController'
 import { installVariantMenus } from './video-js-media-renderer/variantMenus'
@@ -151,6 +152,10 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
     getSource: () => activeSource.value,
     hasControls: () => props.controls ?? false,
   })
+  const heatmap = createTimelineHeatmapController({
+    hasControls: () => props.controls ?? false,
+    getLabel: (metric) => t(`player.timelineHeatmap.${metric}`),
+  })
   const playerStatus = createPlayerStatus()
   let refreshSubtitleTranslationMenu: (() => void) | null = null
   let refreshAudioMenu: (() => void) | null = null
@@ -174,6 +179,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       t('player.controls.play'), t('player.controls.pause'),
       t('player.downloadMenu.label'), t('player.serverMenu.label'), t('player.serverMenu.name'),
       t('player.overflowMenu.label'), t('navigation.settings'),
+      t('player.timelineHeatmap.replay'), t('player.timelineHeatmap.engagement'), t('player.timelineHeatmap.highlight'),
     ],
     ([
       off, settings, , , playbackRateLabel,
@@ -200,6 +206,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
       refreshDownloadMenuLabel?.()
       refreshOverflowMenuLabel?.()
       refreshServerMenu?.()
+      heatmap.refresh()
     },
     { immediate: true },
   )
@@ -217,7 +224,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
   }
   const sources = createSourceController({
     props, getPlayer: () => activePlayer.value,
-    configurePlayer: syncExistingPlayerConfiguration, quality, storyboard, ui,
+    configurePlayer: syncExistingPlayerConfiguration, quality, storyboard, heatmap, ui,
     getTrackSelectionConfig,
     onTrackPreferencesApplied: (player) => evaluateSubtitleTranslation?.(player),
   })
@@ -411,6 +418,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
     player?.dispose()
     activePlayer.value = null
     storyboard.dispose()
+    heatmap.dispose()
     ui.reset()
   }
 
@@ -510,6 +518,7 @@ export function useVideoJsMediaRenderer(options: UseVideoJsMediaRendererOptions)
         })
       }
       storyboard.attach(player)
+      heatmap.attach(player)
 
       if (props.controls) {
         refreshAudioMenu = installAudioMenuFlags(player, () => {

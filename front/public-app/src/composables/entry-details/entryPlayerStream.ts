@@ -239,7 +239,7 @@ export function createEntryPlayerStream(options: EntryPlayerStreamOptions) {
             return
           }
 
-          if (!options.acceptResolvedPlayer(currentPlayer, nextMediaSource.renderer)) return
+          if (!options.acceptResolvedPlayer(currentPlayer, nextMediaSource.renderer) || resolutionId !== activeResolutionId) return
 
           // Prefer storyboard from the resolved stream (returned by resolver),
           // fall back to the player-carried storyboard for backward compatibility.
@@ -263,6 +263,8 @@ export function createEntryPlayerStream(options: EntryPlayerStreamOptions) {
               ...nextMediaSource,
               fileName: nextMediaSource.fileName ?? currentPlayer.fileName,
               title: nextMediaSource.title ?? currentPlayer.title,
+              // The captured descriptor and its resolved variants share one timeline by contract.
+              timelineHeatmap: nextMediaSource.timelineHeatmap ?? currentPlayer.timelineHeatmap,
             } : nextMediaSource,
             resolvedStoryboard,
             resolvedChapters,

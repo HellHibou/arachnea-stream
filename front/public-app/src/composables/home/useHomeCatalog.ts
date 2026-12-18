@@ -226,6 +226,7 @@ export function useHomeCatalog(options: UseHomeCatalogOptions) {
       storyboardVttUrl: null,
       storyboard: null,
       chapters: null,
+      timelineHeatmap: null,
       subtitles: [],
       webLink: null,
       name: null,

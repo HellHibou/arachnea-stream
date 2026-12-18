@@ -25,6 +25,33 @@ storyboard, chapters and subtitles itself; when its resolved stream omits them,
 the player's values are used. This applies to episodes, live,
 trailers and resolved banner/background videos. Independent providers stay separate.
 
+Optional backend `timeline_heatmap` metadata is normalized as `timelineHeatmap`
+and carried on the shared video source up to the Video.js renderer. The frontend
+validates supported metrics, finite second-based intervals and scores in `[0, 1]`,
+filters invalid segments, sorts and deduplicates them, and rejects remaining
+overlaps. It preserves gaps and source bounds without renormalizing scores.
+Missing, empty or unsupported curves become `null`. Direct and deferred players,
+resolved trailers and banner/background sources use the same normalized type.
+Entry playback prefers the resolved curve, then the current descriptor's curve
+for that same timeline. Obsolete resolutions cannot replace the next content's
+metadata. Quality variants share one curve; new content without a curve clears it.
+Video.js draws a smooth filled SVG curve immediately above the seek bar, with
+a 2px upper contour in the active theme's primary color. The translucent surface
+retains its existing color and opacity. A bounded cubic B-spline rounds the profile
+through locally weighted sample centers, with continuous curvature between pieces.
+It may soften local peaks without modifying source scores. Gaps stay empty and intervals are
+clipped to the actual media duration.
+A zero-only range retains 5px of gray fill. For an SVG of height `H`, control-point
+height before smoothing is `5 + value * (H - 5)` pixels; one maps to the full height.
+The graph appears only while hovering the progress control and reaches a maximum
+height of 54px. When a drawable graph exists, the shared storyboard tooltip moves
+above its full height, retaining its usual gap; without a graph its position is unchanged.
+The graph waits for loaded metadata and is hidden when controls are disabled or
+duration is unavailable/infinite. It follows resizing and fullscreen, preserves
+pointer/keyboard seeking and thumbnail previews, and exposes a localized accessible
+label. Drawing responds to metadata/source/geometry changes rather than playback
+progress; source replacement and player disposal release the graphic and its resources.
+
 Subtitle cues stay hidden before playback starts and when the large paused-play
 overlay is enabled. This uses the same Video.js playback state as the existing
 chapter controls; the selected subtitle track remains enabled and appears again

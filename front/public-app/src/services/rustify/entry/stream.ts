@@ -8,6 +8,8 @@ import type {
   EntryResolvedPlayerStream,
   GetStreamResponse,
   ResolvedPlayerSubtitle,
+  TimelineHeatmap,
+  TimelineHeatmapSegment,
 } from '@/types/entry'
 
 import { call_api } from '../apiClient'
@@ -76,8 +78,44 @@ export function normalizePlayerStream(payload: unknown): EntryResolvedPlayerStre
     storyboard: normalizeRustifyStoryboard(payload.storyboard),
     storyboardVideo: normalizeVideoStoryboard(payload.storyboard_video),
     chapters: normalizeRustifyChapters(payload.chapters),
+    timelineHeatmap: normalizeTimelineHeatmap(payload.timeline_heatmap),
     subtitles: normalizeResolvedPlayerSubtitles(payload.subtitles),
   }
+}
+
+/**
+ * Validates a relative timeline curve without coercing numbers or changing its scale.
+ * @param value Optional backend curve containing a metric and explicit intervals in seconds.
+ * @returns Sorted, deduplicated metadata, or null for unsupported, empty or overlapping curves.
+ */
+export function normalizeTimelineHeatmap(value: unknown): TimelineHeatmap | null {
+  if (!isJsonRecord(value) || !Array.isArray(value.segments)) return null
+  const metric = value.metric
+  if (metric !== 'replay' && metric !== 'engagement' && metric !== 'highlight') return null
+
+  const segments: TimelineHeatmapSegment[] = []
+  for (const item of value.segments) {
+    if (!isJsonRecord(item)) continue
+    const { start, end, value: intensity } = item
+    if (
+      typeof start !== 'number' || typeof end !== 'number' || typeof intensity !== 'number' ||
+      !Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(intensity) ||
+      start < 0 || end <= start || intensity < 0 || intensity > 1
+    ) continue
+    segments.push({ start, end, value: intensity })
+  }
+  segments.sort((left, right) => left.start - right.start || left.end - right.end || left.value - right.value)
+
+  const normalized: TimelineHeatmapSegment[] = []
+  for (const segment of segments) {
+    const previous = normalized[normalized.length - 1]
+    if (previous) {
+      if (previous.start === segment.start && previous.end === segment.end && previous.value === segment.value) continue
+      if (previous.end > segment.start) return null
+    }
+    normalized.push(segment)
+  }
+  return normalized.length > 0 ? { metric, segments: normalized } : null
 }
 
 /**

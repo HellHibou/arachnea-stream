@@ -924,7 +924,7 @@ codes, and are independent of these player fields.
 A player supplies either `streams` for direct video or a `{ resolver, target }`
 descriptor resolved by the backend. Distinct providers remain separate players;
 interchangeable formats, quality labels and languages belong to `streams`.
-Shared `storyboard_vtt_url`, `storyboard`, `storyboard_video`, `chapters` and `subtitles` are siblings
+Shared `storyboard_vtt_url`, `storyboard`, `storyboard_video`, `chapters`, `timeline_heatmap` and `subtitles` are siblings
 of `streams` on the player, or at the root of `get_stream` / `resolve_stream` responses.
 The video schema has no backward compatibility: the former `stream` wrapper,
 `direct-link`, `stream_url` and `manifest_type` are no longer read or produced.
@@ -996,9 +996,70 @@ The `get_stream` backend command receives `{ resolver, target }` and returns an 
 | `storyboard` | `object` | Shared sprite metadata |
 | `storyboard_video` | `object` | Seekable preview video: HTTP(S) `url`, optional positive pixel `width` and `height` |
 | `chapters` | `object[]` | Shared timeline chapters |
+| `timeline_heatmap` | `object` | Optional relative intensity curve shared by variants: `metric` and `segments` |
 | `subtitles` | `object[]` | Shared external WebVTT tracks |
 | `title`, `image/title > link` | `string` | Optional player title/image metadata |
 | `embed-link` | `string` | Iframe fallback, exclusive with `streams` |
+
+`timeline_heatmap` contains a `replay`, `engagement` or `highlight` metric and a
+nonempty `segments` array of `{start, end, value}` objects. Finite numeric bounds
+describe a half-open interval `[start, end)` in seconds from the content's start,
+with `0 <= start < end`. The finite numeric score is in `[0, 1]`; it represents
+neither an absolute view count nor a proportion of viewers.
+
+YAML resolver conversion and `PlayerStream` deserialization discard invalid
+segments, sort the remaining intervals by start and remove exact duplicates.
+Any remaining overlap invalidates the entire curve, including identical bounds
+with different scores. Unknown metrics, malformed containers and empty curves
+cause the field to be omitted without invalidating playable streams. Additional
+properties are ignored. Numeric strings are not coerced; source adapters own any
+required conversion.
+
+Gaps, zero scores and source bounds are preserved without renormalization or
+clipping to an assumed duration. Direct catalogue player producers must emit
+the same valid contract: their scraper results do not pass through typed
+`PlayerStream` conversion. Backend transport is supported and YouTube now
+produces this metadata; the public player displays valid curves for native videos
+with controls and finite media duration.
+
+The frontend normalizes this field to `timelineHeatmap` and defensively applies
+the same invariants, including for direct players that bypass Rust conversion.
+The curve belongs to the shared video source passed to the renderer, without
+copies in technical variants. Entry playback prefers a valid resolved curve,
+then the current descriptor's curve for that same timeline. This correspondence
+is a producer contract guarantee, not an inference from URLs or durations.
+Stale responses are discarded; new sources without a curve receive `null`.
+Iframes do not receive this metadata.
+
+The smooth filled SVG curve sits above the seek bar. Its separate upper contour
+uses the theme's primary color and a constant 2px stroke, without outlining the
+baseline or the sides. The translucent surface keeps its existing color and opacity.
+A cubic B-spline blends neighboring interval centers with continuous curvature.
+Its control points remain bounded by neighboring values; local peaks may be softened.
+This changes presentation only, not transmitted values.
+A zero-only range retains a 5px filled base, with control-point height before smoothing
+`5 + value * (H - 5)` for actual SVG height `H`. This minimum remains 5 CSS pixels
+after resizing; gaps without data stay empty and a score of one maps to full height.
+It waits for media metadata,
+uses actual media duration and clips bounds outside `[0, duration]` without
+stretching the curve. Each gap closes the preceding range and leaves empty space.
+Videos without controls and unavailable/infinite durations display no graph.
+The overlay passes pointer events through, follows resizing and fullscreen, and
+has a translated accessible label for its metric. It adds no focusable points
+or redraw on each playback progress event; source replacement and disposal
+release the graphic and its resources.
+The graph is visible only while hovering the progress control, with a responsive
+height capped at 54px. An available graph offsets the storyboard tooltip upward
+by that height, preserving the existing gap. Without a drawable graph the tooltip
+keeps its usual position; keyboard focus alone does not reveal the graph.
+
+YouTube extraction reuses the storyboard's anonymous `watch` request with
+`SOCS=CAI`, without an extra request. It requires the same video ID and exactly
+one `MARKER_TYPE_HEATMAP` list in `ytInitialData`. Integer millisecond numbers
+or strings are converted to seconds; malformed markers are discarded. The two
+page objects are parsed independently, without executing YouTube scripts.
+Missing/malformed curves, unexpected documents and optional watch-request failures
+do not block native playback; the native storyboard remains a fallback.
 
 Variant quality uses `quality` (for example SD, HD or 1080p). The former variant
 field `label` is unsupported; subtitle and player display labels are separate.

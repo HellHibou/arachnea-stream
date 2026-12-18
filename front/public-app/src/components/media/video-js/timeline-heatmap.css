@@ -1,0 +1,40 @@
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-has-timeline-heatmap) {
+  --timeline-heatmap-height: clamp(20px, 8vw, 54px);
+  --timeline-heatmap-offset: var(--timeline-heatmap-height);
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-timeline-heatmap) {
+  position: absolute;
+  z-index: 0;
+  bottom: 100%;
+  left: 0;
+  display: block;
+  width: 100%;
+  height: var(--timeline-heatmap-height);
+  overflow: visible;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-progress-control:hover .vjs-timeline-heatmap) {
+  visibility: visible;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-timeline-heatmap-path) {
+  fill: rgb(255 255 255 / 0.46);
+  opacity: 0.72;
+  transition: opacity 0.14s ease;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-timeline-heatmap-outline) {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-progress-control:hover .vjs-timeline-heatmap-path) {
+  opacity: 1;
+}

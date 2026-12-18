@@ -16,7 +16,7 @@ import {
   resolveEntryUrl,
 } from '../primitives/readers'
 import type { JsonRecord } from '../types'
-import { normalizePlayerStream, normalizeRustifyChapters, readPlayerFileName } from './stream'
+import { normalizePlayerStream, normalizeRustifyChapters, normalizeTimelineHeatmap, readPlayerFileName } from './stream'
 
 /**
  * Executes the backend players endpoint and returns the raw players payload.
@@ -121,6 +121,7 @@ function normalizeEntryPlayer(
     }),
     // A resolver player carries its chapters even though its streams are resolved later.
     chapters: stream?.chapters ?? normalizeRustifyChapters(entry.chapters),
+    timelineHeatmap: stream ? stream.timelineHeatmap : normalizeTimelineHeatmap(entry.timeline_heatmap),
   }
 }
 

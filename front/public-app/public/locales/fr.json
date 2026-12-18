@@ -470,6 +470,11 @@
     "playbackRate": {
       "label": "Vitesse de lecture"
     },
+    "timelineHeatmap": {
+      "replay": "Passages les plus revisionnés",
+      "engagement": "Engagement au fil de la vidéo",
+      "highlight": "Temps forts de la vidéo"
+    },
     "defaultDisplayTitle": "ce contenu",
     "trailerTitle": "Bande-annonce de {title}",
     "videoTitle": "Lecteur intégré de {title}",

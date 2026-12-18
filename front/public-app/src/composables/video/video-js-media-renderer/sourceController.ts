@@ -11,6 +11,7 @@ import type {
 } from './types'
 import type { QualityController } from './qualityController'
 import type { StoryboardController } from './storyboardController'
+import type { TimelineHeatmapController } from './timelineHeatmap'
 import type { PlayerUiState } from './playerUiState'
 import { buildDashKeySystemOptions, isDashSource } from './dash'
 import { resolveSpriteThumbnailOptions } from './storyboard'
@@ -34,6 +35,7 @@ interface SourceControllerOptions {
   configurePlayer: (player: VideoJsPlayer) => void
   quality: Pick<QualityController, 'retain' | 'sync' | 'install' | 'reset' | 'captureState'>
   storyboard: Pick<StoryboardController, 'configure' | 'syncInterval' | 'reset'>
+  heatmap: Pick<TimelineHeatmapController, 'configure' | 'reset'>
   ui: Pick<PlayerUiState, 'startSource' | 'metadataLoaded' | 'complete'>
   getTrackSelectionConfig?: () => VideoJsTrackSelectionConfig | null | undefined
   onTrackPreferencesApplied?: (player: VideoJsPlayer) => void
@@ -57,6 +59,7 @@ export function createSourceController(options: SourceControllerOptions) {
     configurePlayer,
     quality,
     storyboard,
+    heatmap,
     ui,
     getTrackSelectionConfig,
     onTrackPreferencesApplied,
@@ -91,6 +94,7 @@ export function createSourceController(options: SourceControllerOptions) {
     remoteSubtitleTracks = []
     trackOwner = null
     storyboard.reset()
+    heatmap.reset()
   }
 
   /**
@@ -210,6 +214,7 @@ export function createSourceController(options: SourceControllerOptions) {
     restoreTextTrackSettings(player, transition.playerState?.textTrackSettings ?? null)
     if (getTrackSelectionConfig?.()) prepareTrackPreferenceRestore(player, transition.playerState)
     reset()
+    heatmap.configure(source.timelineHeatmap)
     const operationId = loadId
     const isCurrent = () => operationId === loadId && getPlayer() === player
     const { playerState, switchTime, switchAutoplay } = transition
@@ -376,6 +381,7 @@ export function createSourceController(options: SourceControllerOptions) {
    * @param resumePlayback Playback intent retained before a failed source stopped playing.
    */
   function replaceVariantSource(player: VideoJsPlayer, source: ResolvedVideoMediaSource, resumePlayback = false): void {
+    heatmap.configure(source.timelineHeatmap)
     const operationId = ++loadId
     clearSourceListeners()
     pendingTrackRestoreCleanup?.()

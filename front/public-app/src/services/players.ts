@@ -1,4 +1,4 @@
-import type { EntryPlayerResolver, ResolvedPlayerSubtitle, EntryResolvedPlayerStream, EntryPlayerVideoStoryboard } from '@/types/entry'
+import type { EntryPlayerResolver, ResolvedPlayerSubtitle, EntryResolvedPlayerStream, EntryPlayerVideoStoryboard, TimelineHeatmap } from '@/types/entry'
 
 /**
  * Resolved media source for iframe-based player rendering.
@@ -96,6 +96,8 @@ export interface ResolvedVideoMediaSource {
   storyboardVideo?: EntryPlayerVideoStoryboard | null
   /** Optional ordered list of chapters extracted from the player metadata. */
   chapters: ResolvedVideoChapter[] | null
+  /** Validated intensity curve belonging to this source's shared content timeline. */
+  timelineHeatmap: TimelineHeatmap | null
   /** Subtitle tracks available for the media source. */
   subtitles: ResolvedPlayerSubtitle[]
 }
@@ -373,6 +375,7 @@ export function resolvePlayerMediaSource(value: string | null): ResolvedPlayerMe
       licenseHeaders: {},
       storyboard: null,
       chapters: null,
+      timelineHeatmap: null,
       subtitles: [],
     }
   }
@@ -415,6 +418,7 @@ export function resolveBackendStreamMediaSource(stream: EntryResolvedPlayerStrea
     storyboardVideo: stream.storyboardVideo && resolveAbsoluteUrl(stream.storyboardVideo.url)
       ? { ...stream.storyboardVideo, url: resolveAbsoluteUrl(stream.storyboardVideo.url)! } : null,
     chapters: stream.chapters,
+    timelineHeatmap: stream.timelineHeatmap,
     subtitles: stream.subtitles.flatMap((subtitle) => {
       const link = resolveAbsoluteUrl(subtitle.link)
       return link ? [{ ...subtitle, link }] : []
@@ -446,6 +450,7 @@ export function resolveBackgroundMediaSource(
       licenseHeaders: {},
       storyboard: null,
       chapters: null,
+      timelineHeatmap: null,
       subtitles: [],
     }
   }

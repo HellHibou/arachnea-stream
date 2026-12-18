@@ -147,6 +147,10 @@
 
 #### Added
 
+- Optional YouTube replay heatmaps extracted alongside the storyboard from one anonymous watch-page request, with content identity checks, generic second-based intervals and independent fallback for missing or malformed metadata. Both native resolver paths return the curve; frontend rendering remains pending.
+
+- Provider-independent optional `timeline_heatmap` metadata in typed player streams and YAML resolver conversion. Validation filters invalid intervals, sorts and deduplicates segments, and omits unsupported, empty or overlapping curves without rejecting playable video sources. YouTube production and frontend rendering remain pending.
+
 - YouTube subtitle translation choices from the player's per-video language list, exposed as proxied WebVTT tracks while retaining existing captions and signed source parameters. Translated downloads remain subject to YouTube access restrictions.
 
 - YouTube translated subtitle URLs select native HTTP/3 on the application proxy; original caption URLs retain their default transport.
@@ -356,6 +360,10 @@
 
 #### Added
 
+- Filled timeline heatmap step graphs above the Video.js seek bar, with real-duration clipping, preserved gaps, responsive/fullscreen geometry, localized accessible labels and source/player cleanup. Decorative players and unavailable/infinite durations remain without a graph.
+
+- Provider-independent `timelineHeatmap` metadata transport from backend normalization through direct/resolved players, trailers and banner sources to the Video.js renderer, with strict interval validation, shared variant metadata and stale-resolution protection. Visual rendering remains pending.
+
 - Optional YAML-defined `next_url` pagination for section and subsection rails, with per-source continuation state, stable identities, retries and numeric-pagination fallback.
 - Independently loaded, titled recommendation subsections on entry details, with per-section pagination and errors.
 
@@ -375,6 +383,16 @@
 - Banner playback controls with a persisted play/pause preference, keyboard-accessible volume, channel branding and independent player posters.
 
 #### Changed
+
+- Timeline heatmaps use bounded smooth curves and a 2px upper contour in the active theme's primary color, preserving the translucent surface and data gaps.
+
+- Timeline heatmaps appear only on progress-control hover with a doubled maximum height of 72px. Available graphs move storyboard previews above the graph while preserving the original tooltip position when no graph is present.
+
+- Zero-intensity heatmap samples retain a 5px gray filled base at any responsive SVG height, while full-intensity samples still reach the top and missing-data gaps stay empty.
+
+- Timeline heatmap maximum height is reduced by 25% to 54px, retaining the 5px minimum fill and the existing vertical position.
+
+- Heatmap profiles use cubic B-spline smoothing for more rounded transitions and continuous curvature, preserving gaps, the minimum filled base and themed upper contour.
 
 - External Video.js subtitle tracks load on activation rather than all being preloaded, including tracks selected automatically through language preferences.
 
@@ -411,6 +429,8 @@
 
 #### Added
 
+- A six-step implementation plan for the approved provider-independent `timeline_heatmap` contract, covering YouTube qualification, backend/frontend integration, player rendering and delivery checks. No runtime behavior changes.
+- Phase-one YouTube heatmap qualification with 100 real segments, a sanitized data snapshot, pinned extractor references and a shared storyboard-request strategy. The final segment exceeds the advertised content duration by one second; visual comparison remains pending because browser probes stayed on advertisements.
 - A shared frontend catalog of 183 ISO 639-1 languages, with native/English names, related codes, flags, writing direction and configurable defaults.
 - A cross-platform Node.js SVG-to-PNG avatar exporter under `tools/makepng/`, preserving opaque 512 × 512 output and palettes of at most four colors.
 - English/French specifications and YAML authoring guides for common scraping, streaming, hosters, proxies, IP-country sources, translation and source-check contracts.

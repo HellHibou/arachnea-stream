@@ -1,0 +1,27 @@
+[
+  {
+    "startMillis": "0",
+    "durationMillis": "2430",
+    "intensityScoreNormalized": 0
+  },
+  {
+    "startMillis": "60750",
+    "durationMillis": "2430",
+    "intensityScoreNormalized": 0.7878837522565544
+  },
+  {
+    "startMillis": "121500",
+    "durationMillis": "2430",
+    "intensityScoreNormalized": 0.7262730554988158
+  },
+  {
+    "startMillis": "182250",
+    "durationMillis": "2430",
+    "intensityScoreNormalized": 0.7915591065424895
+  },
+  {
+    "startMillis": "240570",
+    "durationMillis": "2430",
+    "intensityScoreNormalized": 0.6150699186812337
+  }
+]

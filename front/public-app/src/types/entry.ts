@@ -140,6 +140,27 @@ export interface EntryPlayerVideoStoryboard {
   height?: number
 }
 
+/** Meaning of a provider-independent relative timeline intensity signal. */
+export type TimelineHeatmapMetric = 'replay' | 'engagement' | 'highlight'
+
+/** One half-open interval on the content timeline, measured in seconds. */
+export interface TimelineHeatmapSegment {
+  /** Inclusive finite start time, greater than or equal to zero. */
+  start: number
+  /** Exclusive finite end time, strictly greater than start. */
+  end: number
+  /** Finite relative intensity in the inclusive range zero to one. */
+  value: number
+}
+
+/** Validated shared curve; intervals are ordered, nonempty and do not overlap. */
+export interface TimelineHeatmap {
+  /** Semantic meaning of this signal, independent of its provider. */
+  metric: TimelineHeatmapMetric
+  /** Intervals preserving the source's gaps, scores and temporal bounds. */
+  segments: TimelineHeatmapSegment[]
+}
+
 /** Video alternatives and metadata sharing one content timeline. */
 export interface EntryResolvedPlayerStream {
   /** Optional suggested filename for downloads of this content. */
@@ -158,6 +179,8 @@ export interface EntryResolvedPlayerStream {
   storyboardVideo?: EntryPlayerVideoStoryboard | null
   /** Chapters shared by all variants. */
   chapters: EntryPlayerChapter[] | null
+  /** Optional relative intensity curve shared by all variants, or null when unavailable. */
+  timelineHeatmap: TimelineHeatmap | null
   /** External subtitles shared by all variants. */
   subtitles: ResolvedPlayerSubtitle[]
 }

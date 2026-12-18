@@ -83,6 +83,101 @@ pub(crate) struct VideoStoryboard {
     pub height: Option<u32>,
 }
 
+/// Meaning of a provider-independent relative timeline intensity curve.
+#[derive(Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TimelineHeatmapMetric {
+    /// Relative intensity of repeated viewing within this content.
+    Replay,
+    /// Relative aggregate engagement within this content.
+    Engagement,
+    /// Relative editorial or computed importance within this content.
+    Highlight,
+}
+
+/// One validated, half-open interval on the content timeline, measured in seconds.
+#[derive(PartialEq, Serialize, serde::Deserialize)]
+struct TimelineHeatmapSegment {
+    /// Inclusive finite start time, greater than or equal to zero.
+    start: f64,
+    /// Exclusive finite end time, strictly greater than the start.
+    end: f64,
+    /// Finite intensity in the inclusive range zero to one.
+    value: f64,
+}
+
+impl TimelineHeatmapSegment {
+    /// Checks temporal bounds and normalized intensity without coercing source values.
+    fn is_valid(&self) -> bool {
+        self.start.is_finite()
+            && self.end.is_finite()
+            && self.value.is_finite()
+            && self.start >= 0.0
+            && self.end > self.start
+            && (0.0..=1.0).contains(&self.value)
+    }
+}
+
+/// Nonempty normalized curve shared by all variants of one content timeline.
+///
+/// Private fields ensure construction goes through validation. Segments are ordered,
+/// contain no exact duplicates or overlaps, and retain source scores and gaps.
+#[derive(Serialize)]
+pub(crate) struct TimelineHeatmap {
+    /// Semantic meaning of the normalized signal, independent of its provider.
+    metric: TimelineHeatmapMetric,
+    /// Validated intervals; source bounds are preserved even beyond media duration.
+    segments: Vec<TimelineHeatmapSegment>,
+}
+
+impl TimelineHeatmap {
+    /// Normalizes optional JSON metadata without affecting the playable sources.
+    ///
+    /// # Arguments
+    /// * `value` - A curve object with a supported metric and numeric interval fields.
+    ///
+    /// # Returns
+    /// A sorted, deduplicated curve after invalid segments are discarded, or `None`
+    /// for unsupported metrics, malformed containers, empty curves or remaining overlaps.
+    pub(crate) fn from_value(value: Value) -> Option<Self> {
+        let metric = serde_json::from_value(value.get("metric")?.clone()).ok()?;
+        let mut segments: Vec<TimelineHeatmapSegment> = value
+            .get("segments")?
+            .as_array()?
+            .iter()
+            .filter_map(|segment| serde_json::from_value(segment.clone()).ok())
+            .filter(TimelineHeatmapSegment::is_valid)
+            .collect();
+        segments.sort_by(|left, right| {
+            left.start
+                .total_cmp(&right.start)
+                .then(left.end.total_cmp(&right.end))
+                .then(left.value.total_cmp(&right.value))
+        });
+        segments.dedup();
+        if segments.is_empty() || segments.windows(2).any(|pair| pair[0].end > pair[1].start) {
+            return None;
+        }
+        Some(Self { metric, segments })
+    }
+}
+
+/// Deserializes optional curve metadata while isolating invalid auxiliary data.
+///
+/// # Arguments
+/// * `deserializer` - Deserializer positioned at the optional heatmap field.
+///
+/// # Errors
+/// Returns an error only when the input cannot be represented as a JSON value.
+fn deserialize_timeline_heatmap<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<TimelineHeatmap>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    <Value as serde::Deserialize>::deserialize(deserializer).map(TimelineHeatmap::from_value)
+}
+
 /// Link metadata for one resolved player image.
 #[derive(Serialize, serde::Deserialize)]
 pub(crate) struct ResolvedPlayerImageTitle {
@@ -137,6 +232,13 @@ pub(crate) struct PlayerStream {
     /// Optional ordered list of chapters extracted from the player metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapters: Option<Vec<Chapter>>,
+    /// Optional validated relative intensity curve shared by all variants.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_timeline_heatmap",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub timeline_heatmap: Option<TimelineHeatmap>,
     /// Optional external subtitle tracks associated with the resolved stream.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subtitles: Vec<ResolvedPlayerSubtitle>,

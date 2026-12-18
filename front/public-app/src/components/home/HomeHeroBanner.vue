@@ -144,6 +144,7 @@ function createBannerPlayer(banner: HomeBanner): EntryPlayer | null {
     storyboardVttUrl: null,
     storyboard: null,
     chapters: null,
+    timelineHeatmap: null,
     subtitles: [],
     webLink: null,
     name: null,

@@ -74,7 +74,7 @@ export function createEntryPlayerTrailer(options: EntryPlayerTrailerOptions) {
     const player: EntryPlayer = {
       id: `trailer:${resolver.kind}:${resolver.targetId}`,
       label: t('entry.trailer'), streams: [], imageTitleLink: null,
-      storyboardVttUrl: null, storyboard: null, chapters: null, subtitles: [],
+      storyboardVttUrl: null, storyboard: null, chapters: null, timelineHeatmap: null, subtitles: [],
       webLink: null, name: null, lang: null, langSubtitles: [], langSubtitlesSource: null,
       resolver,
     }

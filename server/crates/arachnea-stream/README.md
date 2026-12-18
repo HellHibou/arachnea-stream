@@ -18,6 +18,16 @@ The optional `storyboard_video` object carries a seekable preview URL and option
 frame dimensions. YAML conversion validates it and proxies the video with the
 first variant's headers and routing; clients infer omitted dimensions from the
 file and contain its frames without changing their aspect ratio.
+The optional `timeline_heatmap` object carries a provider-independent `metric`
+(`replay`, `engagement` or `highlight`) and nonempty `segments` with numeric
+`start`/`end` in seconds and `value` in `[0, 1]`. Typed stream deserialization and
+YAML resolver conversion discard invalid segments, sort and deduplicate them,
+and omit empty, unsupported or overlapping curves without rejecting playable
+streams. Scores, gaps and source bounds are preserved. Direct catalogue players
+remain scraper results: their producers must emit this same valid contract;
+they do not pass through `PlayerStream` validation. YouTube produces this metadata;
+the public player displays valid curves above the seek bar for controlled videos
+with finite media duration.
 Deploy the public frontend and server together. YAML changes already invalidate
 affected server response caches through their YAML hash.
 
@@ -64,6 +74,17 @@ YouTube playlist episodes and catalogue cards can provide relative publication
 ages, which cannot be mapped to an exact publication date. Audio language is
 typically absent from those responses. Native playback uses VISIONOS HLS, WebVTT
 captions and the largest available watch-page/native storyboard candidate.
+Native resolution also extracts optional `timeline_heatmap` replay scores from
+`ytInitialData` in the same anonymous watch-page request used for the storyboard,
+without an additional request. The page's content ID must match the target and
+exactly one `MARKER_TYPE_HEATMAP` list must be present. The YAML converts integer
+millisecond numbers/strings to seconds, discards malformed markers and exposes
+normalized numeric scores through the generic contract. Missing/malformed heatmap
+data and optional watch-request failures leave native playback available. Watch
+storyboard parsing is independent and the native storyboard remains a fallback.
+No page scripts are executed. The public frontend displays the curve for native
+videos with controls once finite media duration is available; decorative backgrounds
+and iframe players do not display it.
 Native resolution also exposes YouTube's per-video `translationLanguages` as
 additional proxied WebVTT tracks, labeled `YouTube auto-translation`. Existing
 caption languages are retained instead of adding translated duplicates. Only

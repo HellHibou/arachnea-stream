@@ -46,6 +46,7 @@ pub(super) fn convert_resolver_entry_to_stream(
         storyboard: extract_storyboard(entry),
         storyboard_video: extract_video_storyboard(entry),
         chapters: extract_chapters(entry),
+        timeline_heatmap: extract_timeline_heatmap(entry),
         subtitles: extract_subtitles(entry),
     };
     if stream.streams.is_empty() {
@@ -64,6 +65,47 @@ pub(super) fn convert_resolver_entry_to_stream(
     };
 
     Ok(result)
+}
+
+/// Extracts a curve while isolating malformed numeric scraper items individually.
+///
+/// # Arguments
+/// * `entry` - Resolver response fields, optionally containing a curve object.
+///
+/// # Returns
+/// Validated shared metadata, or `None` without affecting playable sources.
+pub(super) fn extract_timeline_heatmap(
+    entry: &HashMap<String, ScraperDataNode>,
+) -> Option<crate::services::player_resolver::TimelineHeatmap> {
+    use arachnea_scrapyfy::ScraperOutputType;
+
+    let node = entry.get("timeline_heatmap")?;
+    if !matches!(node.output_type, None | Some(ScraperOutputType::Object))
+        || !node.values.is_empty()
+        || node.items.len() > 1
+    {
+        return None;
+    }
+    let object = node.items.first().unwrap_or(node);
+    let metric = object.children.get("metric")?.to_json_value().ok()?;
+    let segments = object.children.get("segments")?;
+    if !matches!(
+        segments.output_type,
+        None | Some(ScraperOutputType::ObjectArray)
+    ) || !segments.values.is_empty()
+        || !segments.children.is_empty()
+    {
+        return None;
+    }
+    let segments: Vec<_> = segments
+        .items
+        .iter()
+        .filter_map(|segment| segment.to_json_value().ok())
+        .collect();
+    crate::services::player_resolver::TimelineHeatmap::from_value(serde_json::json!({
+        "metric": metric,
+        "segments": segments,
+    }))
 }
 
 /// Extracts optional `image/title > link` metadata from a resolver entry.

@@ -184,6 +184,35 @@ shared:
       inject_html_scripts: false
       scripts: [*storyboard_spec]
     - *unwrap_js
+  watch_heatmap: &watch_heatmap |-
+    function heatmapRows(data, expectedId) {
+      if (data?.currentVideoEndpoint?.watchEndpoint?.videoId !== expectedId) return [];
+      const mutations = data.frameworkUpdates?.entityBatchUpdate?.mutations;
+      if (!Array.isArray(mutations)) return [];
+      const lists = mutations.map(item => item?.payload?.macroMarkersListEntity?.markersList)
+        .filter(list => list?.markerType === "MARKER_TYPE_HEATMAP");
+      if (lists.length !== 1 || !Array.isArray(lists[0].markers)) return [];
+      const milliseconds = value => {
+        if (typeof value !== "number" && !(typeof value === "string" && /^[0-9]+$/.test(value))) return NaN;
+        const number = Number(value);
+        return Number.isSafeInteger(number) ? number : NaN;
+      };
+      return lists[0].markers.flatMap(marker => {
+        const start = milliseconds(marker?.startMillis);
+        const duration = milliseconds(marker?.durationMillis);
+        const end = start + duration;
+        const value = marker?.intensityScoreNormalized;
+        if (start < 0 || duration <= 0 || !Number.isSafeInteger(end)
+          || typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) return [];
+        return [[start / 1000, end / 1000, value].join("\t")];
+      });
+    }
+  watch_storyboard_value:
+    - &watch_storyboard_json
+      type: format_text
+      argument: "{@youtube_watch_storyboard}"
+    - &watch_storyboard_variables
+      type: replace_variables
   storyboard: &storyboard
     name: storyboard
     type: object
@@ -2035,25 +2064,139 @@ queries:
       - *unwrap_js
     row_pointer: /
     entries:
-      # Prefer the watch page's larger storyboard; native player metadata remains a fallback.
+      # Share one optional watch-page request between storyboard and heatmap metadata.
       - name: _storyboard_request
         type: string
         actions:
           - *video_input_json
-          - type: format_text
-            argument: 'document.write("{base_url}/watch?v=" + videoId({}.url) + "&hl={locale_language}&gl={locale_country}");'
+          - *video_input_script
           - *video_input_exec
           - *unwrap_js
+          - type: extract_variables
+            pattern: '^([A-Za-z0-9_-]{11})$'
+            name: "@youtube_watch_video_id"
+            value: "{1}"
+          - type: format_text
+            argument: "{base_url}/watch?v={}&hl={locale_language}&gl={locale_country}"
         sub_queries:
-          - scraper_type: json
+          - scraper_type: html
             target: parent
             optional: true
-            pre_process:
-              - type: extract_json
-                start: 'var ytInitialPlayerResponse ='
-            row_pointer: /
+            request_headers: *consent_headers
+            row_selector: html
             entries:
-              - *storyboard
+              - name: _watch_storyboard_metadata
+                type: string
+                actions:
+                  - type: get_response_body
+                  - type: regex_find_all
+                    pattern: '(?is)\A.*?<script\b[^>]*>\s*(?:(?:var|let|const)\s+)?(?:ytInitialPlayerResponse|window(?:\.ytInitialPlayerResponse|\[\s*["'']ytInitialPlayerResponse["'']\s*\]))\s*=\s*(\{.*?)</script\s*>'
+                    format: "{1}"
+                  - *quote_watch_json
+                  - *protect_watch_placeholders
+                  - *fold_watch_json_whitespace
+                  - type: format_text
+                    argument: >-
+                      let sprite = null;
+                      try {
+                        const player = firstWatchObject("{}");
+                        if (player?.videoDetails?.videoId === "{@youtube_watch_video_id}")
+                          sprite = storyboard(player.storyboards?.playerStoryboardSpecRenderer?.spec);
+                      } catch (_) { sprite = null; }
+                      document.write(JSON.stringify(sprite || Object.create(null)));
+                  - type: replace_variables
+                  - type: exec_js
+                    timeout_ms: 500
+                    inject_html_scripts: false
+                    scripts: [*watch_json, *storyboard_spec]
+                  - *unwrap_js
+                  - type: extract_variables
+                    pattern: '^(\{.*\})$'
+                    name: "@youtube_watch_storyboard"
+                    value: "{1}"
+              - name: storyboard
+                type: object
+                entries:
+                  - name: _selection_key
+                    type: string
+                    actions:
+                      - type: format_text
+                        argument: storyboard
+                  - name: url
+                    type: string
+                    actions:
+                      - *watch_storyboard_json
+                      - *watch_storyboard_variables
+                      - type: json_extract_text
+                        path: /url
+                      - type: resolve_url
+                        proxy: true
+                        proxy_headers:
+                          Referer: "https://www.youtube.com/"
+                      - type: replace_text
+                        search: "__arachnea_storyboard_index__"
+                        replace: "{index}"
+                  - name: width
+                    type: number
+                    actions:
+                      - *watch_storyboard_json
+                      - *watch_storyboard_variables
+                      - type: json_extract_text
+                        path: /width
+                  - name: height
+                    type: number
+                    actions:
+                      - *watch_storyboard_json
+                      - *watch_storyboard_variables
+                      - type: json_extract_text
+                        path: /height
+                  - name: columns
+                    type: number
+                    actions:
+                      - *watch_storyboard_json
+                      - *watch_storyboard_variables
+                      - type: json_extract_text
+                        path: /columns
+                  - name: rows
+                    type: number
+                    actions:
+                      - *watch_storyboard_json
+                      - *watch_storyboard_variables
+                      - type: json_extract_text
+                        path: /rows
+                  - name: interval
+                    type: number
+                    actions:
+                      - *watch_storyboard_json
+                      - *watch_storyboard_variables
+                      - type: json_extract_text
+                        path: /interval
+              - name: _watch_heatmap_rows
+                type: string
+                actions:
+                  - type: get_response_body
+                  - type: regex_find_all
+                    pattern: '(?is)\A.*?<script\b[^>]*>\s*(?:(?:var|let|const)\s+)?(?:ytInitialData|window(?:\.ytInitialData|\[\s*["'']ytInitialData["'']\s*\]))\s*=\s*(\{.*?)</script\s*>'
+                    format: "{1}"
+                  - *quote_watch_json
+                  - *protect_watch_placeholders
+                  - *fold_watch_json_whitespace
+                  - type: format_text
+                    argument: >-
+                      let rows = [];
+                      try { rows = heatmapRows(firstWatchObject("{}"), "{@youtube_watch_video_id}"); } catch (_) { rows = []; }
+                      document.write(rows.join("\n"));
+                  - type: replace_variables
+                  - type: exec_js
+                    timeout_ms: 500
+                    inject_html_scripts: false
+                    scripts: [*watch_json, *watch_heatmap]
+                  - *unwrap_js
+              - name: timeline_heatmap > metric
+                type: string
+                actions:
+                  - type: format_text
+                    argument: replay
       - name: _player_body
         type: string
         pointer: /
@@ -2302,6 +2445,20 @@ queries:
                         pattern: '^https://[^\s]+$'
                         format: "{0}"
     post_process:
+      - type: extract_regex_items
+        source: _watch_heatmap_rows
+        target: timeline_heatmap > segments
+        pattern: '(?m)^([0-9.eE+-]+)\t([0-9.eE+-]+)\t([0-9.eE+-]+)$'
+        entries:
+          - name: start
+            type: number
+            capture_group: 1
+          - name: end
+            type: number
+            capture_group: 2
+          - name: value
+            type: number
+            capture_group: 3
       - type: filter_items
         source: subtitles
         field: link
@@ -2352,4 +2509,4 @@ queries:
         offset: 1
         default_field: duration
       - type: remove_fields
-        fields: [_storyboard_request, _player_body, _player_request, _playability_validation, _description, duration, _subtitle_translation_context]
+        fields: [_storyboard_request, _watch_storyboard_metadata, _watch_heatmap_rows, _player_body, _player_request, _playability_validation, _description, duration, _subtitle_translation_context]
