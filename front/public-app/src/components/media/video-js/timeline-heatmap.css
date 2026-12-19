@@ -20,21 +20,15 @@
   visibility: visible;
 }
 
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-timeline-heatmap-path) {
-  fill: rgb(255 255 255 / 0.46);
-  opacity: 0.72;
-  transition: opacity 0.14s ease;
+.videojs-media-host :deep(.arachnea-videojs-theme .vjs-timeline-heatmap-stop) {
+  stop-color: var(--color-primary);
 }
 
 .videojs-media-host :deep(.arachnea-videojs-theme .vjs-timeline-heatmap-outline) {
   fill: none;
   stroke: var(--color-primary);
-  stroke-width: 2px;
+  stroke-width: 1px;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
-}
-
-.videojs-media-host :deep(.arachnea-videojs-theme .vjs-progress-control:hover .vjs-timeline-heatmap-path) {
-  opacity: 1;
 }

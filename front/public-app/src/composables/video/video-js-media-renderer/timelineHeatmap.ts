@@ -5,6 +5,8 @@ import type { VideoJsPlayer } from './types'
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
 /** Minimum filled thickness in CSS pixels for a zero-intensity sample. */
 const HEATMAP_MIN_FILL_HEIGHT = 5
+/** Monotonic counter keeping each player's gradient reference unique in the document. */
+let gradientSequence = 0
 
 interface TimelineHeatmapOptions {
   hasControls: () => boolean
@@ -99,6 +101,7 @@ export function createTimelineHeatmapController(options: TimelineHeatmapOptions)
   let outline: SVGPathElement | null = null
   let resizeObserver: ResizeObserver | null = null
   let frame: number | null = null
+  const gradientId = `vjs-timeline-heatmap-gradient-${++gradientSequence}`
 
   /** Removes the current graphic without changing its source metadata. */
   function removeGraphic() {
@@ -127,8 +130,27 @@ export function createTimelineHeatmapController(options: TimelineHeatmapOptions)
       svg.setAttribute('role', 'img')
       svg.setAttribute('focusable', 'false')
       svg.setAttribute('preserveAspectRatio', 'none')
+      const defs = document.createElementNS(SVG_NAMESPACE, 'defs')
+      const gradient = document.createElementNS(SVG_NAMESPACE, 'linearGradient')
+      gradient.setAttribute('id', gradientId)
+      gradient.setAttribute('x1', '0')
+      gradient.setAttribute('y1', '0')
+      gradient.setAttribute('x2', '0')
+      gradient.setAttribute('y2', '1')
+      const topStop = document.createElementNS(SVG_NAMESPACE, 'stop')
+      topStop.classList.add('vjs-timeline-heatmap-stop')
+      topStop.setAttribute('offset', '0%')
+      topStop.setAttribute('stop-opacity', '0.80')
+      const bottomStop = document.createElementNS(SVG_NAMESPACE, 'stop')
+      bottomStop.classList.add('vjs-timeline-heatmap-stop')
+      bottomStop.setAttribute('offset', '100%')
+      bottomStop.setAttribute('stop-opacity', '0')
+      gradient.append(topStop, bottomStop)
+      defs.appendChild(gradient)
+      svg.appendChild(defs)
       path = document.createElementNS(SVG_NAMESPACE, 'path')
       path.classList.add('vjs-timeline-heatmap-path')
+      path.setAttribute('fill', `url(#${gradientId})`)
       svg.appendChild(path)
       outline = document.createElementNS(SVG_NAMESPACE, 'path')
       outline.classList.add('vjs-timeline-heatmap-outline')

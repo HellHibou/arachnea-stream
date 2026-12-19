@@ -186,7 +186,7 @@ pub(crate) const BROWSER_DEFAULT_TOKEN_RETRY:
 pub(crate) const JS_MAX_SCRIPTS: usize = 50;
 
 /// Default JavaScript action timeout in milliseconds.
-pub(crate) const JS_DEFAULT_TIMEOUT_MS: u64 = 500;
+pub(crate) const JS_DEFAULT_TIMEOUT_MS: u64 = 2_000;
 
 /// Maximum number of simultaneous isolated JavaScript executions.
 pub(crate) const JS_WORKERS: usize = 2;

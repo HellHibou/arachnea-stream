@@ -648,7 +648,7 @@ pub fn spawn_tauri_server_tray(
             handle: scaffold.handle,
         };
 
-        tracing::info!("Starting the server tray event loop on a dedicated thread");
+        tracing::debug!("Starting the server tray event loop on a dedicated thread");
         std::thread::spawn(move || run_tauri_server_tray_app(scaffold));
 
         Some(handle)

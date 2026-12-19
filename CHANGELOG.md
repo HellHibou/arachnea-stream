@@ -384,6 +384,8 @@
 
 #### Changed
 
+- Timeline heatmaps render a primary-colored vertical gradient area (35% to transparent) with a 1px themed upper contour, matching the reference curve graphic.
+
 - Timeline heatmaps use bounded smooth curves and a 2px upper contour in the active theme's primary color, preserving the translucent surface and data gaps.
 
 - Timeline heatmaps appear only on progress-control hover with a doubled maximum height of 72px. Available graphs move storyboard previews above the graph while preserving the original tooltip position when no graph is present.
